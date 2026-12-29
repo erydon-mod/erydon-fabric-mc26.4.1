@@ -1,31 +1,32 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.oliver.erydon.util.BlockStateTagHelper;
 
 import com.oliver.erydon.HighPolishSettings;
 import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtHelper;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.Box;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.AABB;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -40,11 +41,11 @@ import static com.oliver.erydon.block.ColumnBlock.*;
 public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoint {
     @Override public void onPreLaunch() {
         try {
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             pilasterChecks();
-            Box bareBounds = rawPillarBounds(false);
-            Box diagonalBounds = rawPillarBounds(true);
+            AABB bareBounds = rawPillarBounds(false);
+            AABB diagonalBounds = rawPillarBounds(true);
             int cases = 0;
             Player player = emptyHandedPlayer();
             largeColumnPlacement(player);
@@ -54,56 +55,56 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
                                 java.util.stream.Stream.of(material, material + "_aged")).toList()
                         : List.of("control_probe");
                 for (String prefix : prefixes) {
-                    ColumnBlock block = Registry.register(Registries.BLOCK,
-                            Identifier.of("erydon", prefix + "_column_" + family),
-                            new ColumnBlock(Block.Settings.copy(Blocks.STONE)));
-                    for (Direction side : Direction.Type.HORIZONTAL) for (Orientation orientation : Orientation.values()) {
+                    ColumnBlock block = Registry.register(BuiltInRegistries.BLOCK,
+                            Identifier.fromNamespaceAndPath("erydon", prefix + "_column_" + family),
+                            new ColumnBlock(FixtureProperties.copy(Blocks.STONE)));
+                    for (Direction side : Direction.Plane.HORIZONTAL) for (Orientation orientation : Orientation.values()) {
                         TestWorld world = allocate(TestWorld.class);
                         world.states = new HashMap<>();
-                        for (int y = 0; y < 3; y++) world.states.put(new BlockPos(0, y, 0), block.getDefaultState()
-                                .with(PART, y == 0 ? ColumnPart.BASE : y == 2 ? ColumnPart.CAPITAL : ColumnPart.PILLAR)
-                                .with(CAPITAL_ORIENTATION, orientation));
+                        for (int y = 0; y < 3; y++) world.states.put(new BlockPos(0, y, 0), block.defaultBlockState()
+                                .setValue(PART, y == 0 ? ColumnPart.BASE : y == 2 ? ColumnPart.CAPITAL : ColumnPart.PILLAR)
+                                .setValue(CAPITAL_ORIENTATION, orientation));
                         CapitalStyle[] cycle = family.equals("circular")
                                 ? new CapitalStyle[]{CapitalStyle.GUILLOCHE, CapitalStyle.NARROW, CapitalStyle.NONE, CapitalStyle.GEORGIAN}
                                 : new CapitalStyle[]{CapitalStyle.GUILLOCHE, CapitalStyle.NONE, CapitalStyle.GEORGIAN};
                         BlockPos top = new BlockPos(0, 2, 0);
                         for (CapitalStyle expected : cycle) {
-                            require(world.getBlockState(top).onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), world, player, Hand.MAIN_HAND, hit(top, side, .7)).toActionResult() == ActionResult.SUCCESS, "Capital side-click was not handled: " + family);
+                            require(world.getBlockState(top).useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), world, player, InteractionHand.MAIN_HAND, hit(top, side, .7)) == InteractionResult.SUCCESS, "Capital side-click was not handled: " + family);
                             for (BlockState state : world.states.values()) {
-                                require(state.get(CAPITAL) == expected, "Side-click lost the selected capital in the stack");
-                                require(state.get(BASE) == BaseStyle.FULL && state.get(CAPITAL_ORIENTATION) == orientation,
+                                require(state.getValue(CAPITAL) == expected, "Side-click lost the selected capital in the stack");
+                                require(state.getValue(BASE) == BaseStyle.FULL && state.getValue(CAPITAL_ORIENTATION) == orientation,
                                         "Capital cycling changed another option");
-                                require(NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), NbtHelper.fromBlockState(state)) == state,
+                                require(NbtUtils.readBlockState(BuiltInRegistries.BLOCK, NbtUtils.writeBlockState(state)) == state,
                                         "Column capital failed a saved-state round trip");
                             }
                             BlockState state = world.getBlockState(top);
-                            require(withRecalculatedPart(state, true, false).get(CAPITAL) == expected,
+                            require(withRecalculatedPart(state, true, false).getValue(CAPITAL) == expected,
                                     "Structural recalculation reset the capital option");
                             if (expected == CapitalStyle.NONE) {
                                 checkSidePlacement(block, world, top, player, side);
-                                checkSidePlacement(block, world, top.down(), player, side);
-                                checkSidePlacement(block, world, BlockPos.ORIGIN, player, side);
+                                checkSidePlacement(block, world, top.below(), player, side);
+                                checkSidePlacement(block, world, BlockPos.ZERO, player, side);
                             }
                             if (family.equals("gothic") && expected == CapitalStyle.NONE) {
                                 var collision = state.getCollisionShape(world, top);
-                                Box bounds = collision.getBoundingBox();
-                                Box raw = orientation == Orientation.DIAGONAL ? diagonalBounds : bareBounds;
+                                AABB bounds = collision.bounds();
+                                AABB raw = orientation == Orientation.DIAGONAL ? diagonalBounds : bareBounds;
                                 require(Math.abs(bounds.minX - raw.minX) < 1e-8 && Math.abs(bounds.maxX - raw.maxX) < 1e-8
                                                 && Math.abs(bounds.minZ - raw.minZ) < 1e-8 && Math.abs(bounds.maxZ - raw.maxZ) < 1e-8,
                                         "Bare Gothic collision does not match the turned shaft");
-                                require(collision == state.getOutlineShape(world, top), "Bare top outline differs from cached collision");
+                                require(collision == state.getShape(world, top), "Bare top outline differs from cached collision");
                             }
                             cases++;
                         }
                         BlockState before = world.getBlockState(top);
-                        require(before.onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), world, player, Hand.MAIN_HAND, hit(top, Direction.UP, 1)).toActionResult() == ActionResult.PASS,
+                        require(before.useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), world, player, InteractionHand.MAIN_HAND, hit(top, Direction.UP, 1)) == InteractionResult.PASS,
                                 "Top click intercepted ordinary block placement");
-                        player.held = Items.DEBUG_STICK.getDefaultStack();
-                        require(before.onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), world, player, Hand.MAIN_HAND, hit(top, side, .7)).toActionResult() == ActionResult.PASS,
+                        player.held = Items.DEBUG_STICK.getDefaultInstance();
+                        require(before.useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), world, player, InteractionHand.MAIN_HAND, hit(top, side, .7)) == InteractionResult.PASS,
                                 "Vanilla debug-stick cycling was intercepted");
                         player.held = ItemStack.EMPTY;
                         if (family.equals("gothic")) {
-                            require(world.getBlockState(BlockPos.ORIGIN).onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), world, player, Hand.MAIN_HAND, hit(BlockPos.ORIGIN, side, .2)).toActionResult() == ActionResult.PASS,
+                            require(world.getBlockState(BlockPos.ZERO).useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), world, player, InteractionHand.MAIN_HAND, hit(BlockPos.ZERO, side, .2)) == InteractionResult.PASS,
                                     "Fixed Gothic base acquired a nonfunctional narrow option");
                         }
                         if (!family.equals("circular")) checkTurn(block, world, player, side, orientation);
@@ -122,41 +123,41 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
 
     private static void checkTurn(ColumnBlock block, TestWorld world, Player player, Direction side,
                                   Orientation original) throws Exception {
-        var base = BlockPos.ORIGIN;
-        var top = base.up(2);
-        for (var click : List.of(base, base.up(), top)) {
+        var base = BlockPos.ZERO;
+        var top = base.above(2);
+        for (var click : List.of(base, base.above(), top)) {
             player.sneak = true;
             for (var expected : List.of(original.next(), original)) {
-                require(world.getBlockState(click).onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), world, player, Hand.MAIN_HAND, hit(click, side, .2)).toActionResult() == ActionResult.CONSUME, "Server did not consume the turn");
-                for (var cell : List.of(base, base.up(), top)) {
+                require(world.getBlockState(click).useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), world, player, InteractionHand.MAIN_HAND, hit(click, side, .2)) == InteractionResult.CONSUME, "Server did not consume the turn");
+                for (var cell : List.of(base, base.above(), top)) {
                     var s = world.getBlockState(cell);
-                    require(s.get(BASE_ORIENTATION) == expected && s.get(CAPITAL_ORIENTATION) == expected
+                    require(s.getValue(BASE_ORIENTATION) == expected && s.getValue(CAPITAL_ORIENTATION) == expected
                             && ColumnComponents.orientation(s) == expected, "Turn missed " + cell);
-                    require(s.get(BASE) == BaseStyle.FULL && s.get(CAPITAL) == CapitalStyle.GEORGIAN,
+                    require(s.getValue(BASE) == BaseStyle.FULL && s.getValue(CAPITAL) == CapitalStyle.GEORGIAN,
                             "Turning changed the selected style");
-                    require(NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), NbtHelper.fromBlockState(s)) == s,
+                    require(NbtUtils.readBlockState(BuiltInRegistries.BLOCK, NbtUtils.writeBlockState(s)) == s,
                             "Lost turn on round trip");
                 }
-                var shaft = world.getBlockState(base.up());
-                var bare = world.getBlockState(top).with(CAPITAL, CapitalStyle.NONE);
-                require(shaft.getCollisionShape(world, base.up()) == bare.getOutlineShape(world, top),
+                var shaft = world.getBlockState(base.above());
+                var bare = world.getBlockState(top).setValue(CAPITAL, CapitalStyle.NONE);
+                require(shaft.getCollisionShape(world, base.above()) == bare.getShape(world, top),
                         "Bare top and shaft use different shapes");
-                require(ColumnComponents.orientation(block.placementBetween(block.getDefaultState(), bare,
-                        Blocks.AIR.getDefaultState(), false)) == expected, "Extension lost turn");
+                require(ColumnComponents.orientation(block.placementBetween(block.defaultBlockState(), bare,
+                        Blocks.AIR.defaultBlockState(), false)) == expected, "Extension lost turn");
             }
             player.sneak = false;
         }
-        player.held = Items.DEBUG_STICK.getDefaultStack();
-        var use = net.minecraft.item.DebugStickItem.class.getDeclaredMethod("use",
-                net.minecraft.entity.player.PlayerEntity.class, BlockState.class, net.minecraft.world.WorldAccess.class,
+        player.held = Items.DEBUG_STICK.getDefaultInstance();
+        var use = net.minecraft.world.item.DebugStickItem.class.getDeclaredMethod("handleInteraction",
+                net.minecraft.server.level.ServerPlayer.class, BlockState.class, net.minecraft.world.level.LevelAccessor.class,
                 BlockPos.class, boolean.class, ItemStack.class);
         use.setAccessible(true);
         for (var prop : List.of(BASE_ORIENTATION, CAPITAL_ORIENTATION)) {
             BlockStateTagHelper.selectProperty(player.held, block, prop);
-            use.invoke(Items.DEBUG_STICK, player, world.getBlockState(base.up()), world, base.up(), true, player.held);
+            use.invoke(Items.DEBUG_STICK, player, world.getBlockState(base.above()), world, base.above(), true, player.held);
             for (var s : world.states.values()) {
                 var expected = prop == BASE_ORIENTATION ? original.next() : original;
-                require(s.get(BASE_ORIENTATION) == expected && s.get(CAPITAL_ORIENTATION) == expected,
+                require(s.getValue(BASE_ORIENTATION) == expected && s.getValue(CAPITAL_ORIENTATION) == expected,
                         "Debug stick left split orientation");
             }
         }
@@ -166,42 +167,42 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
     private static Player emptyHandedPlayer() throws Exception {
         Player player = allocate(Player.class);
         player.held = ItemStack.EMPTY;
-        player.holdingHand = Hand.MAIN_HAND;
+        player.holdingHand = InteractionHand.MAIN_HAND;
         return player;
     }
 
-    private static void checkSidePlacement(Block block, ServerWorld world, BlockPos pos, Player player, Direction side) {
+    private static void checkSidePlacement(Block block, ServerLevel world, BlockPos pos, Player player, Direction side) {
         BlockState before = world.getBlockState(pos);
-        player.held = Items.STONE.getDefaultStack();
-        for (Hand buildingHand : Hand.values()) {
+        player.held = Items.STONE.getDefaultInstance();
+        for (InteractionHand buildingHand : InteractionHand.values()) {
             player.holdingHand = buildingHand;
             // Minecraft can try both hands, including after an obstructed placement.
-            for (Hand hand : Hand.values()) {
-                require(before.onUseWithItem(player.getStackInHand(hand), world, player, hand, hit(pos, side, .7)).toActionResult() == ActionResult.PASS,
+            for (InteractionHand hand : InteractionHand.values()) {
+                require(before.useItemOn(player.getItemInHand(hand), world, player, hand, hit(pos, side, .7)) == InteractionResult.PASS,
                         "Column intercepted side placement with " + buildingHand + " on " + side
-                                + ", capital changed from " + before.get(CAPITAL) + " to " + world.getBlockState(pos).get(CAPITAL));
+                                + ", capital changed from " + before.getValue(CAPITAL) + " to " + world.getBlockState(pos).getValue(CAPITAL));
                 require(world.getBlockState(pos) == before, "Placement changed the column style");
             }
         }
-        player.holdingHand = Hand.MAIN_HAND;
+        player.holdingHand = InteractionHand.MAIN_HAND;
         player.held = ItemStack.EMPTY;
     }
 
     private static void largeColumnPlacement(Player player) throws Exception {
-        var block = new DoubleCircularColumnBlock(Block.Settings.copy(Blocks.STONE));
+        var block = new DoubleCircularColumnBlock(FixtureProperties.copy(Blocks.STONE));
         var world = DoubleColumnRepairLaunchProbe.world();
-        var top = BlockPos.ORIGIN;
-        world.states.put(top, block.getDefaultState().with(CAPITAL, CapitalStyle.NONE)
-                .with(DoubleCircularColumnBlock.SECTION, DoubleCircularColumnBlock.Section.CAPITAL_UPPER));
-        for (Direction side : Direction.Type.HORIZONTAL) checkSidePlacement(block, world, top, player, side);
-        require(world.getBlockState(top).onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), world, player, Hand.MAIN_HAND, hit(top, Direction.NORTH, .7)).toActionResult() == ActionResult.SUCCESS
-                && world.getBlockState(top).get(CAPITAL) == CapitalStyle.GEORGIAN,
+        var top = BlockPos.ZERO;
+        world.states.put(top, block.defaultBlockState().setValue(CAPITAL, CapitalStyle.NONE)
+                .setValue(DoubleCircularColumnBlock.SECTION, DoubleCircularColumnBlock.Section.CAPITAL_UPPER));
+        for (Direction side : Direction.Plane.HORIZONTAL) checkSidePlacement(block, world, top, player, side);
+        require(world.getBlockState(top).useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), world, player, InteractionHand.MAIN_HAND, hit(top, Direction.NORTH, .7)) == InteractionResult.SUCCESS
+                && world.getBlockState(top).getValue(CAPITAL) == CapitalStyle.GEORGIAN,
                 "Empty-hand style control stopped working on large columns");
     }
 
     private static BlockState place(CircularPilasterBlock b, TestWorld w, Direction side) {
-        return b.getPlacementState(new net.minecraft.item.AutomaticItemPlacementContext(w, BlockPos.ORIGIN,
-                Direction.EAST, Items.STONE.getDefaultStack(), side));
+        return b.getStateForPlacement(new net.minecraft.world.item.context.DirectionalPlaceContext(w, BlockPos.ZERO,
+                Direction.EAST, Items.STONE.getDefaultInstance(), side));
     }
 
     private static void pilasterChecks() throws Exception {
@@ -210,102 +211,101 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
                 .equals("aganite_aged_column_circular"), "Unexpected aged source alias");
         for (String mat : HighPolishSettings.MATERIALS) for (String finish : List.of("", "_aged")) {
             String src = mat + finish + "_column_circular";
-            Registry.register(Registries.BLOCK, Identifier.of("erydon", src),
-                    new ColumnBlock(Block.Settings.copy(Blocks.STONE).nonOpaque()));
-            ids.add(Identifier.of("erydon", src + "_pilaster"));
+            Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon", src),
+                    new ColumnBlock(FixtureProperties.copy(Blocks.STONE).noOcclusion()));
+            ids.add(Identifier.fromNamespaceAndPath("erydon", src + "_pilaster"));
         }
         var register = com.oliver.erydon.ModBlocks.class.getDeclaredMethod("registerCircularPilasters");
         register.setAccessible(true);
         register.invoke(null);
         require(ids.size() == 54, "Wrong finish matrix");
         for (var id : ids) {
-            var block = Registries.BLOCK.get(id);
-            require(block instanceof CircularPilasterBlock && Registries.ITEM.get(id) instanceof net.minecraft.item.BlockItem item
+            var block = BuiltInRegistries.BLOCK.getValue(id);
+            require(block instanceof CircularPilasterBlock && BuiltInRegistries.ITEM.getValue(id) instanceof net.minecraft.world.item.BlockItem item
                     && item.getBlock() == block, "Missing block/item " + id);
         }
-        var b = (CircularPilasterBlock) Registries.BLOCK.get(ids.get(0));
+        var b = (CircularPilasterBlock) BuiltInRegistries.BLOCK.getValue(ids.get(0));
         var f = CircularPilasterBlock.FACING;
-        var s = b.getDefaultState();
+        var s = b.defaultBlockState();
         var w = allocate(TestWorld.class);
         w.states = new HashMap<>();
-        w.locks = new net.minecraft.world.PersistentStateManager(new java.io.File("pilaster-memory-only"), null, net.minecraft.registry.DynamicRegistryManager.EMPTY);
-        var p = BlockPos.ORIGIN;
-        require(s.get(f) == Direction.NORTH && place(b,w,Direction.UP).get(f) == Direction.WEST
-                && place(b,w,Direction.DOWN).get(f) == Direction.WEST, "Independent facing");
-        for (Direction side : Direction.Type.HORIZONTAL) {
+        w.locks = new net.minecraft.world.level.storage.SavedDataStorage(java.nio.file.Path.of("pilaster-memory-only"), null, net.minecraft.core.RegistryAccess.EMPTY);
+        var p = BlockPos.ZERO;
+        require(s.getValue(f) == Direction.NORTH && place(b,w,Direction.UP).getValue(f) == Direction.WEST
+                && place(b,w,Direction.DOWN).getValue(f) == Direction.WEST, "Independent facing");
+        for (Direction side : Direction.Plane.HORIZONTAL) {
             var wall = place(b,w,side);
-            require(wall.get(f) == side && wall.get(PART) == ColumnPart.PLINTH, "Wall facing");
-            require(wall.rotate(net.minecraft.util.BlockRotation.CLOCKWISE_90).get(f) == side.rotateYClockwise()
-                    && wall.mirror(net.minecraft.util.BlockMirror.LEFT_RIGHT).get(f)
+            require(wall.getValue(f) == side && wall.getValue(PART) == ColumnPart.PLINTH, "Wall facing");
+            require(wall.rotate(net.minecraft.world.level.block.Rotation.CLOCKWISE_90).getValue(f) == side.getClockWise()
+                    && wall.mirror(net.minecraft.world.level.block.Mirror.LEFT_RIGHT).getValue(f)
                     == (side.getAxis() == Direction.Axis.Z ? side.getOpposite() : side)
-                    && wall.mirror(net.minecraft.util.BlockMirror.FRONT_BACK).get(f)
+                    && wall.mirror(net.minecraft.world.level.block.Mirror.FRONT_BACK).getValue(f)
                     == (side.getAxis() == Direction.Axis.X ? side.getOpposite() : side), "Transform");
         }
-        w.states.put(p.down(2), Registries.BLOCK.get(ids.get(1)).getDefaultState().with(f, Direction.EAST));
-        w.states.put(p.down(), s.with(f, Direction.EAST).with(BASE_ORIENTATION, Orientation.DIAGONAL)
-                .with(CAPITAL_ORIENTATION, Orientation.DIAGONAL).with(CAPITAL, CapitalStyle.NONE));
-        w.states.put(p.up(), s.with(f, Direction.SOUTH));
+        w.states.put(p.below(2), BuiltInRegistries.BLOCK.getValue(ids.get(1)).defaultBlockState().setValue(f, Direction.EAST));
+        w.states.put(p.below(), s.setValue(f, Direction.EAST).setValue(BASE_ORIENTATION, Orientation.DIAGONAL)
+                .setValue(CAPITAL_ORIENTATION, Orientation.DIAGONAL).setValue(CAPITAL, CapitalStyle.NONE));
+        w.states.put(p.above(), s.setValue(f, Direction.SOUTH));
         var ext = place(b,w,Direction.UP);
         var under = place(b,w,Direction.DOWN);
-        require(ext.get(f) == Direction.EAST && ext.get(PART) == ColumnPart.CAPITAL
-                && ext.get(CAPITAL) == CapitalStyle.GEORGIAN && ext.get(BASE_ORIENTATION) == Orientation.DIAGONAL
-                && ext.get(CAPITAL_ORIENTATION) == Orientation.DIAGONAL, "Top extension options");
-        require(under.get(f) == Direction.SOUTH && under.get(PART) == ColumnPart.BASE
-                && under.get(BASE_ORIENTATION) == Orientation.STRAIGHT, "Underside extension");
-        require(place(b,w,Direction.NORTH).get(PART) == ColumnPart.PLINTH, "Wall placement joined cross-facing stack");
-        w.states.put(p, ext.with(PART, ColumnPart.PILLAR).with(BASE, BaseStyle.NARROW));
-        require(b.recalcCluster(w,p).positions().equals(java.util.Set.of(p,p.down()))
-                && w.getBlockState(p) == ext.with(BASE, BaseStyle.NARROW)
-                && w.getBlockState(p.down()).get(PART) == ColumnPart.BASE, "Recalc crossed edge or reset options");
+        require(ext.getValue(f) == Direction.EAST && ext.getValue(PART) == ColumnPart.CAPITAL
+                && ext.getValue(CAPITAL) == CapitalStyle.GEORGIAN && ext.getValue(BASE_ORIENTATION) == Orientation.DIAGONAL
+                && ext.getValue(CAPITAL_ORIENTATION) == Orientation.DIAGONAL, "Top extension options");
+        require(under.getValue(f) == Direction.SOUTH && under.getValue(PART) == ColumnPart.BASE
+                && under.getValue(BASE_ORIENTATION) == Orientation.STRAIGHT, "Underside extension");
+        require(place(b,w,Direction.NORTH).getValue(PART) == ColumnPart.PLINTH, "Wall placement joined cross-facing stack");
+        w.states.put(p, ext.setValue(PART, ColumnPart.PILLAR).setValue(BASE, BaseStyle.NARROW));
+        require(b.recalcCluster(w,p).positions().equals(java.util.Set.of(p,p.below()))
+                && w.getBlockState(p) == ext.setValue(BASE, BaseStyle.NARROW)
+                && w.getBlockState(p.below()).getValue(PART) == ColumnPart.BASE, "Recalc crossed edge or reset options");
 
         var player = emptyHandedPlayer();
-        var bare = w.getBlockState(p).with(CAPITAL, CapitalStyle.NONE);
-        var shaft = bare.with(PART, ColumnPart.PILLAR);
+        var bare = w.getBlockState(p).setValue(CAPITAL, CapitalStyle.NONE);
+        var shaft = bare.setValue(PART, ColumnPart.PILLAR);
         w.states.put(p, shaft);
-        for (Direction side : Direction.Type.HORIZONTAL) {
-            require(b.getStateForNeighborUpdate(shaft, side, Blocks.STONE.getDefaultState(), w, p, p.offset(side)) == shaft,
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            require(b.updateShape(shaft, w, w, p, side, p.relative(side), Blocks.STONE.defaultBlockState(), net.minecraft.util.RandomSource.create(0)) == shaft,
                     "Side placement recalculated a pending shaft");
         }
-        require(b.getStateForNeighborUpdate(shaft, Direction.UP, w.getBlockState(p.up()), w, p, p.up()) == bare,
+        require(b.updateShape(shaft, w, w, p, Direction.UP, p.above(), w.getBlockState(p.above()), net.minecraft.util.RandomSource.create(0)) == bare,
                 "Vertical change failed to restore the bare top");
         w.states.put(p, bare);
         checkSidePlacement(b, w, p, player, Direction.NORTH);
         var sideHit = hit(p,Direction.NORTH,.75);
-        for (int i = 0; i < 3; i++) w.getBlockState(p).onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), w, player, Hand.MAIN_HAND, sideHit).toActionResult();
+        for (int i = 0; i < 3; i++) w.getBlockState(p).useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), w, player, InteractionHand.MAIN_HAND, sideHit);
         player.sneak = true;
-        w.getBlockState(p).onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), w, player, Hand.MAIN_HAND, sideHit).toActionResult();
-        for (var cell : List.of(p,p.down())) {
+        w.getBlockState(p).useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), w, player, InteractionHand.MAIN_HAND, sideHit);
+        for (var cell : List.of(p,p.below())) {
             var state = w.getBlockState(cell);
-            require(state.get(CAPITAL) == CapitalStyle.NARROW && state.get(CAPITAL_ORIENTATION) == Orientation.STRAIGHT
-                    && state.get(f) == Direction.EAST, "Stack control changed wall plane or missed member");
+            require(state.getValue(CAPITAL) == CapitalStyle.NARROW && state.getValue(CAPITAL_ORIENTATION) == Orientation.STRAIGHT
+                    && state.getValue(f) == Direction.EAST, "Stack control changed wall plane or missed member");
         }
-        require(w.getBlockState(p.up()) == s.with(f,Direction.SOUTH)
-                && w.getBlockState(p.down(2)).get(CAPITAL) == CapitalStyle.GEORGIAN, "Control leaked");
-        player.held = Items.DEBUG_STICK.getDefaultStack();
-        w.getBlockState(p).onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), w, player, Hand.MAIN_HAND, sideHit).toActionResult();
-        w.states.put(p,w.getBlockState(p).with(PART, ColumnPart.PLINTH));
-        require(!b.recalcCluster(w,p).recalculated() && w.getBlockState(p).get(PART) == ColumnPart.PLINTH,
+        require(w.getBlockState(p.above()) == s.setValue(f,Direction.SOUTH)
+                && w.getBlockState(p.below(2)).getValue(CAPITAL) == CapitalStyle.GEORGIAN, "Control leaked");
+        player.held = Items.DEBUG_STICK.getDefaultInstance();
+        w.getBlockState(p).useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), w, player, InteractionHand.MAIN_HAND, sideHit);
+        w.states.put(p,w.getBlockState(p).setValue(PART, ColumnPart.PLINTH));
+        require(!b.recalcCluster(w,p).recalculated() && w.getBlockState(p).getValue(PART) == ColumnPart.PLINTH,
                 "Manual debug part was rebuilt");
         player.sneak = false;
         BlockStateTagHelper.selectProperty(player.held, b, f);
-        var use = net.minecraft.item.DebugStickItem.class.getDeclaredMethod("use",
-                net.minecraft.entity.player.PlayerEntity.class, BlockState.class, net.minecraft.world.WorldAccess.class,
+        var use = net.minecraft.world.item.DebugStickItem.class.getDeclaredMethod("handleInteraction",
+                net.minecraft.server.level.ServerPlayer.class, BlockState.class, net.minecraft.world.level.LevelAccessor.class,
                 BlockPos.class, boolean.class, ItemStack.class);
         use.setAccessible(true);
         w.lastFlags = 0;
         use.invoke(Items.DEBUG_STICK,player,w.getBlockState(p),w,p,true,player.held);
-        require(w.getBlockState(p).get(f) != Direction.EAST && (w.lastFlags & Block.NOTIFY_ALL) == Block.NOTIFY_ALL
-                && (w.lastFlags & Block.FORCE_STATE) == 0, "Debug facing edit did not notify supports");
-        require(b.getStateForNeighborUpdate(w.getBlockState(p.down()), Direction.UP, w.getBlockState(p),
-                w,p.down(),p).get(PART) == ColumnPart.PLINTH, "Detached neighbour did not demote");
+        require(w.getBlockState(p).getValue(f) != Direction.EAST && (w.lastFlags & Block.UPDATE_ALL) == Block.UPDATE_ALL
+                && (w.lastFlags & Block.UPDATE_KNOWN_SHAPE) == 0, "Debug facing edit did not notify supports");
+        require(b.updateShape(w.getBlockState(p.below()), w, w, p.below(), Direction.UP, p, w.getBlockState(p), net.minecraft.util.RandomSource.create(0)).getValue(PART) == ColumnPart.PLINTH, "Detached neighbour did not demote");
         System.out.println("ERYDON_CIRCULAR_PILASTER_CONTROLS_OK");
     }
 
     private static BlockHitResult hit(BlockPos pos, Direction side, double height) {
-        return new BlockHitResult(new Vec3d(pos.getX() + .5, pos.getY() + height, pos.getZ() + .5), side, pos, false);
+        return new BlockHitResult(new Vec3(pos.getX() + .5, pos.getY() + height, pos.getZ() + .5), side, pos, false);
     }
 
-    private static Box rawPillarBounds(boolean diagonal) throws Exception {
+    private static AABB rawPillarBounds(boolean diagonal) throws Exception {
         String path = "assets/erydon/authoring_models/block/column/gothic/column_gothic_pillar.json";
         double minX = Double.POSITIVE_INFINITY, minZ = minX;
         double maxX = Double.NEGATIVE_INFINITY, maxZ = maxX;
@@ -336,7 +336,7 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
                 }
             }
         }
-        return new Box(minX, 0, minZ, maxX, 1, maxZ);
+        return new AABB(minX, 0, minZ, maxX, 1, maxZ);
     }
 
     private static <T> T allocate(Class<T> type) throws Exception {
@@ -345,33 +345,33 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
         return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
     }
 
-    private static final class TestWorld extends ServerWorld {
+    private static final class TestWorld extends ServerLevel {
         Map<BlockPos, BlockState> states;
         int lastFlags;
-        net.minecraft.world.PersistentStateManager locks;
-        @Override public net.minecraft.world.PersistentStateManager getPersistentStateManager() { return locks; }
-        private TestWorld() { super(null, null, null, null, null, null, null, false, 0, List.of(), false, null); }
-        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.getDefaultState()); }
-        @Override public boolean setBlockState(BlockPos pos, BlockState state, int flags) {
+        net.minecraft.world.level.storage.SavedDataStorage locks;
+        @Override public net.minecraft.world.level.storage.SavedDataStorage getDataStorage() { return locks; }
+        private TestWorld() { super(null, null, null, null, null, null, java.util.List.of(), false); }
+        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.defaultBlockState()); }
+        @Override public boolean setBlock(BlockPos pos, BlockState state, int flags) {
             lastFlags = flags;
-            states.put(pos.toImmutable(), state);
+            states.put(pos.immutable(), state);
             return true;
         }
     }
 
-    private static final class Player extends ServerPlayerEntity {
+    private static final class Player extends ServerPlayer {
         ItemStack held;
-        Hand holdingHand;
+        InteractionHand holdingHand;
         private Player() { super(null, null, null, null); }
-        @Override public ItemStack getStackInHand(Hand hand) {
+        @Override public ItemStack getItemInHand(InteractionHand hand) {
             return hand == holdingHand ? held : ItemStack.EMPTY;
         }
         boolean sneak;
-        @Override public boolean isSneaking() { return sneak; }
-        @Override public boolean shouldCancelInteraction() { return sneak; }
-        @Override public boolean isCreativeLevelTwoOp() { return true; }
-        @Override public void sendMessageToClient(Text text, boolean overlay) { }
-        @Override public void sendMessage(Text text, boolean overlay) { }
+        @Override public boolean isShiftKeyDown() { return sneak; }
+        @Override public boolean isSecondaryUseActive() { return sneak; }
+        @Override public boolean canUseGameMasterBlocks() { return true; }
+        @Override public void sendSystemMessage(Component text, boolean overlay) { }
+        @Override public void sendOverlayMessage(Component text) { }
     }
 
     private static void require(boolean condition, String message) {

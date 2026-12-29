@@ -4,23 +4,18 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.oliver.erydon.block.ArchRomanesqueBlock;
 import com.oliver.erydon.util.ErydonIdNaming;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.BlockItem;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -31,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.function.Function;
 
-public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedModel, ArchQuadSources.CullMetadata {
+public final class ArchRomanesqueBakedModel implements ErydonModel, ArchQuadSources.CullMetadata {
     private static final String ROMANESQUE_MODEL_PATH = "block/arch/romanesque/";
     private static final String MODERN_MODEL_PATH = "block/arch/modern/";
     private static final String GOTHIC_MODEL_PATH = "block/arch/gothic/";
@@ -91,17 +86,17 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
             "icon"
     };
 
-    private final BakedModel wrapped;
-    private final Sprite particle;
-    private final Map<net.minecraft.block.Block, ChildModels> children = new ConcurrentHashMap<>();
+    private final ErydonModel wrapped;
+    private final TextureAtlasSprite particle;
+    private final Map<net.minecraft.world.level.block.Block, ChildModels> children = new ConcurrentHashMap<>();
     private final Map<Direction, ArchHorizontalReflection> depthMirrors = new ConcurrentHashMap<>();
-    private record WideKey(net.minecraft.block.Block block, ArchRomanesqueBlock.Arrangement arrangement,
+    private record WideKey(net.minecraft.world.level.block.Block block, ArchRomanesqueBlock.Arrangement arrangement,
                            int width, Direction facing, boolean reflected) { }
-    private final Map<WideKey, List<BakedQuad>> wideQuads = new ConcurrentHashMap<>();
+    private final Map<WideKey, List<GeometryQuad>> wideQuads = new ConcurrentHashMap<>();
 
-    public ArchRomanesqueBakedModel(BakedModel wrapped) {
+    public ArchRomanesqueBakedModel(ErydonModel wrapped) {
         this.wrapped = wrapped;
-        this.particle = wrapped.getParticleSprite();
+        this.particle = wrapped.getParticleIcon();
     }
 
     @Override
@@ -111,28 +106,28 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
 
     @Override
     @SuppressWarnings("removal")
-    public void emitBlockQuads(BlockRenderView view,
+    public void emitBlockQuads(BlockAndTintGetter view,
                                BlockState state,
                                BlockPos pos,
-                               Supplier<Random> randomSupplier,
+                               Supplier<RandomSource> randomSupplier,
                                RenderContext context) {
         if (!(state.getBlock() instanceof ArchRomanesqueBlock)
-                || !state.contains(ArchRomanesqueBlock.ARRANGEMENT)
-                || !state.contains(ArchRomanesqueBlock.FACING)) {
+                || !state.hasProperty(ArchRomanesqueBlock.ARRANGEMENT)
+                || !state.hasProperty(ArchRomanesqueBlock.FACING)) {
             context.fallbackConsumer().accept(wrapped);
             return;
         }
 
-        ArchRomanesqueBlock.Arrangement arrangement = state.get(ArchRomanesqueBlock.ARRANGEMENT);
+        ArchRomanesqueBlock.Arrangement arrangement = state.getValue(ArchRomanesqueBlock.ARRANGEMENT);
         if (arrangement.isWide()) {
-            var renderer = net.fabricmc.fabric.api.renderer.v1.RendererAccess.INSTANCE.getRenderer();
+            var renderer = net.fabricmc.fabric.api.client.renderer.v1.Renderer.get();
             if (renderer != null) {
-                var material = renderer.materialFinder().find();
-                for (BakedQuad quad : wideQuads(state)) context.getEmitter().fromVanilla(quad, material, null).emit();
+                var material = new MaterialFinder().find();
+                for (GeometryQuad quad : wideQuads(state)) material.apply(context.getEmitter().fromBakedQuad(quad.baked()).cullFace(null)).emit();
             }
             return;
         }
-        Direction facing = state.get(ArchRomanesqueBlock.FACING);
+        Direction facing = state.getValue(ArchRomanesqueBlock.FACING);
         boolean reflected = ArchRomanesqueBlock.isReflected(state)
                 && !childrenFor(state.getBlock()).romanesque;
         if (reflected) {
@@ -158,12 +153,12 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
 
     @Override
     @SuppressWarnings("removal")
-    public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
+    public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
         if (stack.getItem() instanceof BlockItem blockItem) {
-            Identifier blockId = Registries.BLOCK.getId(blockItem.getBlock());
+            Identifier blockId = BuiltInRegistries.BLOCK.getKey(blockItem.getBlock());
             if (blockId != null && Erydon.MOD_ID.equals(blockId.getNamespace())
                     && (isGothicArch(blockId.getPath()) || isRomanesqueArch(blockId.getPath()))) {
-                BakedModel icon = childrenFor(blockItem.getBlock()).get("icon");
+                ErydonModel icon = childrenFor(blockItem.getBlock()).get("icon");
                 if (icon != null) {
                     SharedGeometryChildModel.emit(context, icon);
                     return;
@@ -226,7 +221,7 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
     }
 
     private void emit(BlockState state, RenderContext context, String suffix, int degrees, boolean right) {
-        BakedModel model = getModel(state, suffix);
+        ErydonModel model = getModel(state, suffix);
         boolean mirror = right && childrenFor(state.getBlock()).romanesque;
         if (mirror) context.pushTransform(depthMirror(state));
         try {
@@ -237,33 +232,33 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
     }
 
     private ArchHorizontalReflection depthMirror(BlockState state) {
-        return depthMirrors.computeIfAbsent(state.get(ArchRomanesqueBlock.FACING),
+        return depthMirrors.computeIfAbsent(state.getValue(ArchRomanesqueBlock.FACING),
                 ArchHorizontalReflection::forDepthMirror);
     }
 
-    private BakedModel getModel(BlockState state, String suffix) {
+    private ErydonModel getModel(BlockState state, String suffix) {
         return childrenFor(state.getBlock()).get(suffix);
     }
 
     /** Family wrappers and their child caches are rebuilt on resource reload. */
-    private ChildModels childrenFor(net.minecraft.block.Block block) {
+    private ChildModels childrenFor(net.minecraft.world.level.block.Block block) {
         return children.computeIfAbsent(block, owner -> {
-            Identifier id = Registries.BLOCK.getId(owner);
+            Identifier id = BuiltInRegistries.BLOCK.getKey(owner);
             if (id == null || !Erydon.MOD_ID.equals(id.getNamespace())) {
                 return new ChildModels(null, ignored -> null);
             }
-            var manager = MinecraftClient.getInstance().getBakedModelManager();
-            return new ChildModels(id.getPath(), manager::getModel);
+            var manager = Minecraft.getInstance().getModelManager();
+            return new ChildModels(id.getPath(), ModelParts::get);
         });
     }
 
     static final class ChildModels {
-        private final Map<String, BakedModel> resolved;
+        private final Map<String, ErydonModel> resolved;
         private final boolean romanesque;
 
-        ChildModels(String blockPath, Function<Identifier, BakedModel> resolver) {
+        ChildModels(String blockPath, Function<Identifier, ErydonModel> resolver) {
             romanesque = blockPath != null && isRomanesqueArch(blockPath);
-            Map<String, BakedModel> models = new HashMap<>();
+            Map<String, ErydonModel> models = new HashMap<>();
             if (blockPath != null) {
                 for (String suffix : modelSuffixes(blockPath)) {
                     models.put(suffix, resolver.apply(modelId(blockPath, suffix)));
@@ -272,7 +267,7 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
             resolved = Collections.unmodifiableMap(models);
         }
 
-        BakedModel get(String suffix) { return resolved.get(suffix); }
+        ErydonModel get(String suffix) { return resolved.get(suffix); }
     }
 
     static String sideSuffix(ArchRomanesqueBlock.Side side, ArchRomanesqueBlock.Corner corner,
@@ -288,15 +283,15 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
 
     private String sideSuffix(BlockState state, ArchRomanesqueBlock.Side side) {
         if (childrenFor(state.getBlock()).romanesque) {
-            return state.get(ArchRomanesqueBlock.ARRANGEMENT).authoredSideSuffix(side);
+            return state.getValue(ArchRomanesqueBlock.ARRANGEMENT).authoredSideSuffix(side);
         }
-        return sideSuffix(side, state.get(ArchRomanesqueBlock.ARRANGEMENT).corner(),
+        return sideSuffix(side, state.getValue(ArchRomanesqueBlock.ARRANGEMENT).corner(),
                 false);
     }
 
     private String cornerSuffix(BlockState state, ArchRomanesqueBlock.Corner corner) {
         if (childrenFor(state.getBlock()).romanesque) {
-            return state.get(ArchRomanesqueBlock.ARRANGEMENT).authoredCornerSuffix();
+            return state.getValue(ArchRomanesqueBlock.ARRANGEMENT).authoredCornerSuffix();
         }
         return switch (corner) {
             case SMALL -> "corner_small";
@@ -319,7 +314,7 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
         String resourcePath = ErydonIdMigration.legacyResourcePath(blockPath);
         boolean aged = ErydonIdNaming.isAged(resourcePath);
         String basePath = ErydonIdNaming.withoutAged(resourcePath);
-        return Identifier.of(Erydon.MOD_ID, modelPath(resourcePath) + basePath + "_" + suffix + (aged ? "_aged" : ""));
+        return Identifier.fromNamespaceAndPath(Erydon.MOD_ID, modelPath(resourcePath) + basePath + "_" + suffix + (aged ? "_aged" : ""));
     }
 
     public static String[] modelSuffixes(String blockPath) {
@@ -368,142 +363,142 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
         };
     }
 
-    private static void emitTransformed(RenderContext context, BakedModel model, int degrees) {
+    private static void emitTransformed(RenderContext context, ErydonModel model, int degrees) {
         WorldAlignedYRotation.emit(context, model, degrees);
     }
 
-    private List<BakedQuad> wideQuads(BlockState state) {
-        WideKey key = new WideKey(state.getBlock(), state.get(ArchRomanesqueBlock.ARRANGEMENT),
-                state.get(ArchRomanesqueBlock.WIDTH), state.get(ArchRomanesqueBlock.FACING),
+    private List<GeometryQuad> wideQuads(BlockState state) {
+        WideKey key = new WideKey(state.getBlock(), state.getValue(ArchRomanesqueBlock.ARRANGEMENT),
+                state.getValue(ArchRomanesqueBlock.WIDTH), state.getValue(ArchRomanesqueBlock.FACING),
                 ArchRomanesqueBlock.isReflected(state));
         return wideQuads.computeIfAbsent(key, ignored -> WideArchQuads.create(state,
-                child -> getQuads(child, null, Random.create(0))));
+                child -> getQuads(child, null, RandomSource.create(0))));
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
         if (!(state != null
                 && state.getBlock() instanceof ArchRomanesqueBlock
-                && state.contains(ArchRomanesqueBlock.ARRANGEMENT)
-                && state.contains(ArchRomanesqueBlock.FACING))) {
-            return wrapped.getQuads(state, face, random);
+                && state.hasProperty(ArchRomanesqueBlock.ARRANGEMENT)
+                && state.hasProperty(ArchRomanesqueBlock.FACING))) {
+            return wrapped.getQuads(state, face, getRandom);
         }
 
-        ArchRomanesqueBlock.Arrangement arrangement = state.get(ArchRomanesqueBlock.ARRANGEMENT);
+        ArchRomanesqueBlock.Arrangement arrangement = state.getValue(ArchRomanesqueBlock.ARRANGEMENT);
         if (arrangement.isWide()) return face == null ? wideQuads(state) : List.of();
-        return collectQuads(state, face, random, new ArrayList<>());
+        return collectQuads(state, face, getRandom, new ArrayList<>());
     }
 
     @Override
-    public ArchQuadSources.Sources sourceQuads(BlockState state, Random random) {
+    public ArchQuadSources.Sources sourceQuads(BlockState state, RandomSource getRandom) {
         if (state == null || !(state.getBlock() instanceof ArchRomanesqueBlock)
-                || state.get(ArchRomanesqueBlock.ARRANGEMENT).isWide()) return null;
+                || state.getValue(ArchRomanesqueBlock.ARRANGEMENT).isWide()) return null;
         ArchQuadSources.Sources sources = new ArchQuadSources.Sources();
-        collectQuads(state, null, random, sources);
+        collectQuads(state, null, getRandom, sources);
         return sources;
     }
 
-    private List<BakedQuad> collectQuads(BlockState state, Direction face, Random random, List<BakedQuad> quads) {
-        ArchRomanesqueBlock.Arrangement arrangement = state.get(ArchRomanesqueBlock.ARRANGEMENT);
-        Direction facing = state.get(ArchRomanesqueBlock.FACING);
+    private List<GeometryQuad> collectQuads(BlockState state, Direction face, RandomSource getRandom, List<GeometryQuad> quads) {
+        ArchRomanesqueBlock.Arrangement arrangement = state.getValue(ArchRomanesqueBlock.ARRANGEMENT);
+        Direction facing = state.getValue(ArchRomanesqueBlock.FACING);
         ArchHorizontalReflection reflection = ArchRomanesqueBlock.isReflected(state)
                 && !childrenFor(state.getBlock()).romanesque ? ArchHorizontalReflection.forState(facing, arrangement.hasTopLarge()) : null;
         Direction sourceFace = reflection == null ? face : reflection.face(face);
 
-        addCornerQuads(quads, state, arrangement.corner(), arrangement.cornerFlip(), facing, sourceFace, random);
-        addSideQuads(quads, state, arrangement.sideL(), false, facing, sourceFace, random);
-        addSideQuads(quads, state, arrangement.sideR(), true, facing, sourceFace, random);
-        addUpperQuads(quads, state, arrangement.upperL(), false, facing, sourceFace, random);
-        addUpperQuads(quads, state, arrangement.upperR(), true, facing, sourceFace, random);
-        addIfQuads(quads, state, arrangement.columnL(), columnSuffix(state, arrangement.upperL()), leftRotation(facing), sourceFace, random);
-        addIfQuads(quads, state, arrangement.columnR(), columnSuffix(state, arrangement.upperR()), rightRotation(facing), sourceFace, random, true);
-        addIfQuads(quads, state, arrangement.plinthL(), "plinth", leftRotation(facing), sourceFace, random);
-        addIfQuads(quads, state, arrangement.plinthR(), "plinth", rightRotation(facing), sourceFace, random, true);
-        addIfQuads(quads, state, arrangement.hasTopLarge(), "top_large", rightRotation(facing), sourceFace, random);
+        addCornerQuads(quads, state, arrangement.corner(), arrangement.cornerFlip(), facing, sourceFace, getRandom);
+        addSideQuads(quads, state, arrangement.sideL(), false, facing, sourceFace, getRandom);
+        addSideQuads(quads, state, arrangement.sideR(), true, facing, sourceFace, getRandom);
+        addUpperQuads(quads, state, arrangement.upperL(), false, facing, sourceFace, getRandom);
+        addUpperQuads(quads, state, arrangement.upperR(), true, facing, sourceFace, getRandom);
+        addIfQuads(quads, state, arrangement.columnL(), columnSuffix(state, arrangement.upperL()), leftRotation(facing), sourceFace, getRandom);
+        addIfQuads(quads, state, arrangement.columnR(), columnSuffix(state, arrangement.upperR()), rightRotation(facing), sourceFace, getRandom, true);
+        addIfQuads(quads, state, arrangement.plinthL(), "plinth", leftRotation(facing), sourceFace, getRandom);
+        addIfQuads(quads, state, arrangement.plinthR(), "plinth", rightRotation(facing), sourceFace, getRandom, true);
+        addIfQuads(quads, state, arrangement.hasTopLarge(), "top_large", rightRotation(facing), sourceFace, getRandom);
         if (reflection != null) {
             reflectQuads(quads, 0, reflection);
         }
         return quads;
     }
 
-    private void addCornerQuads(List<BakedQuad> quads,
+    private void addCornerQuads(List<GeometryQuad> quads,
                                        BlockState state,
                                        ArchRomanesqueBlock.Corner corner,
                                        boolean flipped,
                                        Direction facing,
                                        Direction face,
-                                       Random random) {
+                                       RandomSource getRandom) {
         String suffix = cornerSuffix(state, corner);
         if (suffix != null) {
-            addQuads(quads, state, suffix, flipped ? rightRotation(facing) : leftRotation(facing), face, random, flipped);
+            addQuads(quads, state, suffix, flipped ? rightRotation(facing) : leftRotation(facing), face, getRandom, flipped);
         }
     }
 
-    private void addSideQuads(List<BakedQuad> quads,
+    private void addSideQuads(List<GeometryQuad> quads,
                                      BlockState state,
                                      ArchRomanesqueBlock.Side side,
                                      boolean right,
                                      Direction facing,
                                      Direction face,
-                                     Random random) {
+                                     RandomSource getRandom) {
         String suffix = sideSuffix(state, side);
         if (suffix != null) {
-            addQuads(quads, state, suffix, right ? rightRotation(facing) : leftRotation(facing), face, random, right);
+            addQuads(quads, state, suffix, right ? rightRotation(facing) : leftRotation(facing), face, getRandom, right);
         }
     }
 
-    private void addUpperQuads(List<BakedQuad> quads,
+    private void addUpperQuads(List<GeometryQuad> quads,
                                       BlockState state,
                                       ArchRomanesqueBlock.Upper upper,
                                       boolean right,
                                       Direction facing,
                                       Direction face,
-                                      Random random) {
+                                      RandomSource getRandom) {
         String suffix = switch (upper) {
             case MEDIUM -> "side_medium_upper";
             case LARGE -> "side_large_upper";
             case NONE -> null;
         };
         if (suffix != null) {
-            addQuads(quads, state, suffix, right ? rightRotation(facing) : leftRotation(facing), face, random, right);
+            addQuads(quads, state, suffix, right ? rightRotation(facing) : leftRotation(facing), face, getRandom, right);
         }
     }
 
-    private void addIfQuads(List<BakedQuad> quads,
+    private void addIfQuads(List<GeometryQuad> quads,
                                    BlockState state,
                                    boolean condition,
                                    String suffix,
                                    int degrees,
                                    Direction face,
-                                   Random random) {
+                                   RandomSource getRandom) {
         if (condition) {
-            addQuads(quads, state, suffix, degrees, face, random);
+            addQuads(quads, state, suffix, degrees, face, getRandom);
         }
     }
 
-    private void addIfQuads(List<BakedQuad> quads, BlockState state, boolean condition,
-                            String suffix, int degrees, Direction face, Random random, boolean right) {
-        if (condition) addQuads(quads, state, suffix, degrees, face, random, right);
+    private void addIfQuads(List<GeometryQuad> quads, BlockState state, boolean condition,
+                            String suffix, int degrees, Direction face, RandomSource getRandom, boolean right) {
+        if (condition) addQuads(quads, state, suffix, degrees, face, getRandom, right);
     }
 
-    private void addQuads(List<BakedQuad> quads, BlockState state, String suffix,
-                          int degrees, Direction face, Random random) {
-        addQuads(quads, state, suffix, degrees, face, random, false);
+    private void addQuads(List<GeometryQuad> quads, BlockState state, String suffix,
+                          int degrees, Direction face, RandomSource getRandom) {
+        addQuads(quads, state, suffix, degrees, face, getRandom, false);
     }
 
-    private void addQuads(List<BakedQuad> quads, BlockState state, String suffix,
-                          int degrees, Direction face, Random random, boolean right) {
+    private void addQuads(List<GeometryQuad> quads, BlockState state, String suffix,
+                          int degrees, Direction face, RandomSource getRandom, boolean right) {
         boolean mirror = right && childrenFor(state.getBlock()).romanesque;
         ArchHorizontalReflection reflection = mirror ? depthMirror(state) : null;
         int start = quads.size();
         AxiomFallbackQuads.add(quads, getModel(state, suffix), degrees,
-                mirror ? reflection.face(face) : face, random, true);
+                mirror ? reflection.face(face) : face, getRandom, true);
         if (mirror) {
             reflectQuads(quads, start, reflection);
         }
     }
 
-    private static void reflectQuads(List<BakedQuad> quads, int start, ArchHorizontalReflection reflection) {
+    private static void reflectQuads(List<GeometryQuad> quads, int start, ArchHorizontalReflection reflection) {
         for (int index = start; index < quads.size(); index++) {
             quads.set(index, reflection.reflect(quads.get(index)));
             if (quads instanceof ArchQuadSources.Sources sources) sources.reflectCullFace(index, reflection);
@@ -516,32 +511,32 @@ public final class ArchRomanesqueBakedModel implements BakedModel, FabricBakedMo
     }
 
     @Override
-    public boolean hasDepth() {
-        return wrapped.hasDepth();
+    public boolean isGui3d() {
+        return wrapped.isGui3d();
     }
 
     @Override
-    public boolean isSideLit() {
-        return wrapped.isSideLit();
+    public boolean usesBlockLight() {
+        return wrapped.usesBlockLight();
     }
 
     @Override
-    public boolean isBuiltin() {
-        return wrapped.isBuiltin();
+    public boolean isCustomRenderer() {
+        return wrapped.isCustomRenderer();
     }
 
     @Override
-    public Sprite getParticleSprite() {
+    public TextureAtlasSprite getParticleIcon() {
         return particle;
     }
 
     @Override
-    public ModelTransformation getTransformation() {
-        return wrapped.getTransformation();
+    public ItemTransforms getTransform() {
+        return wrapped.getTransform();
     }
 
     @Override
-    public ModelOverrideList getOverrides() {
+    public ItemOverrides getOverrides() {
         return wrapped.getOverrides();
     }
 }

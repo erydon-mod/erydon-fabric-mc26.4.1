@@ -1,90 +1,91 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.SlabBlock;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.SlabType;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.ChunkSectionPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.LightType;
-import net.minecraft.world.chunk.ChunkProvider;
-import net.minecraft.world.chunk.light.ChunkLightProvider;
-import net.minecraft.world.chunk.light.ChunkSkyLight;
-import net.minecraft.world.chunk.light.LightSourceView;
-import net.minecraft.world.chunk.light.LightingProvider;
+import com.oliver.erydon.FixtureProperties;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.chunk.LightChunkGetter;
+import net.minecraft.world.level.lighting.LightEngine;
+import net.minecraft.world.level.lighting.ChunkSkyLightSources;
+import net.minecraft.world.level.chunk.LightChunk;
+import net.minecraft.world.level.lighting.LevelLightEngine;
 
 import java.util.function.BiConsumer;
 
 final class StoneLightOcclusionLaunchChecks {
     private static final BlockPos LAMP = new BlockPos(8, 66, 8);
-    private static final BlockState AIR = Blocks.AIR.getDefaultState();
+    private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
     private StoneLightOcclusionLaunchChecks() {
     }
 
     static void run() {
-        var slab = register("stone_slab", new SlabBlock(settings()));
-        var diaphanes = register("white_diaphanes_slab", new SlabBlock(settings()));
-        var layer = register("stone_layer", new LayerBlock(settings()));
-        var multiface = register("stone_multiface", new LayerMultifaceBlock(settings()));
-        var vertical = register("stone_vertical_layer", new LayerVerticalBlock(settings()));
-        var slice = register("stone_slice", new HorizontalSliceBlock(settings()));
-        var post = register("stone_post", new PostBlock(settings()));
-        var ceiling = register("stone_ceiling", new CeilingBlock(settings()));
-        var slope = register("stone_slope", new SlopeBlock(settings()));
-        var shallow = register("stone_shallow", new ShallowSlopeBlock(settings(), ShallowSlopeBlock.Variant.LOWER));
-        var steep = register("stone_steep", new SlopeSteepBlock(settings(), SlopeSteepBlock.Variant.LOWER));
-        var ektabron = register("stone_ektabron", new EktabronBlock(settings()));
+        var slab = register("stone_slab", new SlabBlock(properties()));
+        var diaphanes = register("white_diaphanes_slab", new SlabBlock(properties()));
+        var layer = register("stone_layer", new LayerBlock(properties()));
+        var multiface = register("stone_multiface", new LayerMultifaceBlock(properties()));
+        var vertical = register("stone_vertical_layer", new LayerVerticalBlock(properties()));
+        var slice = register("stone_slice", new HorizontalSliceBlock(properties()));
+        var post = register("stone_post", new PostBlock(properties()));
+        var ceiling = register("stone_ceiling", new CeilingBlock(properties()));
+        var slope = register("stone_slope", new SlopeBlock(properties()));
+        var shallow = register("stone_shallow", new ShallowSlopeBlock(properties(), ShallowSlopeBlock.Variant.LOWER));
+        var steep = register("stone_steep", new SlopeSteepBlock(properties(), SlopeSteepBlock.Variant.LOWER));
+        var ektabron = register("stone_ektabron", new EktabronBlock(properties()));
 
         check(AIR, Direction.UP, 13);
-        check(slab.with(SlabBlock.TYPE, SlabType.TOP), Direction.UP, 0);
-        check(slab.with(SlabBlock.TYPE, SlabType.BOTTOM).with(Properties.WATERLOGGED, true), Direction.DOWN, 0);
-        check(diaphanes.with(SlabBlock.TYPE, SlabType.DOUBLE), Direction.UP, 13);
-        check(layer.with(LayerBlock.TOP, true), Direction.UP, 0);
-        check(layer.with(Properties.WATERLOGGED, true), Direction.UP, 0);
+        check(slab.setValue(SlabBlock.TYPE, SlabType.TOP), Direction.UP, 0);
+        check(slab.setValue(SlabBlock.TYPE, SlabType.BOTTOM).setValue(BlockStateProperties.WATERLOGGED, true), Direction.DOWN, 0);
+        check(diaphanes.setValue(SlabBlock.TYPE, SlabType.DOUBLE), Direction.UP, 13);
+        check(layer.setValue(LayerBlock.TOP, true), Direction.UP, 0);
+        check(layer.setValue(BlockStateProperties.WATERLOGGED, true), Direction.UP, 0);
         check(multiface, Direction.EAST, 13);
-        check(multiface.with(LayerMultifaceBlock.EAST, true), Direction.EAST, 0);
-        check(multiface.with(LayerMultifaceBlock.EAST, true).with(LayerMultifaceBlock.WEST, true)
-                .with(Properties.LAYERS, 4), Direction.UP, 0);
-        check(vertical.with(LayerVerticalBlock.FACING, Direction.WEST), Direction.EAST, 0);
+        check(multiface.setValue(LayerMultifaceBlock.EAST, true), Direction.EAST, 0);
+        check(multiface.setValue(LayerMultifaceBlock.EAST, true).setValue(LayerMultifaceBlock.WEST, true)
+                .setValue(BlockStateProperties.LAYERS, 4), Direction.UP, 0);
+        check(vertical.setValue(LayerVerticalBlock.FACING, Direction.WEST), Direction.EAST, 0);
         check(slice, Direction.UP, 13);
-        check(slice.with(Properties.LAYERS, 8), Direction.UP, 0);
+        check(slice.setValue(BlockStateProperties.LAYERS, 8), Direction.UP, 0);
         check(post, Direction.SOUTH, 13);
-        check(post.with(Properties.LAYERS, 8), Direction.SOUTH, 0);
+        check(post.setValue(BlockStateProperties.LAYERS, 8), Direction.SOUTH, 0);
         check(ceiling, Direction.UP, 0);
         check(shallow, Direction.UP, 0);
         check(steep, Direction.UP, 13);
-        check(ektabron.with(EktabronBlock.PART, EktabronLayout.partIndex(3, 0, 0)), Direction.UP, 0);
-        check(ektabron.with(EktabronBlock.PART, EktabronLayout.partIndex(3, 1, 1)), Direction.UP, 13);
+        check(ektabron.setValue(EktabronBlock.PART, EktabronLayout.partIndex(3, 0, 0)), Direction.UP, 0);
+        check(ektabron.setValue(EktabronBlock.PART, EktabronLayout.partIndex(3, 1, 1)), Direction.UP, 13);
 
-        for (Direction facing : Direction.Type.HORIZONTAL) {
-            for (BlockHalf half : BlockHalf.values()) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            for (Half half : Half.values()) {
                 for (SlopeBlock.SlopeShape shape : SlopeBlock.SlopeShape.values()) {
-                    var state = slope.with(SlopeBlock.FACING, facing).with(SlopeBlock.HALF, half)
-                            .with(SlopeBlock.SHAPE, shape);
+                    var state = slope.setValue(SlopeBlock.FACING, facing).setValue(SlopeBlock.HALF, half)
+                            .setValue(SlopeBlock.SHAPE, shape);
                     check(state, Direction.UP, 0);
-                    var rotation = ModelRotation.get(half == BlockHalf.TOP ? 180 : 0,
-                            SlopeOrientation.standard(facing, half, shape));
-                    var faces = rotation.getDirectionTransformation();
-                    int expected = StoneLightOcclusion.bit(faces.map(Direction.DOWN));
+                    // The blockstate baker composes X and Y as one transformation.
+                    var faces = com.mojang.math.Quadrant.fromXYAngles(
+                            half == Half.TOP ? com.mojang.math.Quadrant.R180 : com.mojang.math.Quadrant.R0,
+                            com.mojang.math.Quadrant.parseJson(Math.floorMod(SlopeOrientation.standard(facing, half, shape), 360)));
+                    int expected = StoneLightOcclusion.bit(faces.rotate(Direction.DOWN));
                     if (shape == SlopeBlock.SlopeShape.STRAIGHT || shape.name().startsWith("INNER")) {
-                        expected |= StoneLightOcclusion.bit(faces.map(Direction.WEST));
+                        expected |= StoneLightOcclusion.bit(faces.rotate(Direction.WEST));
                     }
-                    if (shape.name().startsWith("INNER")) expected |= StoneLightOcclusion.bit(faces.map(Direction.SOUTH));
+                    if (shape.name().startsWith("INNER")) expected |= StoneLightOcclusion.bit(faces.rotate(Direction.SOUTH));
                     if (StoneLightOcclusion.blockedFaces(state) != expected) {
-                        throw new AssertionError("Light faces differ from model rotation for " + state);
+                        throw new AssertionError("Light faces differ from model rotation for " + state + ": " + StoneLightOcclusion.blockedFaces(state) + " vs " + expected);
                     }
                 }
             }
@@ -93,9 +94,9 @@ final class StoneLightOcclusionLaunchChecks {
         // Both states have the same vanilla opacity, but one closes the vertical light path.
         var tunnel = new Tunnel(slice, Direction.UP);
         expect(tunnel.sample(), 13, slice);
-        var closed = slice.with(Properties.LAYERS, 8);
-        closed.initShapeCache();
-        if (!ChunkLightProvider.needsLightUpdate(tunnel, tunnel.barrierPos, slice, closed)) {
+        var closed = slice.setValue(BlockStateProperties.LAYERS, 8);
+        closed.initCache();
+        if (!LightEngine.hasDifferentLightProperties(slice, closed)) {
             throw new AssertionError("Changing only the stone boundaries did not invalidate lighting");
         }
         tunnel.change(closed);
@@ -104,18 +105,18 @@ final class StoneLightOcclusionLaunchChecks {
         expect(tunnel.sample(), 13, slice);
     }
 
-    private static Block.Settings settings() {
-        return Block.Settings.copy(Blocks.STONE).nonOpaque();
+    private static Block.Properties properties() {
+        return FixtureProperties.copy(Blocks.STONE).noOcclusion();
     }
 
     private static BlockState register(String path, Block block) {
         StoneLightOcclusion.register(path, block);
-        Registry.register(Registries.BLOCK, Identifier.of("erydon_lighting_probe", path), block);
-        return block.getDefaultState();
+        Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon_lighting_probe", path), block);
+        return block.defaultBlockState();
     }
 
     private static void check(BlockState state, Direction travel, int level) {
-        state.initShapeCache();
+        state.initCache();
         expect(new Tunnel(state, travel).sample(), level, state);
     }
 
@@ -123,18 +124,18 @@ final class StoneLightOcclusionLaunchChecks {
         if (actual != expected) throw new AssertionError(state + " transmitted " + actual + ", expected " + expected);
     }
 
-    private static final class Tunnel implements ChunkProvider, LightSourceView {
+    private static final class Tunnel implements LightChunkGetter, LightChunk {
         private final BlockPos barrierPos;
         private final BlockPos receiver;
-        private final LightingProvider light = new LightingProvider(this, true, false);
+        private final LevelLightEngine light = new LevelLightEngine(this, true, false);
         private BlockState barrier;
 
         Tunnel(BlockState barrier, Direction travel) {
             this.barrier = barrier;
-            barrierPos = LAMP.offset(travel);
-            receiver = barrierPos.offset(travel);
-            light.setSectionStatus(ChunkSectionPos.from(LAMP), false);
-            light.propagateLight(new ChunkPos(LAMP));
+            barrierPos = LAMP.relative(travel);
+            receiver = barrierPos.relative(travel);
+            light.updateSectionStatus(SectionPos.of(LAMP), false);
+            light.propagateLightSources(ChunkPos.containing(LAMP));
         }
 
         void change(BlockState state) {
@@ -143,31 +144,31 @@ final class StoneLightOcclusionLaunchChecks {
         }
 
         int sample() {
-            for (int steps = 0; light.hasUpdates(); steps++) {
+            for (int steps = 0; light.hasLightWork(); steps++) {
                 if (steps == 1_000) throw new AssertionError("Light updates did not settle");
-                light.doLightUpdates();
+                light.runLightUpdates();
             }
-            var view = light.get(LightType.BLOCK);
-            if (view.getLightLevel(LAMP) != 15) throw new AssertionError("Lamp did not light the tunnel");
-            return view.getLightLevel(receiver);
+            var view = light.getLayerListener(LightLayer.BLOCK);
+            if (view.getLightValue(LAMP) != 15) throw new AssertionError("Lamp did not light the tunnel");
+            return view.getLightValue(receiver);
         }
 
-        @Override public BlockView getWorld() { return this; }
-        @Override public LightSourceView getChunk(int x, int z) { return x == 0 && z == 0 ? this : null; }
+        @Override public BlockGetter getLevel() { return this; }
+        @Override public LightChunk getChunkForLighting(int x, int z) { return x == 0 && z == 0 ? this : null; }
         @Override public int getHeight() { return 384; }
-        @Override public int getBottomY() { return -64; }
+        @Override public int getMinY() { return -64; }
         @Override public BlockEntity getBlockEntity(BlockPos pos) { return null; }
         @Override public FluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
-        @Override public ChunkSkyLight getChunkSkyLight() { throw new UnsupportedOperationException("Block light only"); }
-        @Override public void forEachLightSource(BiConsumer<BlockPos, BlockState> out) {
-            out.accept(LAMP, Blocks.GLOWSTONE.getDefaultState());
+        @Override public ChunkSkyLightSources getSkyLightSources() { throw new UnsupportedOperationException("Block light only"); }
+        @Override public void findBlockLightSources(BiConsumer<BlockPos, BlockState> out) {
+            out.accept(LAMP, Blocks.GLOWSTONE.defaultBlockState());
         }
 
         @Override public BlockState getBlockState(BlockPos pos) {
-            if (pos.equals(LAMP)) return Blocks.GLOWSTONE.getDefaultState();
+            if (pos.equals(LAMP)) return Blocks.GLOWSTONE.defaultBlockState();
             if (pos.equals(barrierPos)) return barrier;
             if (pos.equals(receiver)) return AIR;
-            return Blocks.BEDROCK.getDefaultState();
+            return Blocks.BEDROCK.defaultBlockState();
         }
     }
 }

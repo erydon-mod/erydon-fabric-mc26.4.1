@@ -1,14 +1,14 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.enums.WallShape;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.WallSide;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,7 +25,7 @@ final class GeorgianWallObstructionChecks {
             Blocks.SMOOTH_STONE_SLAB, Blocks.STONE_BRICK_WALL);
     private record Route(GeorgianWallSlopeResolver.Mode mode, int levelArms) {}
 
-    static int verify(ServerWorld world, DiagonalWallBlock wall, BiConsumer<Boolean, String> check) {
+    static int verify(ServerLevel world, DiagonalWallBlock wall, BiConsumer<Boolean, String> check) {
         int layouts = 0;
         for (int f = 0; f < 4; f++) {
             Direction facing = FACINGS.get(f);
@@ -45,24 +45,24 @@ final class GeorgianWallObstructionChecks {
         return layouts;
     }
 
-    private static void flight(ServerWorld world, DiagonalWallBlock wall, BlockPos base, Direction uphill,
+    private static void flight(ServerLevel world, DiagonalWallBlock wall, BlockPos base, Direction uphill,
                                boolean shallow, int mask, BiConsumer<Boolean, String> check) {
         Map<BlockPos, BlockState> supports = new LinkedHashMap<>();
         BlockPos[] run = GeorgianWallGallery.flight(supports, base, uphill, shallow, true);
         GeorgianWallGallery.addBranches(supports, run[0], uphill, true, mask);
         GeorgianWallGallery.addBranches(supports, run[3], uphill, false, mask);
-        supports.put(run[1].offset(uphill.rotateYClockwise()), Blocks.SMOOTH_STONE.getDefaultState());
-        supports.put(run[2].offset(uphill.rotateYCounterclockwise()), Blocks.SMOOTH_STONE.getDefaultState());
+        supports.put(run[1].relative(uphill.getClockWise()), Blocks.SMOOTH_STONE.defaultBlockState());
+        supports.put(run[2].relative(uphill.getCounterClockWise()), Blocks.SMOOTH_STONE.defaultBlockState());
         Set<BlockPos> barriers = new LinkedHashSet<>();
         for (BlockPos pos : run) {
             for (Direction dir : FACINGS) {
-                barriers.add(pos.offset(dir));
-                barriers.add(pos.offset(dir).offset(dir.rotateYClockwise()));
+                barriers.add(pos.relative(dir));
+                barriers.add(pos.relative(dir).relative(dir.getClockWise()));
             }
         }
         for (BlockPos pos : supports.keySet()) {
             barriers.remove(pos);
-            barriers.remove(pos.down());
+            barriers.remove(pos.below());
         }
         for (BlockPos pos : barriers) world.removeBlock(pos, false);
         GeorgianWallGallery.placeLayout(world, wall, supports, false);
@@ -75,14 +75,14 @@ final class GeorgianWallObstructionChecks {
         if (mask == 8) {
             for (int end : new int[]{0, 3}) {
                 Direction forward = end == 0 ? uphill.getOpposite() : uphill;
-                Direction left = uphill.rotateYCounterclockwise();
-                Direction diagonal = forward.rotateYClockwise() == left ? forward : left;
+                Direction left = uphill.getCounterClockWise();
+                Direction diagonal = forward.getClockWise() == left ? forward : left;
                 check.accept((clean.get(end).levelArms & GeorgianWallJunction.diagonalBit(diagonal)) != 0,
                         "true diagonal landing was absent before adding masonry at " + run[end]);
             }
         }
         for (Block block : OBSTACLES) {
-            for (BlockPos pos : barriers) world.setBlockState(pos, block.getDefaultState(), Block.NOTIFY_ALL);
+            for (BlockPos pos : barriers) world.setBlock(pos, block.defaultBlockState(), Block.UPDATE_ALL);
             compare(world, run, clean, block + " beside railing", check);
             recalc(world, wall, base, supports.keySet(), check);
             compare(world, run, clean, block + " after recalc", check);
@@ -93,22 +93,22 @@ final class GeorgianWallObstructionChecks {
         for (int end : new int[]{0, 3}) {
             // A nearby piece of Georgian railing on a higher, misaligned flight is a different run.
             Direction outward = end == 0 ? uphill.getOpposite() : uphill;
-            BlockPos otherFlight = run[end].offset(outward).up(2);
-            bystanders.put(otherFlight, Blocks.STONE_STAIRS.getDefaultState()
-                    .with(Properties.HORIZONTAL_FACING, uphill.rotateYClockwise()));
+            BlockPos otherFlight = run[end].relative(outward).above(2);
+            bystanders.put(otherFlight, Blocks.STONE_STAIRS.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, uphill.getClockWise()));
         }
         GeorgianWallGallery.placeLayout(world, wall, bystanders, false);
         compare(world, run, clean, "unrelated nearby Georgian flight", check);
         for (BlockPos other : bystanders.keySet()) {
             world.removeBlock(other, false);
-            world.removeBlock(other.down(), false);
+            world.removeBlock(other.below(), false);
         }
         compare(world, run, clean, "unrelated nearby Georgian flight removed", check);
         // Leave the masonry case visible to somebody inspecting the gallery.
-        for (BlockPos pos : barriers) world.setBlockState(pos, Blocks.STONE_BRICKS.getDefaultState(), Block.NOTIFY_ALL);
+        for (BlockPos pos : barriers) world.setBlock(pos, Blocks.STONE_BRICKS.defaultBlockState(), Block.UPDATE_ALL);
     }
 
-    private static List<Route> routes(ServerWorld world, BlockPos[] positions) {
+    private static List<Route> routes(ServerLevel world, BlockPos[] positions) {
         List<Route> result = new ArrayList<>(positions.length);
         for (BlockPos pos : positions) {
             BlockState state = world.getBlockState(pos);
@@ -118,7 +118,7 @@ final class GeorgianWallObstructionChecks {
         return result;
     }
 
-    private static void compare(ServerWorld world, BlockPos[] run, List<Route> expected, String change,
+    private static void compare(ServerLevel world, BlockPos[] run, List<Route> expected, String change,
                                 BiConsumer<Boolean, String> check) {
         var actual = routes(world, run);
         for (int i = 0; i < run.length; i++) {
@@ -127,7 +127,7 @@ final class GeorgianWallObstructionChecks {
         }
     }
 
-    static void recalc(ServerWorld world, DiagonalWallBlock wall, BlockPos seed,
+    static void recalc(ServerLevel world, DiagonalWallBlock wall, BlockPos seed,
                        Set<BlockPos> members, BiConsumer<Boolean, String> check) {
         loadNeighbours(world, members);
         var result = ClusterRecalcSafety.run(world, () -> wall.recalcCluster(world, seed));
@@ -135,7 +135,7 @@ final class GeorgianWallObstructionChecks {
                 "obstructed recalc missed railing at " + seed);
     }
 
-    static void loadNeighbours(ServerWorld world, Set<BlockPos> members) {
+    static void loadNeighbours(ServerLevel world, Set<BlockPos> members) {
         for (BlockPos pos : members) {
             for (int dx : new int[]{-2, 2}) for (int dz : new int[]{-2, 2}) {
                 world.getChunk((pos.getX() + dx) >> 4, (pos.getZ() + dz) >> 4);
@@ -143,28 +143,28 @@ final class GeorgianWallObstructionChecks {
         }
     }
 
-    private static void flat(ServerWorld world, DiagonalWallBlock wall, BlockPos center, Direction front, int kind,
+    private static void flat(ServerLevel world, DiagonalWallBlock wall, BlockPos center, Direction front, int kind,
                              BiConsumer<Boolean, String> check) {
-        Direction side = front.rotateYClockwise();
-        BlockPos straight = center.offset(front);
-        BlockPos diagonal = straight.offset(side);
+        Direction side = front.getClockWise();
+        BlockPos straight = center.relative(front);
+        BlockPos diagonal = straight.relative(side);
         Map<BlockPos, BlockState> supports = new LinkedHashMap<>();
         List<BlockPos> neighbours = switch (kind) {
-            case 0 -> List.of(straight, center.offset(front.getOpposite()));
-            case 1 -> List.of(straight, center.offset(side));
-            case 2 -> List.of(straight, center.offset(side), center.offset(front.getOpposite()));
-            case 3 -> List.of(diagonal, center.offset(front.getOpposite()).offset(side.getOpposite()));
+            case 0 -> List.of(straight, center.relative(front.getOpposite()));
+            case 1 -> List.of(straight, center.relative(side));
+            case 2 -> List.of(straight, center.relative(side), center.relative(front.getOpposite()));
+            case 3 -> List.of(diagonal, center.relative(front.getOpposite()).relative(side.getOpposite()));
             case 4, 7 -> List.of(diagonal);
             case 5 -> List.of(straight);
             default -> List.of();
         };
-        supports.put(center, Blocks.SMOOTH_STONE.getDefaultState());
-        for (BlockPos p : neighbours) supports.put(p, Blocks.SMOOTH_STONE.getDefaultState());
+        supports.put(center, Blocks.SMOOTH_STONE.defaultBlockState());
+        for (BlockPos p : neighbours) supports.put(p, Blocks.SMOOTH_STONE.defaultBlockState());
         BlockPos masonry = switch (kind) {
             case 3, 4 -> straight;
-            case 5 -> center.offset(front.getOpposite());
-            case 7, 8 -> center.offset(front.getOpposite()).offset(side.getOpposite());
-            default -> center.offset(side.getOpposite());
+            case 5 -> center.relative(front.getOpposite());
+            case 7, 8 -> center.relative(front.getOpposite()).relative(side.getOpposite());
+            default -> center.relative(side.getOpposite());
         };
         world.removeBlock(masonry, false);
         GeorgianWallGallery.placeLayout(world, wall, supports, false);
@@ -178,7 +178,7 @@ final class GeorgianWallObstructionChecks {
         if (kind == 4) check.accept((clean & GeorgianWallJunction.diagonalBit(front)) != 0,
                 "single diagonal missing before masonry at " + center);
         for (Block block : List.of(Blocks.STONE_BRICKS, Blocks.POLISHED_ANDESITE)) {
-            world.setBlockState(masonry, block.getDefaultState(), Block.NOTIFY_ALL);
+            world.setBlock(masonry, block.defaultBlockState(), Block.UPDATE_ALL);
             check.accept(flatMask(world.getBlockState(center)) == expected,
                     "masonry changed flat route " + kind + " at " + center);
             recalc(world, wall, center, supports.keySet(), check);
@@ -188,19 +188,19 @@ final class GeorgianWallObstructionChecks {
             check.accept(flatMask(world.getBlockState(center)) == clean,
                     "removing masonry changed flat route " + kind + " at " + center);
         }
-        world.setBlockState(masonry, Blocks.STONE_BRICKS.getDefaultState(), Block.NOTIFY_ALL);
+        world.setBlock(masonry, Blocks.STONE_BRICKS.defaultBlockState(), Block.UPDATE_ALL);
     }
 
     private static int flatMask(BlockState state) {
         int mask = 0;
-        if (state.get(Properties.NORTH_WALL_SHAPE) != WallShape.NONE) mask |= GeorgianWallJunction.bit(Direction.NORTH);
-        if (state.get(Properties.EAST_WALL_SHAPE) != WallShape.NONE) mask |= GeorgianWallJunction.bit(Direction.EAST);
-        if (state.get(Properties.SOUTH_WALL_SHAPE) != WallShape.NONE) mask |= GeorgianWallJunction.bit(Direction.SOUTH);
-        if (state.get(Properties.WEST_WALL_SHAPE) != WallShape.NONE) mask |= GeorgianWallJunction.bit(Direction.WEST);
-        if (state.get(DiagonalWallBlock.NORTH_EAST)) mask |= GeorgianWallJunction.diagonalBit(Direction.NORTH);
-        if (state.get(DiagonalWallBlock.SOUTH_EAST)) mask |= GeorgianWallJunction.diagonalBit(Direction.EAST);
-        if (state.get(DiagonalWallBlock.SOUTH_WEST)) mask |= GeorgianWallJunction.diagonalBit(Direction.SOUTH);
-        if (state.get(DiagonalWallBlock.NORTH_WEST)) mask |= GeorgianWallJunction.diagonalBit(Direction.WEST);
+        if (state.getValue(BlockStateProperties.NORTH_WALL) != WallSide.NONE) mask |= GeorgianWallJunction.bit(Direction.NORTH);
+        if (state.getValue(BlockStateProperties.EAST_WALL) != WallSide.NONE) mask |= GeorgianWallJunction.bit(Direction.EAST);
+        if (state.getValue(BlockStateProperties.SOUTH_WALL) != WallSide.NONE) mask |= GeorgianWallJunction.bit(Direction.SOUTH);
+        if (state.getValue(BlockStateProperties.WEST_WALL) != WallSide.NONE) mask |= GeorgianWallJunction.bit(Direction.WEST);
+        if (state.getValue(DiagonalWallBlock.NORTH_EAST)) mask |= GeorgianWallJunction.diagonalBit(Direction.NORTH);
+        if (state.getValue(DiagonalWallBlock.SOUTH_EAST)) mask |= GeorgianWallJunction.diagonalBit(Direction.EAST);
+        if (state.getValue(DiagonalWallBlock.SOUTH_WEST)) mask |= GeorgianWallJunction.diagonalBit(Direction.SOUTH);
+        if (state.getValue(DiagonalWallBlock.NORTH_WEST)) mask |= GeorgianWallJunction.diagonalBit(Direction.WEST);
         return mask;
     }
 }

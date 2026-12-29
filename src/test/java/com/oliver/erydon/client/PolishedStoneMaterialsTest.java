@@ -29,16 +29,16 @@ class PolishedStoneMaterialsTest {
                     Choice herringbone = Choice.values()[variant];
                     Choice weave = Choice.values()[(variant + 1) % Choice.values().length];
                     Choice inlays = Choice.values()[(variant + 2) % Choice.values().length];
-                    var settings = HighPolishSettings.defaults().withEnabled(true)
+                    var properties = HighPolishSettings.defaults().withEnabled(true)
                             .withStone(material, new Stone(base, herringbone, weave, inlays));
                     for (String path : materialPaths) {
                         Choice selected = path.contains("_herringbone_") ? herringbone
                                 : path.contains("_weave_") ? weave
                                 : path.matches(".*_(trim|guilloche|quatrefoil|rosette)_.*") ? inlays : Choice.INHERIT;
                         Level expected = selected == Choice.INHERIT ? base : Level.valueOf(selected.name());
-                        assertEquals(expected, PolishedStoneMaterials.level(settings, path), path);
+                        assertEquals(expected, PolishedStoneMaterials.level(properties, path), path);
                         assertEquals(expected != Level.HONED,
-                                PolishedStoneMaterials.enabled(settings, "erydon", path), path);
+                                PolishedStoneMaterials.enabled(properties, "erydon", path), path);
                         checks++;
                     }
                 }
@@ -61,13 +61,13 @@ class PolishedStoneMaterialsTest {
             String[] materials = path.split("_");
             for (Level level : Level.values()) {
                 Level opposite = level == Level.HONED ? Level.MIRROR : Level.HONED;
-                var settings = HighPolishSettings.defaults().withEnabled(true)
+                var properties = HighPolishSettings.defaults().withEnabled(true)
                         .withStone(materials[0], new Stone(opposite, Choice.INHERIT,
                                 Choice.valueOf(level.name()), Choice.INHERIT))
                         .withStone(materials[1], new Stone(opposite, Choice.INHERIT,
                                 Choice.valueOf(opposite.name()), Choice.INHERIT));
-                assertEquals(level, PolishedStoneMaterials.level(settings, path), path);
-                assertEquals(Level.HONED, PolishedStoneMaterials.level(settings.withEnabled(false), path), path);
+                assertEquals(level, PolishedStoneMaterials.level(properties, path), path);
+                assertEquals(Level.HONED, PolishedStoneMaterials.level(properties.withEnabled(false), path), path);
             }
         }
     }
@@ -86,23 +86,23 @@ class PolishedStoneMaterialsTest {
 
     @Test
     void overridesSelectActualVariantsAndWeavesFollowTheFirstNamedStone() {
-        var settings = com.oliver.erydon.HighPolishSettings.defaults().withEnabled(true)
+        var properties = com.oliver.erydon.HighPolishSettings.defaults().withEnabled(true)
                 .withStone("glacium", new com.oliver.erydon.HighPolishSettings.Stone(com.oliver.erydon.HighPolishSettings.Level.HONED,
                         com.oliver.erydon.HighPolishSettings.Choice.POLISHED,
                         com.oliver.erydon.HighPolishSettings.Choice.INHERIT,
                         com.oliver.erydon.HighPolishSettings.Choice.MIRROR));
         for (String namespace : List.of("erydon", "themelios", "daedalon")) {
-            assertFalse(PolishedStoneMaterials.enabled(settings, namespace, "glacium_block"));
-            assertTrue(PolishedStoneMaterials.enabled(settings, namespace, "glacium_herringbone_grout_stairs"));
-            assertFalse(PolishedStoneMaterials.enabled(settings, namespace, "glacium_nerium_weave_bronze_block"));
-            assertTrue(PolishedStoneMaterials.enabled(settings, namespace, "hesperion_glacium_weave_grout_block"));
-            assertTrue(PolishedStoneMaterials.enabled(settings, namespace, "glacium_trim_bronze_block"));
-            assertFalse(PolishedStoneMaterials.enabled(settings, namespace, "glacium_aged_trim_bronze_block"));
+            assertFalse(PolishedStoneMaterials.enabled(properties, namespace, "glacium_block"));
+            assertTrue(PolishedStoneMaterials.enabled(properties, namespace, "glacium_herringbone_grout_stairs"));
+            assertFalse(PolishedStoneMaterials.enabled(properties, namespace, "glacium_nerium_weave_bronze_block"));
+            assertTrue(PolishedStoneMaterials.enabled(properties, namespace, "hesperion_glacium_weave_grout_block"));
+            assertTrue(PolishedStoneMaterials.enabled(properties, namespace, "glacium_trim_bronze_block"));
+            assertFalse(PolishedStoneMaterials.enabled(properties, namespace, "glacium_aged_trim_bronze_block"));
         }
         assertEquals(com.oliver.erydon.HighPolishSettings.Level.POLISHED,
-                PolishedStoneMaterials.level(settings, "glacium_herringbone_grout_stairs"));
+                PolishedStoneMaterials.level(properties, "glacium_herringbone_grout_stairs"));
         assertEquals(com.oliver.erydon.HighPolishSettings.Level.MIRROR,
-                PolishedStoneMaterials.level(settings, "glacium_trim_silver_slope"));
+                PolishedStoneMaterials.level(properties, "glacium_trim_silver_slope"));
     }
 
     private static final List<String> STONES = List.of(
@@ -113,29 +113,29 @@ class PolishedStoneMaterialsTest {
 
     @Test
     void sharedThemeliosStoneFamiliesUseTheSameControls() {
-        var settings = com.oliver.erydon.HighPolishSettings.defaults().withEnabled(true);
+        var properties = com.oliver.erydon.HighPolishSettings.defaults().withEnabled(true);
         for (String stone : STONES) {
             for (String form : List.of("block", "slab", "stairs", "layer", "layer_vertical",
                     "slice_horizontal", "slice_vertical", "post", "cylinder_large", "cornice_small",
                     "herringbone_grout_block", "trim_bronze_block", "rosette_silver_block")) {
                 String path = stone + "_" + form;
                 assertTrue(PolishedStoneMaterials.includes("themelios", path), path);
-                assertTrue(PolishedStoneMaterials.enabled(settings, "themelios", path), path);
-                assertFalse(PolishedStoneMaterials.enabled(settings.withEnabled(false), "themelios", path), path);
+                assertTrue(PolishedStoneMaterials.enabled(properties, "themelios", path), path);
+                assertFalse(PolishedStoneMaterials.enabled(properties.withEnabled(false), "themelios", path), path);
             }
         }
     }
 
     @Test
     void daedalonDecorFollowsEachStonesFinishWithoutIncludingAgedOrBronzeSculptures() {
-        var settings = com.oliver.erydon.HighPolishSettings.defaults().withEnabled(true);
+        var properties = com.oliver.erydon.HighPolishSettings.defaults().withEnabled(true);
         for (String stone : STONES) {
             for (String form : List.of("aphrodite_statue", "zeus_bust", "amphora_urn", "exedra",
                     "gothic_capital", "corinthian_frieze", "gothic_wall_panel", "kion_plinth",
                     "monopteros_dome", "gothic_fountain_basin", "anthophoros_planter")) {
                 String path = stone + "_" + form;
-                assertTrue(PolishedStoneMaterials.enabled(settings, "daedalon", path), path);
-                var honed = settings.withStone(stone, new com.oliver.erydon.HighPolishSettings.Stone(
+                assertTrue(PolishedStoneMaterials.enabled(properties, "daedalon", path), path);
+                var honed = properties.withStone(stone, new com.oliver.erydon.HighPolishSettings.Stone(
                         com.oliver.erydon.HighPolishSettings.Level.HONED,
                         com.oliver.erydon.HighPolishSettings.Choice.INHERIT,
                         com.oliver.erydon.HighPolishSettings.Choice.INHERIT,
@@ -152,18 +152,18 @@ class PolishedStoneMaterialsTest {
         for (String stone : STONES) {
             String path = "statue_spartan_promachos_" + stone;
             for (var level : com.oliver.erydon.HighPolishSettings.Level.values()) {
-                var settings = com.oliver.erydon.HighPolishSettings.defaults().withEnabled(true)
+                var properties = com.oliver.erydon.HighPolishSettings.defaults().withEnabled(true)
                         .withStone(stone, new com.oliver.erydon.HighPolishSettings.Stone(level,
                                 com.oliver.erydon.HighPolishSettings.Choice.MIRROR,
                                 com.oliver.erydon.HighPolishSettings.Choice.HONED,
                                 com.oliver.erydon.HighPolishSettings.Choice.POLISHED));
                 assertTrue(PolishedStoneMaterials.includes("daedalon", path), path);
-                assertEquals(level, PolishedStoneMaterials.level(settings, path), path);
+                assertEquals(level, PolishedStoneMaterials.level(properties, path), path);
                 assertEquals(level != com.oliver.erydon.HighPolishSettings.Level.HONED,
-                        PolishedStoneMaterials.enabled(settings, "daedalon", path), path);
-                assertFalse(PolishedStoneMaterials.enabled(settings.withEnabled(false), "daedalon", path));
+                        PolishedStoneMaterials.enabled(properties, "daedalon", path), path);
+                assertFalse(PolishedStoneMaterials.enabled(properties.withEnabled(false), "daedalon", path));
                 assertEquals(com.oliver.erydon.HighPolishSettings.Level.HONED,
-                        PolishedStoneMaterials.level(settings.withEnabled(false), path));
+                        PolishedStoneMaterials.level(properties.withEnabled(false), path));
             }
             assertFalse(PolishedStoneMaterials.includes("daedalon", path + "_aged"));
             assertFalse(PolishedStoneMaterials.includes("erydon", path));

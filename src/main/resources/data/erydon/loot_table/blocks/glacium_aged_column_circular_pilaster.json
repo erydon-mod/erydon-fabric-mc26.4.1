@@ -9,11 +9,9 @@
           "name": "erydon:glacium_aged_column_circular_pilaster"
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ]
 }

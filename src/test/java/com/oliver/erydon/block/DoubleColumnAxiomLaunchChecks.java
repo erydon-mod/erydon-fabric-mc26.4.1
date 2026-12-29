@@ -1,13 +1,13 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.BlockHitResult;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -19,14 +19,14 @@ import static com.oliver.erydon.block.DoubleColumnRepairLaunchProbe.*;
 /** Optional checks against the user's actual named Axiom classes and our selection mixin. */
 final class DoubleColumnAxiomLaunchChecks {
     static int run(DoubleCircularColumnBlock block) throws Exception {
-        MinecraftClient client=allocate(MinecraftClient.class);
-        Field instance=MinecraftClient.class.getDeclaredField("instance"); instance.setAccessible(true); instance.set(null,client);
+        Minecraft client=allocate(Minecraft.class);
+        Field instance=Minecraft.class.getDeclaredField("instance"); instance.setAccessible(true); instance.set(null,client);
         TestClientWorld world=allocate(TestClientWorld.class); world.states=new java.util.HashMap<>();
-        client.world=world;
+        client.level=world;
         for(int y=0;y<5;y++) for(int x=0;x<2;x++) for(int z=0;z<2;z++) {
             Section section=y==0 ? Section.BASE_LOWER : y==1 ? Section.BASE_UPPER
                     : y==2 ? Section.SHAFT : y==3 ? Section.CAPITAL_LOWER : Section.CAPITAL_UPPER;
-            world.states.put(new BlockPos(x,y,z),block.getDefaultState().with(X,x).with(Z,z).with(SECTION,section));
+            world.states.put(new BlockPos(x,y,z),block.defaultBlockState().setValue(X,x).setValue(Z,z).setValue(SECTION,section));
         }
         Class<?> type=Class.forName("com.moulberry.axiom.buildertools.BuilderToolSelectionState");
         require(java.util.Arrays.stream(type.getDeclaredFields()).anyMatch(field ->
@@ -58,12 +58,12 @@ final class DoubleColumnAxiomLaunchChecks {
         for(BlockPos cell:selectionCells(world,shaft)) require((boolean)contains.invoke(selection,cell),"Operation lost a remaining shaft cell");
         // Capital selection must work for either layer and every style, even before
         // deferred paste repair has replaced stale shaft labels on the top layers.
-        world.states.put(removed,block.getDefaultState().with(SECTION,Section.SHAFT));
+        world.states.put(removed,block.defaultBlockState().setValue(SECTION,Section.SHAFT));
         int capitals=0;
         for(ColumnBlock.CapitalStyle style:ColumnBlock.CapitalStyle.values()) {
             for(int y=3;y<=4;y++) for(int x=0;x<2;x++) for(int z=0;z<2;z++)
-                world.states.put(new BlockPos(x,y,z),block.getDefaultState().with(X,x).with(Z,z)
-                        .with(SECTION,Section.SHAFT).with(CAPITAL,style));
+                world.states.put(new BlockPos(x,y,z),block.defaultBlockState().setValue(X,x).setValue(Z,z)
+                        .setValue(SECTION,Section.SHAFT).setValue(CAPITAL,style));
             for(int y=3;y<=4;y++) for(int x=0;x<2;x++) for(int z=0;z<2;z++) {
                 BlockPos capital=new BlockPos(x,y,z);
                 type.getMethod("setPos1",BlockPos.class).invoke(selection,capital);
@@ -82,13 +82,13 @@ final class DoubleColumnAxiomLaunchChecks {
         System.out.println("ERYDON_LARGE_COLUMN_AXIOM_OK: actual selection/corner/shrink/restore/reset/operation entry points, "+capitals+" capital/style cases");
         return 7+capitals;
     }
-    private static BlockHitResult hit(BlockPos pos) { return new BlockHitResult(Vec3d.ofCenter(pos),Direction.UP,pos,false); }
-    private static final class TestClientWorld extends ClientWorld {
+    private static BlockHitResult hit(BlockPos pos) { return new BlockHitResult(Vec3.atCenterOf(pos),Direction.UP,pos,false); }
+    private static final class TestClientWorld extends ClientLevel {
         Map<BlockPos,BlockState> states;
-        private TestClientWorld() { super(null,null,null,null,0,0,null,null,false,0); }
-        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos,Blocks.AIR.getDefaultState()); }
-        @Override public int getBottomY() { return -64; }
+        private TestClientWorld() { super(null,null,null,null,0,0,null,0); }
+        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos,Blocks.AIR.defaultBlockState()); }
+        @Override public int getMinY() { return -64; }
         @Override public int getHeight() { return 384; }
-        @Override public boolean isChunkLoaded(BlockPos pos) { return true; }
+        @Override public boolean hasChunkAt(BlockPos pos) { return true; }
     }
 }

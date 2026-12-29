@@ -1,8 +1,9 @@
 package com.oliver.erydon.client.model;
 
 import com.sun.management.ThreadMXBean;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import com.mojang.math.Quadrant;
+import net.minecraft.core.Direction;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -52,13 +53,14 @@ public final class FixedSlopeRotationAudit {
                 0.4995F, 0.5F, 0.5005F, 0.75F, 0.875F, 0.9375F,
                 0.9995F, 1.0F, 1.001F
         };
-        Random random = new Random(0x455259444f4eL);
+        Random getRandom = new Random(0x455259444f4eL);
 
         for (int xDegrees : X_ROTATIONS) {
             for (int yDegrees : Y_ROTATIONS) {
                 FixedSlopeRotation candidate = FixedSlopeRotation.of(xDegrees, yDegrees);
-                ModelRotation modelRotation = ModelRotation.get(xDegrees, yDegrees);
-                Matrix4f matrix = modelRotation.getRotation().getMatrix();
+                var rotation = Quadrant.fromXYAngles(Quadrant.parseJson(xDegrees), Quadrant.parseJson(yDegrees));
+                BlockModelRotation modelRotation = BlockModelRotation.get(rotation);
+                Matrix4f matrix = modelRotation.transformation().getMatrixCopy();
 
                 for (int index = 0; index < coordinates.length; index++) {
                     float x = coordinates[index];
@@ -71,27 +73,27 @@ public final class FixedSlopeRotationAudit {
                 }
 
                 for (int sample = 0; sample < 50_000; sample++) {
-                    float x = random.nextFloat() * 1.004F - 0.002F;
-                    float y = random.nextFloat() * 1.004F - 0.002F;
-                    float z = random.nextFloat() * 1.004F - 0.002F;
+                    float x = getRandom.nextFloat() * 1.004F - 0.002F;
+                    float y = getRandom.nextFloat() * 1.004F - 0.002F;
+                    float z = getRandom.nextFloat() * 1.004F - 0.002F;
                     exactFloatBits += verifyPosition(matrix, candidate, x, y, z);
                     positions++;
 
-                    float normalX = random.nextFloat() * 2.0F - 1.0F;
-                    float normalY = random.nextFloat() * 2.0F - 1.0F;
-                    float normalZ = random.nextFloat() * 2.0F - 1.0F;
+                    float normalX = getRandom.nextFloat() * 2.0F - 1.0F;
+                    float normalY = getRandom.nextFloat() * 2.0F - 1.0F;
+                    float normalZ = getRandom.nextFloat() * 2.0F - 1.0F;
                     exactFloatBits += verifyDirection(matrix, candidate, normalX, normalY, normalZ);
                     normals++;
 
-                    float x1 = random.nextFloat();
-                    float y1 = random.nextFloat();
-                    float z1 = random.nextFloat();
-                    float x2 = random.nextFloat();
-                    float y2 = random.nextFloat();
-                    float z2 = random.nextFloat();
-                    float x3 = random.nextFloat();
-                    float y3 = random.nextFloat();
-                    float z3 = random.nextFloat();
+                    float x1 = getRandom.nextFloat();
+                    float y1 = getRandom.nextFloat();
+                    float z1 = getRandom.nextFloat();
+                    float x2 = getRandom.nextFloat();
+                    float y2 = getRandom.nextFloat();
+                    float z2 = getRandom.nextFloat();
+                    float x3 = getRandom.nextFloat();
+                    float y3 = getRandom.nextFloat();
+                    float z3 = getRandom.nextFloat();
                     exactFloatBits += verifyQuadNormal(matrix, candidate,
                             x, y, z,
                             x1, y1, z1,
@@ -101,7 +103,7 @@ public final class FixedSlopeRotationAudit {
                 }
 
                 for (Direction face : Direction.values()) {
-                    Direction expected = modelRotation.getDirectionTransformation().map(face);
+                    Direction expected = rotation.rotate(face);
                     Direction actual = candidate.mapFace(face);
                     if (expected != actual) {
                         throw new AssertionError("Face mismatch x=" + xDegrees + " y=" + yDegrees
@@ -342,7 +344,7 @@ public final class FixedSlopeRotationAudit {
         int index = 0;
         for (int xDegrees : X_ROTATIONS) {
             for (int yDegrees : Y_ROTATIONS) {
-                matrices[index++] = ModelRotation.get(xDegrees, yDegrees).getRotation().getMatrix();
+                matrices[index++] = BlockModelRotation.get(Quadrant.fromXYAngles(Quadrant.parseJson(xDegrees), Quadrant.parseJson(yDegrees))).transformation().getMatrixCopy();
             }
         }
         return matrices;

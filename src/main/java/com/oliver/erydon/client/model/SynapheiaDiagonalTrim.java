@@ -4,12 +4,11 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.oliver.erydon.client.pom.InlaySubstrateTransport;
-import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import com.oliver.erydon.client.model.SynapheiaSlopeConnections.Point;
 import com.oliver.erydon.client.model.SynapheiaSlopeConnections.Edge;
 
@@ -104,7 +103,7 @@ final class SynapheiaDiagonalTrim {
     static boolean touches(Direction face, SynapheiaSlopeConnections.Surface target, PlacedSurface neighbour) {
         if (!samePlane(face, target, neighbour)) return false;
         List<Vertex> a = outline(target), b = shiftedOutline(neighbour);
-        if (Math.abs(projectedArea(face, intersection(face, a, b))) > EPS * EPS) return true;
+        if (Math.abs(projectedArea(face, intersect(face, a, b))) > EPS * EPS) return true;
         for (int i = 0; i < target.points.length; i++) {
             var edge = new SynapheiaSlopeConnections.Edge(target.points[i], target.points[(i + 1) % target.points.length]);
             for (int j = 0; j < neighbour.surface.points.length; j++) {
@@ -166,7 +165,7 @@ final class SynapheiaDiagonalTrim {
                 if (visible.stream().noneMatch(other -> other.near(p))) visible.add(p);
             }
             if (!coplanar || visible.size() < 3) continue;
-            List<Vertex> clipped = intersection(key.face, visible, boundary);
+            List<Vertex> clipped = intersect(key.face, visible, boundary);
             if (clipped.size() >= 3 && Math.abs(projectedArea(key.face, clipped)) > EPS * EPS)
                 result.addAll(primitives(clipped));
         }
@@ -184,7 +183,7 @@ final class SynapheiaDiagonalTrim {
             if (winding == 0) continue;
             List<List<Vertex>> next = new ArrayList<>();
             for (List<Vertex> part : remaining) {
-                if (Math.abs(projectedArea(key.face, intersection(key.face, part, polygon))) <= EPS * EPS) {
+                if (Math.abs(projectedArea(key.face, intersect(key.face, part, polygon))) <= EPS * EPS) {
                     next.add(part);
                     continue;
                 }
@@ -263,7 +262,7 @@ final class SynapheiaDiagonalTrim {
         return projectedTurn(face, a, b, p) / projectedLength(face, a, b);
     }
 
-    private static List<Vertex> intersection(Direction face, List<Vertex> source, List<Vertex> boundary) {
+    private static List<Vertex> intersect(Direction face, List<Vertex> source, List<Vertex> boundary) {
         float winding = Math.signum(projectedArea(face, boundary));
         if (winding == 0) return List.of();
         for (int i = 0; i < boundary.size() && !source.isEmpty(); i++) {
@@ -371,7 +370,7 @@ final class SynapheiaDiagonalTrim {
             ribbon=deduplicate(clip(key.face,ribbon,target));
             if(ribbon.size()<3 || Math.abs(area(key.face,ribbon))<EPS*EPS) continue;
             float winding=(key.face.getAxis()==Direction.Axis.X?-1:1)
-                    *(key.face.getDirection()==Direction.AxisDirection.POSITIVE?1:-1);
+                    *(key.face.getAxisDirection()==Direction.AxisDirection.POSITIVE?1:-1);
             if(area(key.face,ribbon)*winding<0) { var reverse=new ArrayList<>(ribbon); java.util.Collections.reverse(reverse); ribbon=reverse; }
             result.addAll(primitives(ribbon));
         }
@@ -600,27 +599,27 @@ final class SynapheiaDiagonalTrim {
     static void emit(QuadEmitter emitter, List<List<Vertex>> fragments,
                      List<SpiralStairCtmGeometry.Vertex> source, Direction face,
                      Direction cullFace, Direction nominalFace, int tag,
-                     RenderMaterial material, Sprite sprite,int substrateRecord) {
+                     RenderMaterial material, TextureAtlasSprite sprite,int substrateRecord) {
         var lighting = source.get(0);
         // The source composite can already be 1/1024 above the stone. Keep this narrow
         // transparent ribbon just above it without replacing its world-phased interior.
-        float offset = 2.0F / 1024.0F;
+        float move = 2.0F / 1024.0F;
         for (var primitive : fragments) {
-            emitter.material(material);
+            material.apply(emitter);
             emitter.cullFace(cullFace);
             emitter.nominalFace(nominalFace);
-            emitter.colorIndex(-1);
+            emitter.tintIndex(-1);
             emitter.tag(tag);
             for (int index = 0; index < 4; index++) {
                 var vertex = primitive.get(index);
-                emitter.pos(index, vertex.x + face.getOffsetX() * offset,
-                        vertex.y + face.getOffsetY() * offset, vertex.z + face.getOffsetZ() * offset);
+                emitter.pos(index, vertex.x + face.getStepX() * move,
+                        vertex.y + face.getStepY() * move, vertex.z + face.getStepZ() * move);
                 emitter.uv(index, vertex.u, vertex.v);
                 emitter.color(index, -1);
                 emitter.lightmap(index, lighting.lightmap());
                 if (lighting.hasNormal()) emitter.normal(index, lighting.normalX(), lighting.normalY(), lighting.normalZ());
             }
-            emitter.spriteBake(sprite, MutableQuadView.BAKE_NORMALIZED);
+            emitter.materialBake(new net.minecraft.client.resources.model.sprite.Material.Baked(sprite, false), MutableQuadView.BAKE_NORMALIZED);
             InlaySubstrateTransport.emitRibbon(emitter,substrateRecord);
         }
     }
@@ -636,7 +635,7 @@ final class SynapheiaDiagonalTrim {
             // A horizontal/vertical CTM edge is already drawn by the existing 47-tile path.
             if (Math.abs(s(face, a) - s(face, b)) < EPS || Math.abs(a.y() - b.y()) < EPS) continue;
             var edge = new SynapheiaSlopeConnections.Edge(a, b);
-            if (!lookup.connects(face.getOffsetX(), face.getOffsetY(), face.getOffsetZ(), edge))
+            if (!lookup.connects(face.getStepX(), face.getStepY(), face.getStepZ(), edge))
                 result |= 1 << index;
         }
         return result;
@@ -680,7 +679,7 @@ final class SynapheiaDiagonalTrim {
             // A hull is sorted in the same 2-D order for both sides. Restore the actual
             // outward 3-D winding, including X-axis faces and upside-down ramps.
             float outwardWinding = (face.getAxis() == Direction.Axis.X ? -1 : 1)
-                    * (face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : -1);
+                    * (face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : -1);
             if (area(face, ribbon) * outwardWinding < 0) {
                 List<Vertex> reversed = new ArrayList<>(ribbon);
                 java.util.Collections.reverse(reversed);

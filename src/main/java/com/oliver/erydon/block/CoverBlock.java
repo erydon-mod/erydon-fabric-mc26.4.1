@@ -1,45 +1,44 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.WorldAccess;
-import net.minecraft.world.WorldView;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 
 import java.util.ArrayDeque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-public class CoverBlock extends Block implements Waterloggable, ClusterRebuildableBlock, ConfigurableLuminance {
+public class CoverBlock extends Block implements SimpleWaterloggedBlock, ClusterRebuildableBlock, ConfigurableLuminance {
 
     public static int luminance(BlockState state) {
-        return CeilingCoverLighting.luminance(state.get(LIGHT).level);
+        return CeilingCoverLighting.luminance(state.getValue(LIGHT).level);
     }
 
     public static boolean isLightEnabled(BlockState state) {
-        return state.get(LIGHT) != CoverLight.OFF;
+        return state.getValue(LIGHT) != CoverLight.OFF;
     }
 
     @Override
@@ -50,137 +49,139 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
     /**
      * We store the SUPPORT direction (towards the block we’re clinging to).
      */
-    public static final DirectionProperty ATTACH = Properties.FACING;
+    public static final EnumProperty<Direction> ATTACH = BlockStateProperties.FACING;
 
-    public static final EnumProperty<CoverSize> SIZE = EnumProperty.of("size", CoverSize.class);
-    public static final EnumProperty<CoverFinish> FINISH = EnumProperty.of("finish", CoverFinish.class);
-    public static final EnumProperty<CoverLight> LIGHT = EnumProperty.of("light", CoverLight.class);
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
+    public static final EnumProperty<CoverSize> SIZE = EnumProperty.create("size", CoverSize.class);
+    public static final EnumProperty<CoverFinish> FINISH = EnumProperty.create("finish", CoverFinish.class);
+    public static final EnumProperty<CoverLight> LIGHT = EnumProperty.create("light", CoverLight.class);
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     // Internal “no-overlap” flags for the 3x3 render. (Corners are derived in blockstate JSON.)
-    public static final EnumProperty<CoverExt> EXT = EnumProperty.of("ext", CoverExt.class);
+    public static final EnumProperty<CoverExt> EXT = EnumProperty.create("ext", CoverExt.class);
 // Paper-thin outline
     private static final double T = 0.01;
 
-    private static final VoxelShape SHAPE_DOWN  = createCuboidShape(0, 0,       0, 16, T,       16);
-    private static final VoxelShape SHAPE_UP    = createCuboidShape(0, 16 - T,  0, 16, 16,     16);
-    private static final VoxelShape SHAPE_NORTH = createCuboidShape(0, 0,       0, 16, 16,     T);
-    private static final VoxelShape SHAPE_SOUTH = createCuboidShape(0, 0, 16 - T, 16, 16,     16);
-    private static final VoxelShape SHAPE_WEST  = createCuboidShape(0, 0,       0, T,  16,     16);
-    private static final VoxelShape SHAPE_EAST  = createCuboidShape(16 - T, 0,  0, 16, 16,     16);
+    private static final VoxelShape SHAPE_DOWN  = box(0, 0,       0, 16, T,       16);
+    private static final VoxelShape SHAPE_UP    = box(0, 16 - T,  0, 16, 16,     16);
+    private static final VoxelShape SHAPE_NORTH = box(0, 0,       0, 16, 16,     T);
+    private static final VoxelShape SHAPE_SOUTH = box(0, 0, 16 - T, 16, 16,     16);
+    private static final VoxelShape SHAPE_WEST  = box(0, 0,       0, T,  16,     16);
+    private static final VoxelShape SHAPE_EAST  = box(16 - T, 0,  0, 16, 16,     16);
 
-    public CoverBlock(Settings settings) {
-        super(settings);
+    public CoverBlock(Properties properties) {
+        super(properties);
 
-        setDefaultState(getStateManager().getDefaultState()
-                .with(ATTACH, Direction.DOWN)
-                .with(SIZE, CoverSize.LARGE)
-                .with(FINISH, CoverFinish.MATTE)
-                .with(LIGHT, CoverLight.OFF)
-                .with(WATERLOGGED, false)
-                .with(EXT, CoverExt.M0)
+        registerDefaultState(getStateDefinition().any()
+                .setValue(ATTACH, Direction.DOWN)
+                .setValue(SIZE, CoverSize.LARGE)
+                .setValue(FINISH, CoverFinish.MATTE)
+                .setValue(LIGHT, CoverLight.OFF)
+                .setValue(WATERLOGGED, false)
+                .setValue(EXT, CoverExt.M0)
         );
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        FluidState fluid = ctx.getWorld().getFluidState(ctx.getBlockPos());
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        FluidState fluid = ctx.getLevel().getFluidState(ctx.getClickedPos());
 
-        BlockState placed = getDefaultState()
-                .with(ATTACH, ctx.getSide().getOpposite())
-                .with(WATERLOGGED, fluid.getFluid() == Fluids.WATER);
+        BlockState placed = defaultBlockState()
+                .setValue(ATTACH, ctx.getClickedFace().getOpposite())
+                .setValue(WATERLOGGED, fluid.getType() == Fluids.WATER);
 
-        if (!ctx.getWorld().isClient) {
-            placed = updateExtensions(placed, ctx.getWorld(), ctx.getBlockPos());
+        if (!ctx.getLevel().isClientSide()) {
+            placed = updateExtensions(placed, ctx.getLevel(), ctx.getClickedPos());
         }
         return placed;
     }
 
     @Override
-    public boolean canPlaceAt(BlockState state, WorldView world, BlockPos pos) {
-        Direction attach = state.get(ATTACH);
-        BlockPos supportPos = pos.offset(attach);
+    public boolean canSurvive(BlockState state, LevelReader world, BlockPos pos) {
+        Direction attach = state.getValue(ATTACH);
+        BlockPos supportPos = pos.relative(attach);
         BlockState support = world.getBlockState(supportPos);
-        return support.isSideSolidFullSquare(world, supportPos, attach.getOpposite());
+        return support.isFaceSturdy(world, supportPos, attach.getOpposite());
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state, Direction direction, BlockState neighborState,
-                                                WorldAccess world, BlockPos pos, BlockPos neighborPos) {
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
 
-        if (state.get(WATERLOGGED)) {
-            world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+        if (state.getValue(WATERLOGGED)) {
+            ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
         }
 
         // If our supporting block was removed, pop off.
-        Direction attach = state.get(ATTACH);
-        if (direction == attach && !state.canPlaceAt(world, pos)) {
-            return net.minecraft.block.Blocks.AIR.getDefaultState();
+        Direction attach = state.getValue(ATTACH);
+        if (direction == attach && !state.canSurvive(world, pos)) {
+            return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
         }
 
         // Any neighbour change might affect overlap culling for LARGE.
-        if (!world.isClient()) {
+        if (!world.isClientSide()) {
             return updateExtensions(state, world, pos);
         }
 
         return state;
     }
     @Override
-    public void onPlaced(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
-        super.onPlaced(world, pos, state, placer, itemStack);
-        if (world.isClient) return;
+    public void setPlacedBy(Level world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
+        super.setPlacedBy(world, pos, state, placer, itemStack);
+        if (world.isClientSide()) return;
 
         // Fix this block
         BlockState fixed = updateExtensions(state, world, pos);
         if (fixed != state) {
-            world.setBlockState(pos, fixed, Block.NOTIFY_LISTENERS);
+            world.setBlock(pos, fixed, Block.UPDATE_CLIENTS);
             state = fixed;
         }
 
         // Fix neighbours so earlier blocks stop overhanging into this one
-        updateNeighboursInPlane(world, pos, state.get(ATTACH));
+        updateNeighboursInPlane(world, pos, state.getValue(ATTACH));
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        if (!world.isClient) {
-            boolean remainsSameBlock = newState.isOf(this);
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        if (!world.isClientSide()) {
+            boolean remainsSameBlock = newState.is(this);
             CoverStateChangePolicy.Action action = CoverStateChangePolicy.classify(
                     remainsSameBlock,
-                    remainsSameBlock && state.get(ATTACH) != newState.get(ATTACH),
-                    remainsSameBlock && state.get(SIZE) != newState.get(SIZE));
+                    remainsSameBlock && state.getValue(ATTACH) != newState.getValue(ATTACH),
+                    remainsSameBlock && state.getValue(SIZE) != newState.getValue(SIZE));
 
             if (action == CoverStateChangePolicy.Action.REMOVED) {
                 // The cover left this position, so old-plane neighbours may re-enable strips.
-                updateNeighboursInPlane(world, pos, state.get(ATTACH));
+                updateNeighboursInPlane(world, pos, state.getValue(ATTACH));
             } else if (action == CoverStateChangePolicy.Action.TOPOLOGY_CHANGED) {
                 // ATTACH/SIZE changes affect topology. EXT, finish, light, and water changes do not;
                 // reacting to those internal changes re-enters this hook once per connected cover.
-                Direction oldAttach = state.get(ATTACH);
-                Direction newAttach = newState.get(ATTACH);
+                Direction oldAttach = state.getValue(ATTACH);
+                Direction newAttach = newState.getValue(ATTACH);
                 updateNeighboursInPlane(world, pos, oldAttach);
 
                 BlockState fixed = updateExtensions(newState, world, pos);
-                if (fixed.get(EXT) != newState.get(EXT)) {
-                    world.setBlockState(pos, fixed, Block.NOTIFY_LISTENERS);
+                if (fixed.getValue(EXT) != newState.getValue(EXT)) {
+                    world.setBlock(pos, fixed, Block.UPDATE_CLIENTS);
                     newState = fixed;
                 }
                 updateNeighboursInPlane(world, pos, newAttach);
             }
         }
 
-        super.onStateReplaced(state, world, pos, newState, moved);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 
     /**
      * Public so our DebugStick mixin can re-run this after the user changes SIZE/FACING.
      */
-    public BlockState updateExtensions(BlockState state, WorldAccess world, BlockPos pos) {
-        if (state.get(SIZE) != CoverSize.LARGE) {
-            return state.with(EXT, CoverExt.M0);
+    public BlockState updateExtensions(BlockState state, net.minecraft.world.level.LevelReader world, BlockPos pos) {
+        if (state.getValue(SIZE) != CoverSize.LARGE) {
+            return state.setValue(EXT, CoverExt.M0);
         }
 
-        Direction attach = state.get(ATTACH);
+        Direction attach = state.getValue(ATTACH);
 
         Direction wN = mapLocalToWorld(attach, LocalDir.NORTH);
         Direction wE = mapLocalToWorld(attach, LocalDir.EAST);
@@ -188,10 +189,10 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
         Direction wW = mapLocalToWorld(attach, LocalDir.WEST);
 
         // If a cover exists in the adjacent block-space (any size), do NOT render into it.
-        boolean n = !isSamePlaneCover(world, pos.offset(wN), attach);
-        boolean e = !isSamePlaneCover(world, pos.offset(wE), attach);
-        boolean s = !isSamePlaneCover(world, pos.offset(wS), attach);
-        boolean w = !isSamePlaneCover(world, pos.offset(wW), attach);
+        boolean n = !isSamePlaneCover(world, pos.relative(wN), attach);
+        boolean e = !isSamePlaneCover(world, pos.relative(wE), attach);
+        boolean s = !isSamePlaneCover(world, pos.relative(wS), attach);
+        boolean w = !isSamePlaneCover(world, pos.relative(wW), attach);
 
         int mask = 0;
         if (n) mask |= 1;
@@ -199,45 +200,45 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
         if (s) mask |= 4;
         if (w) mask |= 8;
 
-        return state.with(EXT, CoverExt.fromMask(mask));
+        return state.setValue(EXT, CoverExt.fromMask(mask));
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        Direction attach = state.get(ATTACH);
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        Direction attach = state.getValue(ATTACH);
         Direction rotatedAttach = rotateDirection(attach, rotation);
-        BlockState rotated = state.with(ATTACH, rotatedAttach);
+        BlockState rotated = state.setValue(ATTACH, rotatedAttach);
 
-        if (state.get(SIZE) == CoverSize.LARGE) {
-            int rotatedMask = rotateMask(state.get(EXT).mask, attach, rotatedAttach, rotation);
-            rotated = rotated.with(EXT, CoverExt.fromMask(rotatedMask));
+        if (state.getValue(SIZE) == CoverSize.LARGE) {
+            int rotatedMask = rotateMask(state.getValue(EXT).mask, attach, rotatedAttach, rotation);
+            rotated = rotated.setValue(EXT, CoverExt.fromMask(rotatedMask));
         }
 
         return rotated;
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        Direction attach = state.get(ATTACH);
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        Direction attach = state.getValue(ATTACH);
         Direction mirroredAttach = mirrorDirection(attach, mirror);
-        BlockState mirrored = state.with(ATTACH, mirroredAttach);
+        BlockState mirrored = state.setValue(ATTACH, mirroredAttach);
 
-        if (state.get(SIZE) == CoverSize.LARGE) {
-            int mirroredMask = mirrorMask(state.get(EXT).mask, attach, mirroredAttach, mirror);
-            mirrored = mirrored.with(EXT, CoverExt.fromMask(mirroredMask));
+        if (state.getValue(SIZE) == CoverSize.LARGE) {
+            int mirroredMask = mirrorMask(state.getValue(EXT).mask, attach, mirroredAttach, mirror);
+            mirrored = mirrored.setValue(EXT, CoverExt.fromMask(mirroredMask));
         }
 
         return mirrored;
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this)) {
+        if (!seedState.is(this)) {
             return ClusterRecalcResult.none();
         }
 
-        Direction attach = seedState.get(ATTACH);
+        Direction attach = seedState.getValue(ATTACH);
         Set<BlockPos> component = collectPlaneComponent(world, seed, attach);
         if (component.isEmpty()) {
             return ClusterRecalcResult.none();
@@ -249,87 +250,87 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
 
         for (BlockPos pos : component) {
             BlockState state = world.getBlockState(pos);
-            if (state.isOf(this) && !state.canPlaceAt(world, pos)) {
-                world.setBlockState(pos, net.minecraft.block.Blocks.AIR.getDefaultState(),
-                        ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+            if (state.is(this) && !state.canSurvive(world, pos)) {
+                world.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
+                        ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
             }
         }
 
         for (BlockPos pos : component) {
             BlockState state = world.getBlockState(pos);
-            if (!state.isOf(this) || state.get(ATTACH) != attach) {
+            if (!state.is(this) || state.getValue(ATTACH) != attach) {
                 continue;
             }
 
             BlockState updated = updateExtensions(state, world, pos);
             if (!updated.equals(state)) {
-                world.setBlockState(pos, updated, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                world.setBlock(pos, updated, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
             }
         }
 
         return new ClusterRecalcResult(component, true);
     }
 
-    private boolean isSamePlaneCover(WorldAccess world, BlockPos otherPos, Direction attach) {
+    private boolean isSamePlaneCover(net.minecraft.world.level.LevelReader world, BlockPos otherPos, Direction attach) {
         BlockState other = coverAt(world, otherPos);
-        if (other == null || !other.isOf(this)) return false;
-        return other.get(ATTACH) == attach;
+        if (other == null || !other.is(this)) return false;
+        return other.getValue(ATTACH) == attach;
     }
 
-    public void updateNeighboursInPlane(WorldAccess world, BlockPos pos, Direction attach) {
+    public void updateNeighboursInPlane(LevelAccessor world, BlockPos pos, Direction attach) {
         Direction wN = mapLocalToWorld(attach, LocalDir.NORTH);
         Direction wE = mapLocalToWorld(attach, LocalDir.EAST);
         Direction wS = mapLocalToWorld(attach, LocalDir.SOUTH);
         Direction wW = mapLocalToWorld(attach, LocalDir.WEST);
 
         // Cardinals
-        updateIfCoverSamePlane(world, pos.offset(wN), attach);
-        updateIfCoverSamePlane(world, pos.offset(wE), attach);
-        updateIfCoverSamePlane(world, pos.offset(wS), attach);
-        updateIfCoverSamePlane(world, pos.offset(wW), attach);
+        updateIfCoverSamePlane(world, pos.relative(wN), attach);
+        updateIfCoverSamePlane(world, pos.relative(wE), attach);
+        updateIfCoverSamePlane(world, pos.relative(wS), attach);
+        updateIfCoverSamePlane(world, pos.relative(wW), attach);
 
         // Diagonals (important for corner tiles so placement “settles” immediately)
-        updateIfCoverSamePlane(world, pos.offset(wN).offset(wE), attach);
-        updateIfCoverSamePlane(world, pos.offset(wN).offset(wW), attach);
-        updateIfCoverSamePlane(world, pos.offset(wS).offset(wE), attach);
-        updateIfCoverSamePlane(world, pos.offset(wS).offset(wW), attach);
+        updateIfCoverSamePlane(world, pos.relative(wN).relative(wE), attach);
+        updateIfCoverSamePlane(world, pos.relative(wN).relative(wW), attach);
+        updateIfCoverSamePlane(world, pos.relative(wS).relative(wE), attach);
+        updateIfCoverSamePlane(world, pos.relative(wS).relative(wW), attach);
     }
 
-    private void updateIfCoverSamePlane(WorldAccess world, BlockPos p, Direction attach) {
+    private void updateIfCoverSamePlane(LevelAccessor world, BlockPos p, Direction attach) {
         BlockState other = coverAt(world, p);
-        if (other == null || !other.isOf(this)) return;
-        if (other.get(ATTACH) != attach) return;
+        if (other == null || !other.is(this)) return;
+        if (other.getValue(ATTACH) != attach) return;
 
         BlockState fixed = updateExtensions(other, world, p);
-        if (fixed.get(EXT) != other.get(EXT)) {
-            if (world.getBlockState(p).getBlock() instanceof CorniceAssemblyBlock && world instanceof World live) {
+        if (fixed.getValue(EXT) != other.getValue(EXT)) {
+            if (world.getBlockState(p).getBlock() instanceof CorniceAssemblyBlock && world instanceof Level live) {
                 CorniceAssembly.replacePart(live, p, CorniceAssembly.contents(world, p).cornices().size(), fixed);
             } else {
-                world.setBlockState(p, fixed, Block.NOTIFY_LISTENERS);
+                world.setBlock(p, fixed, Block.UPDATE_CLIENTS);
             }
         }
     }
 
     /** The skin retains its original material/state even when moulding shares its cell. */
-    public static BlockState coverAt(BlockView world, BlockPos pos) {
+    public static BlockState coverAt(BlockGetter world, BlockPos pos) {
         BlockState state = world.getBlockState(pos);
         if (state.getBlock() instanceof CoverBlock) return state;
         return state.getBlock() instanceof CorniceAssemblyBlock ? CorniceAssembly.contents(world, pos).cover() : null;
     }
 
     /** Local extension refresh used after an assembly publishes its new contents. */
-    public static void refreshSharedCover(World world, BlockPos pos) {
+    public static void refreshSharedCover(Level world, BlockPos pos) {
         BlockState cover = coverAt(world, pos);
-        if (cover == null || world.isClient) return;
+        if (cover == null || world.isClientSide()) return;
         CoverBlock block = (CoverBlock) cover.getBlock();
-        block.updateIfCoverSamePlane(world, pos, cover.get(ATTACH));
-        block.updateNeighboursInPlane(world, pos, cover.get(ATTACH));
+        block.updateIfCoverSamePlane(world, pos, cover.getValue(ATTACH));
+        block.updateNeighboursInPlane(world, pos, cover.getValue(ATTACH));
     }
 
-    private Set<BlockPos> collectPlaneComponent(WorldAccess world, BlockPos seed, Direction attach) {
+    private Set<BlockPos> collectPlaneComponent(LevelAccessor world, BlockPos seed, Direction attach) {
         Set<BlockPos> component = new LinkedHashSet<>();
         BlockState seedState = ClusterRecalcSafety.getBlockState(world, seed);
-        if (!seedState.isOf(this) || seedState.get(ATTACH) != attach) {
+        if (!seedState.is(this) || seedState.getValue(ATTACH) != attach) {
             return component;
         }
 
@@ -348,7 +349,7 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
                 }
 
                 BlockState neighborState = ClusterRecalcSafety.getBlockState(world, neighbor);
-                if (!neighborState.isOf(this) || neighborState.get(ATTACH) != attach) {
+                if (!neighborState.is(this) || neighborState.getValue(ATTACH) != attach) {
                     continue;
                 }
 
@@ -370,18 +371,18 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
         Direction wW = mapLocalToWorld(attach, LocalDir.WEST);
 
         return List.of(
-                pos.offset(wN),
-                pos.offset(wE),
-                pos.offset(wS),
-                pos.offset(wW),
-                pos.offset(wN).offset(wE),
-                pos.offset(wE).offset(wS),
-                pos.offset(wS).offset(wW),
-                pos.offset(wW).offset(wN)
+                pos.relative(wN),
+                pos.relative(wE),
+                pos.relative(wS),
+                pos.relative(wW),
+                pos.relative(wN).relative(wE),
+                pos.relative(wE).relative(wS),
+                pos.relative(wS).relative(wW),
+                pos.relative(wW).relative(wN)
         );
     }
 
-    private int rotateMask(int mask, Direction attach, Direction rotatedAttach, BlockRotation rotation) {
+    private int rotateMask(int mask, Direction attach, Direction rotatedAttach, Rotation rotation) {
         int rotatedMask = 0;
 
         for (LocalDir local : LocalDir.values()) {
@@ -398,7 +399,7 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
         return rotatedMask;
     }
 
-    private int mirrorMask(int mask, Direction attach, Direction mirroredAttach, BlockMirror mirror) {
+    private int mirrorMask(int mask, Direction attach, Direction mirroredAttach, Mirror mirror) {
         int mirroredMask = 0;
 
         for (LocalDir local : LocalDir.values()) {
@@ -417,11 +418,11 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
 
 
 
-    private boolean isSamePlaneLargeCover(WorldAccess world, BlockPos otherPos, Direction attach) {
+    private boolean isSamePlaneLargeCover(net.minecraft.world.level.LevelReader world, BlockPos otherPos, Direction attach) {
         BlockState other = coverAt(world, otherPos);
-        if (other == null || !other.isOf(this)) return false;
-        if (other.get(SIZE) != CoverSize.LARGE) return false;
-        return other.get(ATTACH) == attach;
+        if (other == null || !other.is(this)) return false;
+        if (other.getValue(SIZE) != CoverSize.LARGE) return false;
+        return other.getValue(ATTACH) == attach;
     }
 
     private enum LocalDir { NORTH, EAST, SOUTH, WEST }
@@ -495,28 +496,28 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
         };
     }
 
-    private static Direction rotateDirection(Direction direction, BlockRotation rotation) {
+    private static Direction rotateDirection(Direction direction, Rotation rotation) {
         return direction.getAxis().isHorizontal() ? rotation.rotate(direction) : direction;
     }
 
-    private static Direction mirrorDirection(Direction direction, BlockMirror mirror) {
-        return mirror.apply(direction);
+    private static Direction mirrorDirection(Direction direction, Mirror mirror) {
+        return mirror.mirror(direction);
     }
 
     @Override
     public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     @Override
-    public int getOpacity(BlockState state, BlockView world, BlockPos pos) {
+    public int getLightDampening(BlockState state) {
         // This is a “visual skin” block – do NOT block light (avoids lighting propagation weirdness).
         return 0;
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return switch (state.get(ATTACH)) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return switch (state.getValue(ATTACH)) {
             case UP -> SHAPE_UP;
             case DOWN -> SHAPE_DOWN;
             case NORTH -> SHAPE_NORTH;
@@ -527,41 +528,41 @@ public class CoverBlock extends Block implements Waterloggable, ClusterRebuildab
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         // So it truly “slips under” things and never blocks movement.
-        return VoxelShapes.empty();
+        return Shapes.empty();
     }
 
     @Override
-    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+    public boolean propagatesSkylightDown(BlockState state) {
         return false;
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(ATTACH, SIZE, FINISH, LIGHT, WATERLOGGED, EXT);
     }
 
-    public enum CoverSize implements StringIdentifiable {
+    public enum CoverSize implements StringRepresentable {
         SMALL("small"),
         LARGE("large");
 
         private final String id;
         CoverSize(String id) { this.id = id; }
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
     }
 
-    public enum CoverFinish implements StringIdentifiable {
+    public enum CoverFinish implements StringRepresentable {
         MATTE("matte"),
         GLOSS("gloss");
 
         private final String id;
         CoverFinish(String id) { this.id = id; }
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
     }
 
-    public 
-enum CoverExt implements StringIdentifiable {
+    public
+enum CoverExt implements StringRepresentable {
     M0("0", 0),
     M1("1", 1),
     M2("2", 2),
@@ -588,7 +589,7 @@ enum CoverExt implements StringIdentifiable {
 
     }
 
-    @Override public String asString() {
+    @Override public String getSerializedName() {
         return id;
     }
 
@@ -613,7 +614,7 @@ enum CoverExt implements StringIdentifiable {
         };
     }
 }
-enum CoverLight implements StringIdentifiable {
+enum CoverLight implements StringRepresentable {
         OFF("off", 0),
         // Keep the string "low" so existing worlds don't break.
         DIM("low", 13),
@@ -627,7 +628,7 @@ enum CoverLight implements StringIdentifiable {
             this.level = level;
         }
 
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
 
 }
 }

@@ -5,7 +5,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RawWorldUvSplitTest {
-    private static final Identifier SOURCE = Identifier.of("erydon", "authoring_models/world_uv_split_test.json");
+    private static final Identifier SOURCE = Identifier.fromNamespaceAndPath("erydon", "authoring_models/world_uv_split_test.json");
 
     @Test
     void boundaryCrossingFaceSplitsIntoAtlasSafeCellsWithoutClampingItsOverhang() {
@@ -137,7 +137,7 @@ class RawWorldUvSplitTest {
                 }
                 assertTrue(model.get("erydon_split_world_uv").getAsBoolean(), path.toString());
                 assertAtlasSafe(ErydonRawModelLoadingPlugin.surfaceSnapshots("alcove_georgian/test",
-                        Identifier.of("erydon", "authoring_models/block/alcove/" + path.getFileName()), model));
+                        Identifier.fromNamespaceAndPath("erydon", "authoring_models/block/alcove/" + path.getFileName()), model));
                 checked++;
             }
         }

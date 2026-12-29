@@ -5,7 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RawFaceVerticesTest {
-    private static final Identifier SOURCE = Identifier.of("erydon", "authoring_models/face_vertices_test.json");
+    private static final Identifier SOURCE = Identifier.fromNamespaceAndPath("erydon", "authoring_models/face_vertices_test.json");
 
     @Test
     void trapezoidUsesItsOwnVerticesAndTheirDefaultWorldUvMapping() {

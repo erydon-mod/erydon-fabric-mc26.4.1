@@ -1,8 +1,8 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.item.ErydonMaterialSources;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
 
 import java.util.List;
 import java.util.function.BiConsumer;
@@ -17,8 +17,11 @@ public final class CopingBlocks {
                 String prefix = material + (finish.isEmpty() ? "" : "_" + finish);
                 String stone = finish.equals("aged") ? material + "_aged_block" : prefix + "_block";
                 for (CopingDesign design : CopingDesign.values()) {
-                    register.accept(prefix + "_" + design.idSuffix(),
-                            new CopingBlock(AbstractBlock.Settings.copy(source.apply(stone)), design));
+                    String path = prefix + "_" + design.idSuffix();
+                    register.accept(path,
+                            new CopingBlock(BlockBehaviour.Properties.ofFullCopy(source.apply(stone)).setId(
+                                    net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BLOCK,
+                                            net.minecraft.resources.Identifier.fromNamespaceAndPath("erydon", com.oliver.erydon.migration.ErydonIdMigration.canonicalPath(path)))), design));
                 }
             }
         }

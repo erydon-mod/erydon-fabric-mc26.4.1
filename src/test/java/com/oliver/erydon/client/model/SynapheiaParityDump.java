@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
 import com.google.gson.Gson;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -117,9 +117,9 @@ public final class SynapheiaParityDump {
                     SpiralStairCtmGeometry.u(face, vertex),
                     SpiralStairCtmGeometry.v(face, vertex)));
         }
-        int x = owner[0] + SpiralStairCtmGeometry.offsetX(face, fragment);
+        int x = owner[0] + SpiralStairCtmGeometry.getX(face, fragment);
         int y = owner[1] + SpiralStairCtmGeometry.offsetY(face, fragment);
-        int z = owner[2] + SpiralStairCtmGeometry.offsetZ(face, fragment);
+        int z = owner[2] + SpiralStairCtmGeometry.getZ(face, fragment);
         int tileIndex = ErydonCtmService.repeatTileIndex(x, y, z, face);
         return surface(runId, sequence, run, "synapheia", owner, face, sourceId,
                 surfaceIndex, fragment.cellS(), fragment.cellT(), vertices, tileIndex);
@@ -137,12 +137,12 @@ public final class SynapheiaParityDump {
                                                int cellT,
                                                List<Map<String, Object>> vertices,
                                                int tileIndex) {
-        int offsetX = switch (face) {
+        int getX = switch (face) {
             case UP, DOWN, NORTH, SOUTH -> cellS;
             default -> 0;
         };
         int offsetY = face.getAxis().isHorizontal() ? cellT : 0;
-        int offsetZ = switch (face) {
+        int getZ = switch (face) {
             case UP, DOWN -> cellT;
             case EAST, WEST -> cellS;
             default -> 0;
@@ -164,10 +164,10 @@ public final class SynapheiaParityDump {
                 "fragment_id", sourceId + "|cell-0,0,0|primitive-0",
                 "surface_index", surfaceIndex,
                 "surface_key", sourceId,
-                "geometric_cell_offset", List.of(offsetX, offsetY, offsetZ),
+                "geometric_cell_offset", List.of(getX, offsetY, getZ),
                 "expected_cell_offset", List.of(0, 0, 0),
                 "geometric_cell_position", List.of(
-                        owner[0] + offsetX, owner[1] + offsetY, owner[2] + offsetZ),
+                        owner[0] + getX, owner[1] + offsetY, owner[2] + getZ),
                 "tile_index", tileIndex,
                 "expected_tile_index", referenceTileIndex(owner[0], owner[1], owner[2], face),
                 "tile_identifier", tile,
@@ -210,7 +210,7 @@ public final class SynapheiaParityDump {
         }
         return new SpiralStairCtmGeometry.Vertex(
                 x, y, z, -1, 0, true,
-                face.getOffsetX(), face.getOffsetY(), face.getOffsetZ(),
+                face.getStepX(), face.getStepY(), face.getStepZ(),
                 expectedU(face, s), expectedV(face, t));
     }
 

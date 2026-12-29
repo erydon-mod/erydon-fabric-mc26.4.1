@@ -4,7 +4,7 @@ import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.event.extent.EditSessionEvent;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.util.eventbus.Subscribe;
-import net.minecraft.server.world.ServerWorld;
+import net.minecraft.server.level.ServerLevel;
 
 final class WorldEditCompatListener {
 
@@ -14,7 +14,8 @@ final class WorldEditCompatListener {
             return;
         }
 
-        if (!(FabricAdapter.adapt(event.getWorld()) instanceof ServerWorld serverWorld)) {
+        ServerLevel serverWorld = FabricAdapter.get().toNativeWorld(event.getWorld());
+        if (serverWorld == null) {
             return;
         }
 

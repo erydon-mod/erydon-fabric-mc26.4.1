@@ -1,20 +1,20 @@
 package com.oliver.erydon.compat.daedalon;
 
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.state.property.Property;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -28,30 +28,30 @@ public final class CapitalDebugControls {
 
     public static void register() {
         UseBlockCallback.EVENT.register((player,world,hand,hit) ->
-                warnBlockedEmptyHandResize(player,world,world.isClient,hand,hit));
+                warnBlockedEmptyHandResize(player,world,world.isClientSide(),hand,hit));
     }
 
-    public static ActionResult warnBlockedEmptyHandResize(PlayerEntity player,WorldAccess world,
-                                                          boolean client,Hand hand,BlockHitResult hit) {
+    public static InteractionResult warnBlockedEmptyHandResize(Player player,LevelAccessor world,
+                                                          boolean client,InteractionHand hand,BlockHitResult hit) {
         // Let the client send the interaction so the server can display the warning.
-        if(client || player.isSpectator() || !player.isSneaking() || !player.getStackInHand(hand).isEmpty()) return ActionResult.PASS;
+        if(client || player.isSpectator() || !player.isShiftKeyDown() || !player.getItemInHand(hand).isEmpty()) return InteractionResult.PASS;
         BlockPos clicked=hit.getBlockPos();
         Target target=target(world,clicked,world.getBlockState(clicked));
-        if(target==null || large(target.state()) || canGrow(world,target.pos())) return ActionResult.PASS;
-        player.sendMessage(Text.translatable("message.erydon.companion_capital_size_blocked"),true);
-        return ActionResult.FAIL;
+        if(target==null || large(target.state()) || canGrow(world,target.pos())) return InteractionResult.PASS;
+        player.sendSystemMessage(Component.translatable("message.erydon.companion_capital_size_blocked"));
+        return InteractionResult.FAIL;
     }
 
     public static boolean handles(BlockState state) {
-        var id=Registries.BLOCK.getId(state.getBlock());
+        var id=BuiltInRegistries.BLOCK.getKey(state.getBlock());
         return id.getNamespace().equals("daedalon") && (id.getPath().equals("capital_part")
                 || id.getPath().endsWith("_capital") && controls(state).size()==2);
     }
     private static boolean part(BlockState state) {
-        return Registries.BLOCK.getId(state.getBlock()).toString().equals("daedalon:capital_part");
+        return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals("daedalon:capital_part");
     }
     public static List<Property<?>> controls(BlockState state) {
-        var manager=state.getBlock().getStateManager();
+        var manager=state.getBlock().getStateDefinition();
         Property<?> size=manager.getProperty("size"),orientation=manager.getProperty("capital_orientation");
         return size==null || orientation==null ? List.of() : List.of(size,orientation);
     }
@@ -60,47 +60,47 @@ public final class CapitalDebugControls {
         String size=value(state,controls(state).get(0));
         return size.equals("double") || size.equals("large");
     }
-    private static boolean complete(BlockView world,BlockPos anchor) {
+    private static boolean complete(BlockGetter world,BlockPos anchor) {
         if (!large(world.getBlockState(anchor))) return false;
         for(int y=0;y<2;y++) for(int x=0;x<2;x++) for(int z=0;z<2;z++)
-            if(x+y+z>0 && !part(world.getBlockState(anchor.add(x,y,z)))) return false;
+            if(x+y+z>0 && !part(world.getBlockState(anchor.offset(x,y,z)))) return false;
         return true;
     }
-    public static Target target(BlockView world,BlockPos clicked,BlockState state) {
+    public static Target target(BlockGetter world,BlockPos clicked,BlockState state) {
         if (!handles(state)) return null;
         if (!part(state)) return new Target(clicked,state);
-        BlockPos expected=clicked.add(-offset(state,"offset_x"),-offset(state,"offset_y"),-offset(state,"offset_z"));
+        BlockPos expected=clicked.offset(-relative(state,"offset_x"),-relative(state,"offset_y"),-relative(state,"offset_z"));
         if (complete(world,expected)) return new Target(expected,world.getBlockState(expected));
         BlockPos found=null;
         // A complete 2x2x2 footprint cannot borrow another capital's occupied anchor.
         for(int y=0;y<2;y++) for(int x=0;x<2;x++) for(int z=0;z<2;z++) {
-            BlockPos candidate=clicked.add(-x,-y,-z);
+            BlockPos candidate=clicked.offset(-x,-y,-z);
             if(candidate.equals(expected) || !complete(world,candidate)) continue;
             if(found!=null) return null;
             found=candidate;
         }
         return found==null ? null : new Target(found,world.getBlockState(found));
     }
-    private static int offset(BlockState state,String name) {
-        var property=state.getBlock().getStateManager().getProperty(name);
+    private static int relative(BlockState state,String name) {
+        var property=state.getBlock().getStateDefinition().getProperty(name);
         if(property==null) return 0;
         return Integer.parseInt(value(state,property));
     }
-    private static void repairParts(WorldAccess world,Target target) {
+    private static void repairParts(LevelAccessor world,Target target) {
         if(!large(target.state())) return;
         for(int y=0;y<2;y++) for(int x=0;x<2;x++) for(int z=0;z<2;z++) {
             if(x+y+z==0) continue;
-            BlockPos pos=target.pos().add(x,y,z);
+            BlockPos pos=target.pos().offset(x,y,z);
             BlockState state=world.getBlockState(pos);
             if(!part(state)) continue;
             BlockState corrected=withNamedValue(withNamedValue(withNamedValue(state,"offset_x",x),"offset_y",y),"offset_z",z);
-            if(corrected!=state) world.setBlockState(pos,corrected,Block.NOTIFY_LISTENERS);
+            if(corrected!=state) world.setBlock(pos,corrected,Block.UPDATE_CLIENTS);
         }
     }
     @SuppressWarnings({"rawtypes","unchecked"})
     private static BlockState withNamedValue(BlockState state,String name,Integer next) {
-        Property property=state.getBlock().getStateManager().getProperty(name);
-        return property!=null && property.getValues().contains(next) ? state.with(property,next) : state;
+        Property property=state.getBlock().getStateDefinition().getProperty(name);
+        return property!=null && property.getPossibleValues().contains(next) ? state.setValue(property,next) : state;
     }
     public static Property<?> select(BlockState state,String remembered,boolean update,boolean backwards) {
         List<Property<?>> controls=controls(state);
@@ -109,56 +109,56 @@ public final class CapitalDebugControls {
         for(int i=0;i<controls.size();i++) if(controls.get(i).getName().equals(remembered)) index=i;
         return update ? controls.get(index) : controls.get(Math.floorMod(index+(backwards ? -1 : 1),controls.size()));
     }
-    private static boolean canGrow(WorldAccess world,BlockPos anchor) {
+    private static boolean canGrow(LevelAccessor world,BlockPos anchor) {
         for(int y=0;y<2;y++) for(int x=0;x<2;x++) for(int z=0;z<2;z++) {
             if(x+y+z==0) continue;
-            BlockPos pos=anchor.add(x,y,z);
-            if(world.isOutOfHeightLimit(pos) || !world.getWorldBorder().contains(pos)) return false;
+            BlockPos pos=anchor.offset(x,y,z);
+            if(world.isOutsideBuildHeight(pos) || !world.getWorldBorder().isWithinBounds(pos)) return false;
             BlockState existing=world.getBlockState(pos);
-            if(!existing.isAir() && !(part(existing) && pos.add(-offset(existing,"offset_x"),
-                    -offset(existing,"offset_y"),-offset(existing,"offset_z")).equals(anchor))) return false;
+            if(!existing.isAir() && !(part(existing) && pos.offset(-relative(existing,"offset_x"),
+                    -relative(existing,"offset_y"),-relative(existing,"offset_z")).equals(anchor))) return false;
         }
         return true;
     }
-    public static boolean use(PlayerEntity player,BlockState clickedState,WorldAccess world,BlockPos clicked,
+    public static boolean use(Player player,BlockState clickedState,LevelAccessor world,BlockPos clicked,
                               boolean update,ItemStack stack) {
-        if(!player.isCreativeLevelTwoOp()) return false;
+        if(!player.canUseGameMasterBlocks()) return false;
         Target target=target(world,clicked,clickedState);
         if(target==null) return false;
         repairParts(world,target);
-        Property<?> selected=select(target.state(),com.oliver.erydon.util.BlockStateTagHelper.customData(stack).getString(REMEMBERED_PROPERTY),update,player.shouldCancelInteraction());
+        Property<?> selected=select(target.state(),com.oliver.erydon.util.BlockStateTagHelper.customData(stack).getStringOr(REMEMBERED_PROPERTY, ""),update,player.isSecondaryUseActive());
         if(selected==null) return false;
-        net.minecraft.component.type.NbtComponent.set(net.minecraft.component.DataComponentTypes.CUSTOM_DATA, stack,
+        net.minecraft.world.item.component.CustomData.update(net.minecraft.core.component.DataComponents.CUSTOM_DATA, stack,
                 nbt -> nbt.putString(REMEMBERED_PROPERTY, selected.getName()));
         com.oliver.erydon.util.BlockStateTagHelper.selectProperty(stack, target.state().getBlock(), selected);
         BlockState displayed=target.state();
         if(update) {
-            BlockState next=cycle(displayed,selected,player.shouldCancelInteraction());
+            BlockState next=cycle(displayed,selected,player.isSecondaryUseActive());
             if(selected.getName().equals("size") && !large(displayed) && large(next) && !canGrow(world,target.pos())) {
-                ((ServerPlayerEntity)player).sendMessageToClient(Text.translatable("message.erydon.companion_capital_size_blocked"),true);
+                ((ServerPlayer)player).sendSystemMessage(Component.translatable("message.erydon.companion_capital_size_blocked"),true);
                 return true;
             }
-            world.setBlockState(target.pos(),next,18);
+            world.setBlock(target.pos(),next,18);
             displayed=world.getBlockState(target.pos());
         }
-        Text label=Text.translatable(selected.getName().equals("size") ? "property.erydon.companion_capital_size" : "property.erydon.companion_capital_orientation");
+        Component label=Component.translatable(selected.getName().equals("size") ? "property.erydon.companion_capital_size" : "property.erydon.companion_capital_orientation");
         String raw=value(displayed,selected);
-        Text option=Text.translatable(selected.getName().equals("size")
+        Component option=Component.translatable(selected.getName().equals("size")
                 ? "option.erydon.companion_capital_size."+(raw.equals("double") || raw.equals("large") ? "large" : "small")
                 : "option.daedalon.capital.orientation."+raw);
-        ((ServerPlayerEntity)player).sendMessageToClient(Text.translatable(update ? "item.minecraft.debug_stick.update" : "item.minecraft.debug_stick.select",label,option),true);
+        ((ServerPlayer)player).sendSystemMessage(Component.translatable(update ? "item.minecraft.debug_stick.update" : "item.minecraft.debug_stick.select",label,option),true);
         return true;
     }
     @SuppressWarnings({"rawtypes","unchecked"})
     public static BlockState cycle(BlockState state,Property property,boolean backwards) {
-        List<Comparable> values=new ArrayList<>(property.getValues());
-        values.sort(Comparator.comparingInt(v -> rank(property.name(v))));
-        int index=values.indexOf(state.get(property));
-        return state.with(property,values.get(Math.floorMod(index+(backwards ? -1 : 1),values.size())));
+        List<Comparable> values=new ArrayList<>(property.getPossibleValues());
+        values.sort(Comparator.comparingInt(v -> rank(property.getName(v))));
+        int index=values.indexOf(state.getValue(property));
+        return state.setValue(property,values.get(Math.floorMod(index+(backwards ? -1 : 1),values.size())));
     }
     private static int rank(String value) {
         return switch(value) { case "standard","small","straight" -> 0; case "double","large","diagonal" -> 1; case "straight_90" -> 2; case "diagonal_135" -> 3; default -> 100; };
     }
     @SuppressWarnings({"rawtypes","unchecked"})
-    private static String value(BlockState state,Property property) { return property.name(state.get(property)); }
+    private static String value(BlockState state,Property property) { return property.getName(state.getValue(property)); }
 }

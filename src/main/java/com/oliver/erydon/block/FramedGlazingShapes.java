@@ -1,8 +1,8 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -10,7 +10,7 @@ import java.util.Map;
 
 /** Common native glass and lead geometry for all four colours. */
 final class FramedGlazingShapes {
-    static final VoxelShape TARGET_POST = VoxelShapes.cuboid(.375, 0, .375, .625, 1, .625);
+    static final VoxelShape TARGET_POST = Shapes.create(.375, 0, .375, .625, 1, .625);
 
     private FramedGlazingShapes() {}
 
@@ -54,13 +54,13 @@ final class FramedGlazingShapes {
     }
 
     private static void addBoxes(ArrayList<double[]> boxes, VoxelShape part) {
-        part.forEachBox((x0, y0, z0, x1, y1, z1) -> boxes.add(new double[]{x0, y0, z0, x1, y1, z1}));
+        part.forAllBoxes((x0, y0, z0, x1, y1, z1) -> boxes.add(new double[]{x0, y0, z0, x1, y1, z1}));
     }
 
     private static VoxelShape pitch(VoxelShape north, boolean upwards) {
         // The flat multipart model uses X=270 for UP and X=90 for DOWN.
         var boxes = new ArrayList<double[]>();
-        north.forEachBox((x0, y0, z0, x1, y1, z1) -> boxes.add(upwards
+        north.forAllBoxes((x0, y0, z0, x1, y1, z1) -> boxes.add(upwards
                 ? new double[]{x0, 1 - z1, y0, x1, 1 - z0, y1}
                 : new double[]{x0, z0, 1 - y1, x1, z1, 1 - y0}));
         return AlcoveVoxelShapes.fromBoxes(boxes, true);
@@ -72,8 +72,8 @@ final class FramedGlazingShapes {
         VoxelShape shape = north;
         for (int turn = 0; turn < 4; turn++) {
             shapes.put(facing, shape);
-            if (turn < 3) shape = AuthoredModelShape.rotateClockwise(shape);
-            facing = facing.rotateYClockwise();
+            if (turn < 3) shape = AuthoredModelShape.getClockWise(shape);
+            facing = facing.getClockWise();
         }
         return shapes;
     }
@@ -87,7 +87,7 @@ final class FramedGlazingShapes {
             // tolerance. Keep the projecting lead in its two side neighbours, without
             // turning the corner tangency into a full 1/128-wide square in a fourth cell.
             var boxes = new ArrayList<double[]>();
-            pane.forEachBox((x0, y0, z0, x1, y1, z1) -> {
+            pane.forAllBoxes((x0, y0, z0, x1, y1, z1) -> {
                 add(boxes, Math.max(0, x0), y0, z0, Math.min(1, x1), y1, z1);
                 if (x0 < 0) add(boxes, x0, y0, Math.max(z0, 0), Math.min(x1, 0), y1, Math.min(z1, 1));
                 if (x1 > 1) add(boxes, Math.max(x0, 1), y0, Math.max(z0, 0), x1, y1, Math.min(z1, 1));

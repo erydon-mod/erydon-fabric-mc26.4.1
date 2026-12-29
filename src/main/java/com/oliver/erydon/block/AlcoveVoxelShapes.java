@@ -1,12 +1,12 @@
 package com.oliver.erydon.block;
 
 import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.shape.ArrayVoxelShape;
-import net.minecraft.util.shape.BitSetVoxelSet;
-import net.minecraft.util.shape.VoxelSet;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.ArrayVoxelShape;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.DiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.util.Arrays;
 import java.util.List;
@@ -21,7 +21,7 @@ final class AlcoveVoxelShapes {
     }
 
     static VoxelShape fromBoxes(List<double[]> boxes, boolean cacheOutline) {
-        if (boxes.isEmpty()) return VoxelShapes.empty();
+        if (boxes.isEmpty()) return Shapes.empty();
         double[][] coordinates = new double[3][];
         for (int axis = 0; axis < 3; axis++) {
             TreeSet<Double> values = new TreeSet<>();
@@ -31,7 +31,7 @@ final class AlcoveVoxelShapes {
             }
             coordinates[axis] = values.stream().mapToDouble(Double::doubleValue).toArray();
         }
-        BitSetVoxelSet cells = new BitSetVoxelSet(coordinates[0].length - 1,
+        BitSetDiscreteVoxelShape cells = new BitSetDiscreteVoxelShape(coordinates[0].length - 1,
                 coordinates[1].length - 1, coordinates[2].length - 1);
         for (double[] box : boxes) {
             int[] first = new int[3], last = new int[3];
@@ -41,7 +41,7 @@ final class AlcoveVoxelShapes {
             }
             for (int x = first[0]; x < last[0]; x++) {
                 for (int y = first[1]; y < last[1]; y++) {
-                    for (int z = first[2]; z < last[2]; z++) cells.set(x, y, z);
+                    for (int z = first[2]; z < last[2]; z++) cells.fill(x, y, z);
                 }
             }
         }
@@ -50,19 +50,19 @@ final class AlcoveVoxelShapes {
                 : new AuthoredShape(cells, coordinates[0], coordinates[1], coordinates[2]);
     }
 
-    static VoxelShape fromGrid(VoxelSet cells, double[] x, double[] y, double[] z) {
+    static VoxelShape fromGrid(DiscreteVoxelShape cells, double[] x, double[] y, double[] z) {
         return new CachedOutlineShape(cells, x, y, z);
     }
 
     private static class AuthoredShape extends ArrayVoxelShape {
-        private final List<Box> boxes;
+        private final List<AABB> boxes;
 
-        private AuthoredShape(VoxelSet cells, double[] x, double[] y, double[] z) {
+        private AuthoredShape(DiscreteVoxelShape cells, double[] x, double[] y, double[] z) {
             super(cells, x, y, z);
-            boxes = List.copyOf(super.getBoundingBoxes());
+            boxes = List.copyOf(super.toAabbs());
         }
 
-        @Override public List<Box> getBoundingBoxes() {
+        @Override public List<AABB> toAabbs() {
             return boxes;
         }
     }
@@ -72,11 +72,11 @@ final class AlcoveVoxelShapes {
     private static final class CachedOutlineShape extends AuthoredShape {
         private volatile double[] outline;
 
-        private CachedOutlineShape(VoxelSet cells, double[] x, double[] y, double[] z) {
+        private CachedOutlineShape(DiscreteVoxelShape cells, double[] x, double[] y, double[] z) {
             super(cells, x, y, z);
         }
 
-        @Override public void forEachEdge(VoxelShapes.BoxConsumer consumer) {
+        @Override public void forAllEdges(Shapes.DoubleLineConsumer consumer) {
             double[] edges = outline;
             if (edges == null) edges = prepareOutline();
             for (int i = 0; i < edges.length; i += 6) {
@@ -87,7 +87,7 @@ final class AlcoveVoxelShapes {
         private synchronized double[] prepareOutline() {
             if (outline == null) {
                 var edges = new DoubleArrayList();
-                super.forEachEdge((x0, y0, z0, x1, y1, z1) -> {
+                super.forAllEdges((x0, y0, z0, x1, y1, z1) -> {
                     edges.add(x0);
                     edges.add(y0);
                     edges.add(z0);

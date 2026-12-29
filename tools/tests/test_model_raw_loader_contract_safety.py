@@ -291,7 +291,7 @@ class RawLoaderSourceContractTests(unittest.TestCase):
         open_index = self.source.find("(", declaration.start())
         initializer = _balanced_region(self.source, open_index, "(", ")")
         entries = re.findall(
-            r'Map\.entry\s*\(\s*"([^"]+)"\s*,\s*Identifier\.of\s*'
+            r'Map\.entry\s*\(\s*"([^"]+)"\s*,\s*Identifier\.fromNamespaceAndPath\s*'
             r'\(\s*Erydon\.MOD_ID\s*,\s*"([^"]+)"\s*\)\s*\)',
             initializer,
             flags=re.DOTALL,
@@ -387,8 +387,8 @@ class RawLoaderSourceContractTests(unittest.TestCase):
         bake_quad = _compact(
             _body_after(
                 baked_model,
-                r"\bBakedQuad\s+bakeQuad\s*\(\s*RawSurface\s+surface\s*,\s*"
-                r"Sprite\s+sprite\s*\)",
+                r"\bGeometryQuad\s+bakeQuad\s*\(\s*RawSurface\s+surface\s*,\s*"
+                r"TextureAtlasSprite\s+sprite\s*\)",
             )
         )
         _assert_in_order(
@@ -404,14 +404,14 @@ class RawLoaderSourceContractTests(unittest.TestCase):
         apply_offset = _compact(
             _body_after(
                 baked_model,
-                r"\bvoid\s+applyUvOffset\s*\(\s*float\[\]\s+uv\s*,\s*float\[\]\s+offset\s*\)",
+                r"\bvoid\s+applyUvOffset\s*\(\s*float\[\]\s+uv\s*,\s*float\[\]\s+relative\s*\)",
             )
         )
         self.assertRegex(
             apply_offset,
             r"^for\s*\(\s*int\s+vertex\s*=\s*0\s*;\s*vertex\s*<\s*4\s*;\s*vertex\+\+\s*\)\s*\{\s*"
-            r"uv\s*\[\s*vertex\s*\*\s*2\s*\]\s*\+=\s*offset\s*\[\s*0\s*\]\s*;\s*"
-            r"uv\s*\[\s*vertex\s*\*\s*2\s*\+\s*1\s*\]\s*\+=\s*offset\s*\[\s*1\s*\]\s*;\s*\}\s*$",
+            r"uv\s*\[\s*vertex\s*\*\s*2\s*\]\s*\+=\s*relative\s*\[\s*0\s*\]\s*;\s*"
+            r"uv\s*\[\s*vertex\s*\*\s*2\s*\+\s*1\s*\]\s*\+=\s*relative\s*\[\s*1\s*\]\s*;\s*\}\s*$",
         )
 
     def test_cull_boundary_override_is_boolean_and_only_used_with_cullface(self) -> None:

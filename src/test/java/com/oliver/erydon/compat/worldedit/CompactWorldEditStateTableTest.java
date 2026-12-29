@@ -5,6 +5,7 @@ import com.google.common.collect.ImmutableTable;
 import com.google.common.collect.Table;
 import com.sk89q.worldedit.registry.state.BooleanProperty;
 import com.sk89q.worldedit.registry.state.EnumProperty;
+import com.sk89q.worldedit.registry.state.IntegerProperty;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sun.management.ThreadMXBean;
@@ -32,13 +33,19 @@ final class CompactWorldEditStateTableTest {
                 var actual = factory.create(fixture.type(), fixture.states(), state.getStates());
                 assertInstanceOf(CompactWorldEditStateTable.class, actual);
                 assertEquals(expected.size(), actual.size());
-                WorldEditStateFixtures.attach(state, actual);
                 for (Property<?> property : fixture.properties()) {
-                    // A distinct property with the same name must use WorldEdit's name-based equality.
-                    Property<?> equivalent = new EnumProperty(property.getName(), List.of("unrelated"));
-                    for (Object value : property.getValues()) {
+                    // WorldEdit properties are now records. Both type and allowed values matter.
+                    Property<?> equivalent = switch (property) {
+                        case EnumProperty p -> new EnumProperty(p.name(), p.values());
+                        case BooleanProperty p -> new BooleanProperty(p.name(), p.values());
+                        case IntegerProperty p -> new IntegerProperty(p.name(), p.values());
+                        default -> throw new AssertionError("Missing equivalent property fixture for " + property);
+                    };
+                    Property<?> unrelated = new EnumProperty(property.name(), List.of("unrelated"));
+                    for (Object value : property.values()) {
                         assertSame(expected.get(property, value), actual.get(property, value));
                         assertSame(expected.get(property, value), actual.get(equivalent, value));
+                        assertNull(actual.get(unrelated, value));
                         Object target = expected.get(property, value);
                         assertSame(target == null ? state : target, state.with(cast(property), value));
                         if (value instanceof String text) {
@@ -76,7 +83,7 @@ final class CompactWorldEditStateTableTest {
             for (Property<?> property : fixture.properties()) {
                 assertEquals(expected.row(property), actual.row(property));
                 assertEquals(expected.containsRow(property), actual.containsRow(property));
-                for (Object value : property.getValues()) {
+                for (Object value : property.values()) {
                     assertEquals(expected.column(value), actual.column(value));
                     assertEquals(expected.containsColumn(value), actual.containsColumn(value));
                     assertEquals(expected.contains(property, value), actual.contains(property, value));
@@ -131,10 +138,11 @@ final class CompactWorldEditStateTableTest {
         assertNotNull(factory.create(fixture.type(), fixture.states(), state.getStates()));
         assertNull(factory.create(fixture.type(), fixture.states(), wrongOrder));
         Property<?> property = fixture.properties().get(0);
-        WorldEditStateFixtures.setState(state, property, new String((String) state.getState(cast(property))));
-        assertSame(state, WorldEditStateFixtures.original(fixture.states(), state)
-                .get(property, property.getValues().get(0)));
-        assertNull(factory.create(fixture.type(), fixture.states(), state.getStates()));
+        var nonCanonical = new LinkedHashMap<>(state.getStates());
+        nonCanonical.put(property, new String((String) state.getState(cast(property))));
+        assertSame(state, WorldEditStateFixtures.original(fixture.states(), nonCanonical)
+                .get(property, state.getState(cast(property))));
+        assertNull(factory.create(fixture.type(), fixture.states(), nonCanonical));
         for (var trivial : List.of(
                 WorldEditStateFixtures.create("erydon:empty_probe", List.of()),
                 WorldEditStateFixtures.create("erydon:single_probe", List.of(new EnumProperty("part", List.of("only")))))) {
@@ -186,7 +194,7 @@ final class CompactWorldEditStateTableTest {
     }
 
     private static long allocated(ThreadMXBean bean, WorldEditStateFixtures.Fixture fixture, boolean compact) {
-        long id = Thread.currentThread().getId();
+        long id = Thread.currentThread().threadId();
         long before = bean.getThreadAllocatedBytes(id);
         for (int repeat = 0; repeat < 4; repeat++) construct(fixture, compact);
         return (bean.getThreadAllocatedBytes(id) - before) / 4;

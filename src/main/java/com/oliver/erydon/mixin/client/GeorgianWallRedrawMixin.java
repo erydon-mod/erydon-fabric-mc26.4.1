@@ -1,10 +1,10 @@
 package com.oliver.erydon.mixin.client;
 
 import com.oliver.erydon.block.DiagonalWallBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.WorldRenderer;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -13,18 +13,18 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(ClientWorld.class)
+@Mixin(ClientLevel.class)
 public abstract class GeorgianWallRedrawMixin {
-    @Shadow @Final private WorldRenderer worldRenderer;
+    @Shadow @Final private LevelExtractor levelExtractor;
 
-    @Inject(method = "scheduleBlockRerenderIfNeeded", at = @At("TAIL"))
+    @Inject(method = "setBlocksDirty", at = @At("TAIL"))
     private void erydon$refreshNearbyGeorgianFlight(BlockPos pos, BlockState oldState, BlockState newState,
                                                    CallbackInfo callback) {
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
         if (!erydon$extraSection(x) && !erydon$extraSection(y) && !erydon$extraSection(z)) return;
-        ClientWorld world = (ClientWorld) (Object) this;
+        ClientLevel world = (ClientLevel) (Object) this;
         if (!(oldState.getBlock() instanceof DiagonalWallBlock) && !(newState.getBlock() instanceof DiagonalWallBlock)
-                && !(world.getBlockState(pos.up()).getBlock() instanceof DiagonalWallBlock)) return;
+                && !(world.getBlockState(pos.above()).getBlock() instanceof DiagonalWallBlock)) return;
 
         // Vanilla already redraws every section touching the immediate neighbours.
         // Only schedule additional sections that can read this wall/support two cells away.
@@ -34,7 +34,7 @@ public abstract class GeorgianWallRedrawMixin {
                     if (cx < (x - 1) >> 4 || cx > (x + 1) >> 4
                             || cy < (y - 1) >> 4 || cy > (y + 1) >> 4
                             || cz < (z - 1) >> 4 || cz > (z + 1) >> 4) {
-                        worldRenderer.scheduleBlockRender(cx, cy, cz);
+                        levelExtractor.setSectionDirty(cx, cy, cz);
                     }
                 }
             }

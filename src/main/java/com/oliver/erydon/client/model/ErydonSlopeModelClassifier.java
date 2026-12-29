@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.Erydon;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 public final class ErydonSlopeModelClassifier {
     private ErydonSlopeModelClassifier() {

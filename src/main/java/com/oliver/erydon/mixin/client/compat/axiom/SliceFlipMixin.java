@@ -1,7 +1,7 @@
 package com.oliver.erydon.mixin.client.compat.axiom;
 
 import com.oliver.erydon.block.HorizontalSliceBlock;
-import net.minecraft.block.BlockState;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;

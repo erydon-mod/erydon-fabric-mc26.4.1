@@ -1,16 +1,16 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.client.pom.ColumnMeshNormalTransport;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockRenderView;
-import net.minecraft.world.LightType;
-import net.minecraft.world.biome.ColorResolver;
-import net.minecraft.world.chunk.light.LightingProvider;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.ColorResolver;
+import net.minecraft.world.level.lighting.LevelLightEngine;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -23,10 +23,10 @@ class ColumnMeshLightingTest {
     @AfterEach void clear() { ColumnMeshLighting.restore(0); }
 
     @Test void noWorldAndForeignOrNonFlatQuadsNeverQueryTheWorld() {
-        assertEquals(-1, ColumnMeshLighting.push(null, BlockPos.ORIGIN));
+        assertEquals(-1, ColumnMeshLighting.push(null, BlockPos.ZERO));
         assertEquals(-1, ColumnMeshLighting.next());
         assertFalse(ColumnMeshLighting.hasScope());
-        int depth = ColumnMeshLighting.push(noQueries(), BlockPos.ORIGIN);
+        int depth = ColumnMeshLighting.push(noQueries(), BlockPos.ZERO);
         try {
             for (int tag : new int[]{0, 0x0DAE0000, ColumnMeshNormalTransport.tag() | 7}) {
                 QuadView quad = quad(tag, -1, 0);
@@ -43,7 +43,7 @@ class ColumnMeshLightingTest {
     }
 
     @Test void invalidLastCornerRejectsTheWholeQuadBeforeItsFirstVertex() {
-        int depth = ColumnMeshLighting.push(noQueries(), BlockPos.ORIGIN);
+        int depth = ColumnMeshLighting.push(noQueries(), BlockPos.ZERO);
         try {
             for (float bad : new float[]{Float.NaN, Float.POSITIVE_INFINITY, -.5001f, 1.5f}) {
                 QuadView quad = quad(ColumnMeshNormalTransport.tag(), 3, bad);
@@ -60,7 +60,7 @@ class ColumnMeshLightingTest {
         try {
             assertTrue(ColumnMeshLighting.hasScope());
             assertFalse(CompletableFuture.supplyAsync(ColumnMeshLighting::hasScope).get());
-            int inner = ColumnMeshLighting.push(null, BlockPos.ORIGIN);
+            int inner = ColumnMeshLighting.push(null, BlockPos.ZERO);
             try {
                 assertFalse(ColumnMeshLighting.hasScope());
                 assertEquals(-1, ColumnMeshLighting.next());
@@ -94,25 +94,25 @@ class ColumnMeshLightingTest {
             }
         };
         Class<?> loaded = Class.forName(helper, true, isolated);
-        int depth = (int) loaded.getMethod("push", BlockRenderView.class, BlockPos.class).invoke(null, noQueries(), BlockPos.ORIGIN);
+        int depth = (int) loaded.getMethod("push", BlockAndTintGetter.class, BlockPos.class).invoke(null, noQueries(), BlockPos.ZERO);
         try { assertEquals(Boolean.TRUE, loaded.getMethod("hasScope").invoke(null)); }
         finally { loaded.getMethod("restore", int.class).invoke(null, depth); }
         assertEquals(Boolean.FALSE, loaded.getMethod("hasScope").invoke(null));
     }
 
-    private static BlockRenderView noQueries() {
+    private static BlockAndTintGetter noQueries() {
         // A dynamic proxy eagerly initializes every reflected return/argument type, including
         // BlockEntityType's global registries. These guards deliberately need no Minecraft bootstrap.
-        return new BlockRenderView() {
-            @Override public float getBrightness(Direction direction, boolean shaded) { throw query("getBrightness"); }
-            @Override public LightingProvider getLightingProvider() { throw query("getLightingProvider"); }
-            @Override public int getColor(BlockPos pos, ColorResolver resolver) { throw query("getColor"); }
-            @Override public int getLightLevel(LightType type, BlockPos pos) { throw query("getLightLevel"); }
+        return new BlockAndTintGetter() {
+            @Override public net.minecraft.world.level.CardinalLighting cardinalLighting() { throw query("getBrightness"); }
+            @Override public LevelLightEngine getLightEngine() { throw query("getLightingProvider"); }
+            @Override public int getBlockTint(BlockPos pos, ColorResolver resolver) { throw query("getColor"); }
+            @Override public int getBrightness(LightLayer type, BlockPos pos) { throw query("getLightLevel"); }
             @Override public BlockEntity getBlockEntity(BlockPos pos) { throw query("getBlockEntity"); }
             @Override public BlockState getBlockState(BlockPos pos) { throw query("getBlockState"); }
             @Override public FluidState getFluidState(BlockPos pos) { throw query("getFluidState"); }
             @Override public int getHeight() { throw query("getHeight"); }
-            @Override public int getBottomY() { throw query("getBottomY"); }
+            @Override public int getMinY() { throw query("getBottomY"); }
         };
     }
 

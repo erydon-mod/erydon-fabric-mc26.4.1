@@ -7,28 +7,22 @@
         {
           "type": "minecraft:item",
           "name": "erydon:laurentium_aged_tiled_slab",
-          "functions": [
-            {
-              "function": "minecraft:set_count",
-              "count": 2,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:laurentium_aged_tiled_slab",
-                  "properties": {
-                    "type": "double"
-                  }
-                }
-              ]
+          "modifier": {
+            "count": 2,
+            "type": "minecraft:set_count",
+            "condition": {
+              "type": "minecraft:match_block",
+              "blocks": "erydon:laurentium_aged_tiled_slab",
+              "state": {
+                "type": "double"
+              }
             }
-          ]
+          }
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ]
 }

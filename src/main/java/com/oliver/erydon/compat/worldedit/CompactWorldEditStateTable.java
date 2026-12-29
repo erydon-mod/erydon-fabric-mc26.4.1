@@ -15,7 +15,7 @@ import java.util.WeakHashMap;
  * WorldEdit's complete Cartesian state layouts need one shared lookup, rather
  * than a nested immutable map for every state's neighbouring transitions.
  * Explicit collection/view access still returns the original immutable Table
- * contract; the normal BlockState.with() path allocates nothing.
+ * contract; the normal BlockState.setValue() path allocates nothing.
  */
 public final class CompactWorldEditStateTable<S> extends ForwardingTable<Property<?>, Object, S> {
     private final Layout<S> layout;

@@ -3,7 +3,7 @@ package com.oliver.erydon.client.model;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -113,7 +113,7 @@ class SharedGeometryPrototypeTest {
             try (var reader = Files.newBufferedReader(modelFile, StandardCharsets.UTF_8)) {
                 model = JsonParser.parseReader(reader);
             }
-            Identifier sourceId = Identifier.of(
+            Identifier sourceId = Identifier.fromNamespaceAndPath(
                     "erydon", "authoring_models/block/" + relative);
             List<ErydonRawModelLoadingPlugin.SurfaceSnapshot> first =
                     ErydonRawModelLoadingPlugin.surfaceSnapshots(relative, sourceId, model);
@@ -133,7 +133,7 @@ class SharedGeometryPrototypeTest {
     void allFourGothicComponentsProduceDeterministicCompleteSurfaces() {
         for (Map.Entry<String, String> entry : AUTHORING_MODELS.entrySet()) {
             JsonElement root = authoringModel(entry.getValue());
-            Identifier sourceId = Identifier.of(
+            Identifier sourceId = Identifier.fromNamespaceAndPath(
                     "erydon",
                     "authoring_models/block/column/gothic/" + entry.getValue()
             );

@@ -7,12 +7,12 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.resources.Identifier;
 
 import java.util.Map;
 import java.util.UUID;
@@ -20,12 +20,12 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Server-authoritative transport for Mod Menu gameplay settings. */
 public final class ErydonConfigNetworking {
-    public static final CustomPayload.Id<Sync> SYNC_PACKET_ID =
-            new CustomPayload.Id<>(Identifier.of(Erydon.MOD_ID, "server_config_sync"));
-    public static final CustomPayload.Id<Update> UPDATE_PACKET_ID =
-            new CustomPayload.Id<>(Identifier.of(Erydon.MOD_ID, "server_config_update"));
-    public static final CustomPayload.Id<Request> REQUEST_PACKET_ID =
-            new CustomPayload.Id<>(Identifier.of(Erydon.MOD_ID, "server_config_request"));
+    public static final CustomPacketPayload.Type<Sync> SYNC_PACKET_ID =
+            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "server_config_sync"));
+    public static final CustomPacketPayload.Type<Update> UPDATE_PACKET_ID =
+            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "server_config_update"));
+    public static final CustomPacketPayload.Type<Request> REQUEST_PACKET_ID =
+            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "server_config_request"));
     public static final int PROTOCOL_VERSION = 2;
     public static final int UPDATE_MODERN_LIGHT_LEVEL = 1;
     public static final int UPDATE_WALL_LIGHT_LEVEL = 1 << 1;
@@ -66,9 +66,9 @@ public final class ErydonConfigNetworking {
         }
         registered = true;
 
-        PayloadTypeRegistry.playS2C().register(SYNC_PACKET_ID, Sync.CODEC);
-        PayloadTypeRegistry.playC2S().register(UPDATE_PACKET_ID, Update.CODEC);
-        PayloadTypeRegistry.playC2S().register(REQUEST_PACKET_ID, Request.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(SYNC_PACKET_ID, Sync.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(UPDATE_PACKET_ID, Update.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(REQUEST_PACKET_ID, Request.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(UPDATE_PACKET_ID,
                 (update, context) -> receiveUpdate(context.server(), context.player(), update));
         ServerPlayNetworking.registerGlobalReceiver(REQUEST_PACKET_ID,
@@ -76,11 +76,11 @@ public final class ErydonConfigNetworking {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 sendSnapshot(handler.player, Result.SYNCED, 0));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                PACKET_RATES.remove(handler.player.getUuid()));
+                PACKET_RATES.remove(handler.player.getUUID()));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> PACKET_RATES.clear());
     }
 
-    public static void writeSnapshot(PacketByteBuf buffer, ErydonConfig.ServerSnapshot snapshot) {
+    public static void writeSnapshot(FriendlyByteBuf buffer, ErydonConfig.ServerSnapshot snapshot) {
         buffer.writeVarInt(PROTOCOL_VERSION);
         buffer.writeByte(snapshot.modernLightLevel());
         buffer.writeByte(snapshot.wallLightLevel());
@@ -95,7 +95,7 @@ public final class ErydonConfigNetworking {
         buffer.writeVarInt(snapshot.recalcMaxRadius());
     }
 
-    public static ErydonConfig.ServerSnapshot readSnapshot(PacketByteBuf buffer) {
+    public static ErydonConfig.ServerSnapshot readSnapshot(FriendlyByteBuf buffer) {
         int protocol = buffer.readVarInt();
         if (protocol != PROTOCOL_VERSION) {
             throw new IllegalArgumentException("Unsupported ERYDON config protocol " + protocol);
@@ -117,18 +117,18 @@ public final class ErydonConfigNetworking {
 
     // Keep protocol 2's byte layout. Invalid inputs still reach the rate-limited
     // handler so malformed updates receive the same rejection and nonce as before.
-    public record Update(int nonce, int fields, ErydonConfig.ServerSnapshot snapshot) implements CustomPayload {
-        static final PacketCodec<PacketByteBuf, Update> CODEC = PacketCodec.of(Update::write, Update::read);
+    public record Update(int nonce, int fields, ErydonConfig.ServerSnapshot snapshot) implements CustomPacketPayload {
+        static final StreamCodec<FriendlyByteBuf, Update> CODEC = StreamCodec.ofMember(Update::write, Update::read);
 
-        @Override public Id<Update> getId() { return UPDATE_PACKET_ID; }
+        @Override public Type<Update> type() { return UPDATE_PACKET_ID; }
 
-        private void write(PacketByteBuf buffer) {
+        private void write(FriendlyByteBuf buffer) {
             buffer.writeVarInt(nonce);
             buffer.writeVarInt(fields);
             writeSnapshot(buffer, snapshot);
         }
 
-        private static Update read(PacketByteBuf buffer) {
+        private static Update read(FriendlyByteBuf buffer) {
             int nonce = 0;
             try {
                 nonce = buffer.readVarInt();
@@ -143,17 +143,17 @@ public final class ErydonConfigNetworking {
         }
     }
 
-    public record Request(int nonce, boolean trailingData) implements CustomPayload {
-        static final PacketCodec<PacketByteBuf, Request> CODEC = PacketCodec.of(Request::write, Request::read);
+    public record Request(int nonce, boolean trailingData) implements CustomPacketPayload {
+        static final StreamCodec<FriendlyByteBuf, Request> CODEC = StreamCodec.ofMember(Request::write, Request::read);
 
         public Request(int nonce) { this(nonce, false); }
-        @Override public Id<Request> getId() { return REQUEST_PACKET_ID; }
+        @Override public Type<Request> type() { return REQUEST_PACKET_ID; }
 
-        private void write(PacketByteBuf buffer) {
+        private void write(FriendlyByteBuf buffer) {
             buffer.writeVarInt(nonce);
         }
 
-        private static Request read(PacketByteBuf buffer) {
+        private static Request read(FriendlyByteBuf buffer) {
             int nonce;
             try {
                 nonce = buffer.readVarInt();
@@ -167,22 +167,22 @@ public final class ErydonConfigNetworking {
     }
 
     public record Sync(ErydonConfig.ServerSnapshot snapshot, boolean canEdit, Result result, int nonce)
-            implements CustomPayload {
-        static final PacketCodec<PacketByteBuf, Sync> CODEC = PacketCodec.of(Sync::write, Sync::read);
+            implements CustomPacketPayload {
+        static final StreamCodec<FriendlyByteBuf, Sync> CODEC = StreamCodec.ofMember(Sync::write, Sync::read);
 
-        @Override public Id<Sync> getId() { return SYNC_PACKET_ID; }
+        @Override public Type<Sync> type() { return SYNC_PACKET_ID; }
 
-        private void write(PacketByteBuf buffer) {
+        private void write(FriendlyByteBuf buffer) {
             writeSnapshot(buffer, snapshot);
             buffer.writeBoolean(canEdit);
-            buffer.writeEnumConstant(result);
+            buffer.writeEnum(result);
             buffer.writeVarInt(nonce);
         }
 
-        private static Sync read(PacketByteBuf buffer) {
+        private static Sync read(FriendlyByteBuf buffer) {
             try {
                 Sync sync = new Sync(readSnapshot(buffer), buffer.readBoolean(),
-                        buffer.readEnumConstant(Result.class), buffer.readVarInt());
+                        buffer.readEnum(Result.class), buffer.readVarInt());
                 if (sync.nonce() >= 0 && !buffer.isReadable()) return sync;
             } catch (RuntimeException ignored) {
                 // The client clears its pending requests on a malformed response.
@@ -192,30 +192,30 @@ public final class ErydonConfigNetworking {
         }
     }
 
-    private static void receiveUpdate(MinecraftServer server, ServerPlayerEntity player, Update update) {
+    private static void receiveUpdate(MinecraftServer server, ServerPlayer player, Update update) {
         if (!acceptRequest(player, true, update.nonce())) return;
         if (update.fields() == 0 || (update.fields() & ~ALL_UPDATE_FIELDS) != 0
                 || update.snapshot() == null || !isWireValid(update.snapshot())) {
             Erydon.LOGGER.warn("[{}] Rejected malformed settings packet from {}.",
-                    Erydon.MOD_ID, player.getGameProfile().getName());
+                    Erydon.MOD_ID, player.getGameProfile().name());
             sendSnapshot(player, Result.INVALID, update.nonce());
             return;
         }
         applyUpdate(server, player, update.nonce(), update.fields(), update.snapshot());
     }
 
-    private static void receiveRequest(ServerPlayerEntity player, Request request) {
+    private static void receiveRequest(ServerPlayer player, Request request) {
         if (!acceptRequest(player, false, request.nonce())) return;
         if (request.trailingData()) {
             Erydon.LOGGER.warn("[{}] Rejected malformed settings request from {}.",
-                    Erydon.MOD_ID, player.getGameProfile().getName());
+                    Erydon.MOD_ID, player.getGameProfile().name());
             sendSnapshot(player, Result.INVALID, request.nonce());
             return;
         }
         sendSnapshot(player, Result.SYNCED, request.nonce());
     }
 
-    private static boolean acceptRequest(ServerPlayerEntity player, boolean update, int nonce) {
+    private static boolean acceptRequest(ServerPlayer player, boolean update, int nonce) {
         RateDecision rateDecision = checkRate(player, update);
         if (rateDecision == RateDecision.REJECT_AND_NOTIFY) {
             sendSnapshot(player, Result.RATE_LIMITED, Math.max(0, nonce));
@@ -223,17 +223,17 @@ public final class ErydonConfigNetworking {
         if (rateDecision != RateDecision.ALLOW) return false;
         if (nonce <= 0) {
             Erydon.LOGGER.warn("[{}] Rejected malformed settings {} from {}.",
-                    Erydon.MOD_ID, update ? "packet" : "request", player.getGameProfile().getName());
+                    Erydon.MOD_ID, update ? "packet" : "request", player.getGameProfile().name());
             sendSnapshot(player, Result.INVALID, 0);
             return false;
         }
         return true;
     }
 
-    private static void applyUpdate(MinecraftServer server, ServerPlayerEntity player,
+    private static void applyUpdate(MinecraftServer server, ServerPlayer player,
                                     int requestNonce, int updateFields,
                                     ErydonConfig.ServerSnapshot requested) {
-        if (!player.hasPermissionLevel(2)) {
+        if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
             sendSnapshot(player, Result.PERMISSION_DENIED, requestNonce);
             return;
         }
@@ -252,14 +252,14 @@ public final class ErydonConfigNetworking {
 
         boolean commandTreeChanged = previous.recalcShortCommandEnabled() != saved.recalcShortCommandEnabled();
 
-        for (ServerPlayerEntity onlinePlayer : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer onlinePlayer : server.getPlayerList().getPlayers()) {
             sendSnapshot(
                     onlinePlayer,
                     onlinePlayer == player ? Result.SAVED : Result.SYNCED,
                     onlinePlayer == player ? requestNonce : 0
             );
             if (commandTreeChanged) {
-                server.getCommandManager().sendCommandTree(onlinePlayer);
+                server.getCommands().sendCommands(onlinePlayer);
             }
         }
     }
@@ -335,20 +335,20 @@ public final class ErydonConfigNetworking {
         return value >= min && value <= max;
     }
 
-    private static void sendSnapshot(ServerPlayerEntity player, Result result, int requestNonce) {
+    private static void sendSnapshot(ServerPlayer player, Result result, int requestNonce) {
         if (!ServerPlayNetworking.canSend(player, SYNC_PACKET_ID)) {
             return;
         }
         ServerPlayNetworking.send(player, new Sync(ErydonConfig.authoritativeServerSettings(),
-                player.hasPermissionLevel(2), result, requestNonce));
+                player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER), result, requestNonce));
     }
 
-    private static RateDecision checkRate(ServerPlayerEntity player, boolean update) {
-        PacketRate rate = PACKET_RATES.computeIfAbsent(player.getUuid(), ignored -> new PacketRate());
+    private static RateDecision checkRate(ServerPlayer player, boolean update) {
+        PacketRate rate = PACKET_RATES.computeIfAbsent(player.getUUID(), ignored -> new PacketRate());
         RateDecision decision = rate.record(update, System.nanoTime());
         if (decision == RateDecision.REJECT_AND_NOTIFY) {
             Erydon.LOGGER.warn("[{}] Rate-limited settings packets from {}.",
-                    Erydon.MOD_ID, player.getGameProfile().getName());
+                    Erydon.MOD_ID, player.getGameProfile().name());
         }
         return decision;
     }

@@ -9,11 +9,9 @@
           "name": "erydon:gelastrum_tiled_slope_vertical"
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ]
 }

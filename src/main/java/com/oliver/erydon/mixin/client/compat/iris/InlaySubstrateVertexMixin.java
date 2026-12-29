@@ -39,7 +39,7 @@ public abstract class InlaySubstrateVertexMixin {
         // A shader may request midBlock (including emission) without requesting mc_Entity.
         if (partActive && midBlockOffset >= 20 && midBlockOffset + 4 == stride) {
             for (int i = 0; i < 4; i++)
-                MemoryUtil.memPutByte(pointer + i * (long) stride + midBlockOffset + 3, (byte) part.getLuminance());
+                MemoryUtil.memPutByte(pointer + i * (long) stride + midBlockOffset + 3, (byte) part.getLightEmission());
         }
         if (blockIdOffset != 20) return result;
         short renderType = InlaySubstrateTransport.currentEncodedRenderType();

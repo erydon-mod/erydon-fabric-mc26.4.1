@@ -59,8 +59,12 @@ class EktabronResourcesTest(unittest.TestCase):
                 self.assertTrue((RES / f"assets/{namespace}/textures/{texture}.png").is_file())
                 self.assertEqual(model_id, read(ASSETS / f"models/item/{target}.json")["parent"])
                 loot = read(RES / f"data/erydon/loot_table/blocks/{target}.json")
-                self.assertEqual(f"erydon:{target}", loot["pools"][0]["entries"][0]["name"])
-                self.assertEqual("minecraft:survives_explosion", loot["pools"][0]["conditions"][0]["condition"])
+                self.assertEqual("minecraft:block", loot["type"])
+                self.assertEqual([{
+                    "rolls": 1,
+                    "entries": [{"type": "minecraft:item", "name": f"erydon:{target}"}],
+                    "condition": {"type": "minecraft:survives_explosion"},
+                }], loot["pools"])
 
     def test_native_rules_are_isolated_and_keep_every_material_tile_available(self):
         for source in material_sources():

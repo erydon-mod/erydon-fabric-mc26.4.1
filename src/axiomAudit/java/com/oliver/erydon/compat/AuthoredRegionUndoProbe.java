@@ -6,10 +6,10 @@ import com.moulberry.axiom.restrictions.AxiomPermissionSet;
 import com.moulberry.axiom.restrictions.ClientRestrictions;
 import com.moulberry.axiom.utils.RegionHelper;
 import com.moulberry.axiom.world_modification.Dispatcher;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.core.BlockPos;
 
 import java.util.EnumSet;
 import java.util.concurrent.CompletableFuture;
@@ -20,7 +20,7 @@ import java.util.function.BooleanSupplier;
 public final class AuthoredRegionUndoProbe {
     private AuthoredRegionUndoProbe() {}
 
-    public static CompletableFuture<Void> start(MinecraftClient client, BlockPos origin) {
+    public static CompletableFuture<Void> start(Minecraft client, BlockPos origin) {
         var permissions = ClientRestrictions.permissions;
         var read = AxiomPermission.CHUNK_REQUESTBLOCKENTITY;
         if (!permissions.contains(read)) {
@@ -35,39 +35,39 @@ public final class AuthoredRegionUndoProbe {
                 .thenComposeAsync(ignored -> fillAndUndo(client, origin, true), client);
     }
 
-    private static CompletableFuture<Void> fillAndUndo(MinecraftClient client, BlockPos origin, boolean restoreControls) {
-        var server = client.getServer();
-        var world = server.getWorld(client.world.getRegistryKey());
+    private static CompletableFuture<Void> fillAndUndo(Minecraft client, BlockPos origin, boolean restoreControls) {
+        var server = client.getSingleplayerServer();
+        var world = server.getLevel(client.world.dimension());
         var cells = AuthoredSettingsFixture.fixture();
         var selection = new PositionSet();
-        for (BlockPos offset : cells.keySet()) {
-            BlockPos pos = origin.add(offset);
+        for (BlockPos relative : cells.keySet()) {
+            BlockPos pos = origin.offset(relative);
             selection.add(pos.getX(), pos.getY(), pos.getZ());
         }
         BooleanSupplier restored = () -> cells.entrySet().stream().allMatch(entry ->
-                client.world.getBlockState(origin.add(entry.getKey())).isOf(entry.getValue().getBlock()));
+                client.world.getBlockState(origin.offset(entry.getKey())).is(entry.getValue().getBlock()));
         var deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3);
         return server.submit(() -> AuthoredSettingsFixture.seed(world, origin))
                 .thenComposeAsync(ignored -> await(client, restored, deadline), client)
                 .thenComposeAsync(ignored -> {
                     int before = Dispatcher.getHistoryPosition(false);
-                    RegionHelper.pushPositionSetRegionChange(selection, Blocks.STONE.getDefaultState(), origin,
+                    RegionHelper.pushPositionSetRegionChange(selection, Blocks.STONE.defaultBlockState(), origin,
                             "Authored settings fill", 0);
                     return await(client, () -> Dispatcher.getHistoryPosition(false) > before && cells.keySet().stream()
-                                    .allMatch(offset -> client.world.getBlockState(origin.add(offset)).isOf(Blocks.STONE)), deadline)
+                                    .allMatch(relative -> client.world.getBlockState(origin.offset(relative)).is(Blocks.STONE)), deadline)
                             .thenCompose(done -> server.submit(() -> AuthoredSettingsFixture.verifyCleared(world, origin)))
                             .thenComposeAsync(done -> {
                                 Dispatcher.setHistoryPosition(before);
                                 return await(client, () -> Dispatcher.getHistoryPosition(false) == before && restored.getAsBoolean(), deadline);
                             }, client);
                 }, client).thenCompose(ignored -> server.submit(() -> {
-                    if (restoreControls) AuthoredSettingsFixture.verify(world, origin, BlockRotation.NONE);
+                    if (restoreControls) AuthoredSettingsFixture.verify(world, origin, Rotation.NONE);
                     else AuthoredSettingsFixture.verifyRestoredWithoutControls(world, origin);
                     System.out.println("ERYDON_AXIOM_FILL_UNDO_OK readPermission=" + restoreControls + " cells=" + cells.size());
                 }));
     }
 
-    private static CompletableFuture<Void> await(MinecraftClient client, BooleanSupplier ready, long deadline) {
+    private static CompletableFuture<Void> await(Minecraft client, BooleanSupplier ready, long deadline) {
         if (ready.getAsBoolean()) return CompletableFuture.completedFuture(null);
         if (System.nanoTime() > deadline) return CompletableFuture.failedFuture(new AssertionError("Axiom fill/undo timed out"));
         return CompletableFuture.runAsync(() -> {}, CompletableFuture.delayedExecutor(150, TimeUnit.MILLISECONDS, client))

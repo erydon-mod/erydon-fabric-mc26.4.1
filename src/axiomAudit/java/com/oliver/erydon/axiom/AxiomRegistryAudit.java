@@ -4,26 +4,26 @@ import com.moulberry.axiom.AxiomClient;
 import com.moulberry.axiom.clipboard.Clipboard;
 import com.moulberry.axiom.clipboard.Placement;
 import com.moulberry.axiom.clipboard.SelectionBuffer;
-import com.moulberry.axiom.render.regions.ChunkedBlockRegion;
+import com.moulberry.axiom.runTick.regions.ChunkedBlockRegion;
 import com.moulberry.axiom.world_modification.Dispatcher;
 import com.oliver.erydon.compat.AuthoredRegionUndoProbe;
 import com.oliver.daedalon.block.FountainBasinPartBlock;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.FluidBlock;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.client.Minecraft;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.GameMode;
-import net.minecraft.world.GameRules;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.gamerules.GameRules;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,11 +37,11 @@ import java.util.function.Consumer;
 
 /** Drives the installed editor in a disposable integrated world. The reload pass starts a new JVM. */
 public final class AxiomRegistryAudit implements ClientModInitializer {
-    private static final BlockRotation TURN = BlockRotation.CLOCKWISE_90;
+    private static final Rotation TURN = Rotation.CLOCKWISE_90;
     private static final boolean RELOAD = Boolean.getBoolean("erydon.axiomAudit.reload");
     private static final boolean UNDO_ONLY = Boolean.getBoolean("erydon.axiomAudit.undoOnly");
-    private static final BlockState MARKER = Blocks.SEA_LANTERN.getDefaultState();
-    private static final BlockState ORIGINAL = Blocks.OBSIDIAN.getDefaultState();
+    private static final BlockState MARKER = Blocks.SEA_LANTERN.defaultBlockState();
+    private static final BlockState ORIGINAL = Blocks.OBSIDIAN.defaultBlockState();
     private enum Phase { START, SYNC, COPY, PLAIN_PASTE, ROTATE, BEFORE_PASTE, PASTE, REQUEST_UNDO, UNDO, REQUEST_REDO, REDO, RECALC, FILL_UNDO, SAVE, REOPEN, END }
 
     private RegistryCases cases;
@@ -70,11 +70,11 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
         }
     }
 
-    private void tick(MinecraftClient client) {
-        if (phase == Phase.END || client.player == null || client.world == null || client.getServer() == null) return;
+    private void tick(Minecraft client) {
+        if (phase == Phase.END || client.player == null || client.world == null || client.getSingleplayerServer() == null) return;
         try {
             if (client.currentScreen != null && client.currentScreen.shouldPause() &&
-                    "Axiom Catalogue Audit".equals(client.getServer().getSaveProperties().getLevelName()))
+                    "Axiom Catalogue Audit".equals(client.getSingleplayerServer().getSaveProperties().getLevelName()))
                 client.setScreen(null);
             if (++ticks < nextTick) return;
             if (phase != Phase.START && System.nanoTime() - since > 240_000_000_000L) {
@@ -92,7 +92,7 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
                     server(client, world -> {
                         verifyManifest(world);
                         assemblies.verify(world, this::destination, TURN, this::issue);
-                        assemblies.verify(world, this::plainDestination, BlockRotation.NONE, this::issue);
+                        assemblies.verify(world, this::plainDestination, Rotation.NONE, this::issue);
                     });
                     advance(Phase.END);
                     serverWork.whenComplete((unused, error) -> client.execute(() -> finish(client, error)));
@@ -126,7 +126,7 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
                     if (!editsSynced(client, plain)) return;
                     server(client, world -> {
                         plain.forEach((p,s) -> equal("plain-paste", p, s, world.getBlockState(p)));
-                        assemblies.verify(world, this::plainDestination, BlockRotation.NONE, this::issue);
+                        assemblies.verify(world, this::plainDestination, Rotation.NONE, this::issue);
                     });
                     advance(Phase.ROTATE);
                 }
@@ -159,7 +159,7 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
                             var p=destination(assemblies.authored.add(i,0,0));
                             evidence.add(p.toShortString() + "\t" + prior.get(p));
                             for (var direction : Direction.values())
-                                evidence.add("\t" + direction + "\t" + world.getBlockState(p.offset(direction)));
+                                evidence.add("\t" + direction + "\t" + world.getBlockState(p.relative(direction)));
                         }
                         try { Files.write(output.resolve("prior-authored-neighbours.tsv"), evidence); }
                         catch (IOException ex) { throw new IllegalStateException(ex); }
@@ -203,9 +203,9 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
                     if (Dispatcher.getHistoryPosition(false) != historyAfter || !editsSynced(client, pasted)) return;
                     server(client, world -> {
                         inspect(world, "redo");
-                        var server = world.getServer();
-                        int result = server.getCommandManager().executeWithPrefix(server.getCommandSource()
-                                        .withWorld(world).withPosition(Vec3d.ofCenter(destination(assemblies.column))),
+                        var server = world.getSingleplayerServer();
+                        int result = server.getCommandManager().executeWithPrefix(server.createCommandSourceStack()
+                                        .withWorld(world).withPosition(Vec3.atCenterOf(destination(assemblies.column))),
                                 "erydon recalc radius 3");
                         if (result <= 0) issue("recalc command returned " + result);
                     });
@@ -219,7 +219,7 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
                 case FILL_UNDO -> {
                     if (UNDO_ONLY) {
                         if (AxiomClient.serverConfig == null) return;
-                        var origin = client.player.getBlockPos().up(4);
+                        var origin = client.player.getClickedPos().above(4);
                         advance(Phase.END);
                         AuthoredRegionUndoProbe.start(client, origin).whenComplete((unused, error) -> client.execute(() -> {
                             if (error == null) count("selection fill/undo authored settings");
@@ -238,7 +238,7 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
                 case SAVE -> {
                     server(client, world -> {
                         writeManifest(world);
-                        world.getServer().save(false, true, true);
+                        world.getSingleplayerServer().save(false, true, true);
                     });
                     advance(Phase.END);
                     serverWork.whenComplete((unused, error) -> client.execute(() -> finish(client, error)));
@@ -248,8 +248,8 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
         } catch (Throwable ex) { finish(client, ex); }
     }
 
-    private void start(MinecraftClient client) throws IOException {
-        MinecraftServer server = client.getServer();
+    private void start(Minecraft client) throws IOException {
+        MinecraftServer server = client.getSingleplayerServer();
         String wanted = System.getProperty("erydon.axiomAudit.world");
         if (!"Axiom Catalogue Audit".equals(wanted) || !wanted.equals(server.getSaveProperties().getLevelName())) {
             throw new IllegalStateException("Audit requires the disposable world named Axiom Catalogue Audit");
@@ -273,7 +273,7 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
         var idLines = new ArrayList<String>();
         idLines.add("registry_id\timplementation\tsamples");
         cases.ids.forEach((id,n) -> idLines.add(id + "\t" +
-                net.minecraft.registry.Registries.BLOCK.get(id).getClass().getName() + "\t" + n));
+                net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(id).getClass().getName() + "\t" + n));
         Files.write(output.resolve("registrations.tsv"), idLines);
         if (RELOAD) {
             advance(Phase.REOPEN);
@@ -283,15 +283,15 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
         var user = client.player.getUuid();
         server(client, world -> {
             var player = server.getPlayerManager().getPlayer(user);
-            player.changeGameMode(GameMode.CREATIVE);
+            player.changeGameMode(GameType.CREATIVE);
             player.getAbilities().flying = true;
-            player.sendAbilitiesUpdate();
+            player.onUpdateAbilities();
             player.teleport(world, 51, marker.getY() + 4, 40, 0, -80);
-            world.getGameRules().get(GameRules.RANDOM_TICK_SPEED).set(0, server);
+            world.getGameRules().get(GameRules.RULE_RANDOMTICKING).set(0, server);
             for (var entry : source.entrySet()) {
                 raw(world, entry.getKey(), entry.getValue());
-                raw(world, destination(entry.getKey()), Blocks.AIR.getDefaultState());
-                raw(world, plainDestination(entry.getKey()), Blocks.AIR.getDefaultState());
+                raw(world, destination(entry.getKey()), Blocks.AIR.defaultBlockState());
+                raw(world, plainDestination(entry.getKey()), Blocks.AIR.defaultBlockState());
             }
             assemblies.seed(world, this::issue);
             checks.put("Daedalon-ordinary-and-configured-pick", DaedalonPickChecks.verify(world, cases, assemblies, this::issue));
@@ -305,17 +305,17 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
     }
 
     /** Section writes keep intentionally isolated catalogue states intact while generating ordinary chunk updates. */
-    static void raw(ServerWorld world, BlockPos pos, BlockState state) {
+    static void raw(ServerLevel world, BlockPos pos, BlockState state) {
         var chunk = world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
         var section = chunk.getSection(world.getSectionIndex(pos.getY()));
-        if (section.setBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, state) != state) {
+        if (section.setBlock(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, state) != state) {
             chunk.removeBlockEntity(pos);
             chunk.setNeedsSaving(true);
-            world.getChunkManager().markForUpdate(pos);
+            world.getChunkSource().markForUpdate(pos);
         }
     }
 
-    private void inspect(ServerWorld world, String operation) {
+    private void inspect(ServerLevel world, String operation) {
         pasted.forEach((p,s) -> equal(operation, p, s, world.getBlockState(p)));
         assemblies.verify(world, this::destination, TURN, this::issue);
     }
@@ -336,20 +336,20 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
         return region.getBlockStateOrNull(pos.getX(), pos.getY(), pos.getZ());
     }
 
-    private void server(MinecraftClient client, Consumer<ServerWorld> run) {
-        var s = client.getServer();
+    private void server(Minecraft client, Consumer<ServerLevel> run) {
+        var s = client.getSingleplayerServer();
         serverWork = s.submit(() -> run.accept(s.getOverworld()));
     }
 
     /** Axiom can publish history and sync individual chunks before a bulk edit finishes. */
-    private boolean editsSynced(MinecraftClient client, Map<BlockPos, BlockState> expected) {
+    private boolean editsSynced(Minecraft client, Map<BlockPos, BlockState> expected) {
         String mismatch = firstEditMismatch(client.world, expected);
         if (mismatch != null) {
             waitingForCell = "client cell " + mismatch;
             return false;
         }
         if (serverEditCheck == null) {
-            var server = client.getServer();
+            var server = client.getSingleplayerServer();
             serverEditCheck = server.submit(() -> firstEditMismatch(server.getOverworld(), expected));
         }
         if (!serverEditCheck.isDone()) {
@@ -362,7 +362,7 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
         return mismatch == null;
     }
 
-    private static String firstEditMismatch(BlockView world, Map<BlockPos, BlockState> expected) {
+    private static String firstEditMismatch(BlockGetter world, Map<BlockPos, BlockState> expected) {
         for (var entry : expected.entrySet()) {
             BlockState actual = world.getBlockState(entry.getKey());
             if (actual != entry.getValue()) {
@@ -378,7 +378,7 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
         System.out.println("AXIOM_REGISTRY_PHASE " + phase + " failures=" + failures.size());
     }
 
-    private void writeManifest(ServerWorld world) {
+    private void writeManifest(ServerLevel world) {
         List<String> lines = new ArrayList<>();
         for (var sourcePos : source.keySet()) {
             var p = plainDestination(sourcePos);
@@ -389,12 +389,12 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
         catch (IOException ex) { throw new IllegalStateException(ex); }
     }
 
-    private void verifyManifest(ServerWorld world) {
+    private void verifyManifest(ServerLevel world) {
         try {
             var orphans = new LinkedHashMap<BlockPos, BlockState>();
             cases.samples.forEach((p,s) -> {
                 if (s.getBlock() instanceof FountainBasinPartBlock &&
-                        s.get((BooleanProperty)s.getBlock().getStateManager().getProperty("louterion"))) {
+                        s.get((BooleanProperty)s.getBlock().getStateDefinition().getProperty("louterion"))) {
                     orphans.put(plainDestination(p), s);
                     orphans.put(destination(p), s.rotate(TURN));
                 }
@@ -412,14 +412,14 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
                     if (!fields[3].equals(actual.toString())) issue("reload\t" + p.toShortString() + "\t" + fields[3] + "\t" + actual);
                     continue;
                 }
-                var water = Blocks.WATER.getDefaultState();
-                boolean wet = orphan.get(FountainBasinPartBlock.WATERLOGGED);
-                boolean valid = wet ? actual == water : actual == Blocks.AIR.getDefaultState();
-                if (!wet && actual == water.with(FluidBlock.LEVEL,1)) {
-                    for (var face : Direction.Type.HORIZONTAL) {
-                        var adjacent = p.offset(face);
+                var water = Blocks.WATER.defaultBlockState();
+                boolean wet = orphan.getValue(FountainBasinPartBlock.WATERLOGGED);
+                boolean valid = wet ? actual == water : actual == Blocks.AIR.defaultBlockState();
+                if (!wet && actual == water.setValue(LiquidBlock.LEVEL,1)) {
+                    for (var face : Direction.Type.BY_2D_DATA) {
+                        var adjacent = p.relative(face);
                         var priorPart = orphans.get(adjacent);
-                        if (priorPart != null && priorPart.get(FountainBasinPartBlock.WATERLOGGED)
+                        if (priorPart != null && priorPart.getValue(FountainBasinPartBlock.WATERLOGGED)
                                 && world.getBlockState(adjacent) == water) valid = true;
                     }
                 }
@@ -440,7 +440,7 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
     }
     private void issue(String message) { failures.add(message); }
 
-    private void finish(MinecraftClient client, Throwable ex) {
+    private void finish(Minecraft client, Throwable ex) {
         phase = Phase.END;
         if (ex != null) {
             ex.printStackTrace();
@@ -457,14 +457,14 @@ public final class AxiomRegistryAudit implements ClientModInitializer {
             System.out.println("AXIOM_REGISTRY_" + (failures.isEmpty() ? "PASS " : "FAIL ") + summary);
         } catch (IOException e) { e.printStackTrace(); }
         try {
-            if (client.getServer() != null) client.getServer().stop(false);
+            if (client.getSingleplayerServer() != null) client.getSingleplayerServer().destroy(false);
             if (client.world != null) client.world.disconnect();
             client.disconnect();
         } catch (Throwable failure) {
             System.err.println("AXIOM_REGISTRY_SHUTDOWN_ERROR " + failure);
             failure.printStackTrace();
         } finally {
-            client.scheduleStop();
+            client.stop();
         }
     }
 }

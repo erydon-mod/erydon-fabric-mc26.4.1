@@ -3,7 +3,7 @@ package com.oliver.erydon.block;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -36,9 +36,9 @@ final class GeorgianAlcoveInteractionShapes {
             JsonObject parts = document.getAsJsonObject("parts");
             Map<JsonArray, VoxelShape> sharedShapes = new HashMap<>();
             for (var part : AlcoveBlock.AlcovePart.values()) {
-                JsonObject spans = parts.getAsJsonObject(part.asString());
+                JsonObject spans = parts.getAsJsonObject(part.getSerializedName());
                 for (var span : AlcoveBlock.AlcoveSpan.values()) {
-                    JsonArray authoredBoxes = spans.getAsJsonArray(span.asString());
+                    JsonArray authoredBoxes = spans.getAsJsonArray(span.getSerializedName());
                     VoxelShape shared = sharedShapes.get(authoredBoxes);
                     if (shared != null) {
                         shapes[part.ordinal() * AlcoveBlock.AlcoveSpan.values().length + span.ordinal()] = shared;

@@ -2,27 +2,22 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.ShallowStairsBottomBlock;
 import com.oliver.erydon.block.ShallowStairsTopBlock;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -63,9 +58,7 @@ final class SynapheiaTrimFoldLaunchChecks {
     private SynapheiaTrimFoldLaunchChecks() { }
 
     static void run() throws Exception {
-        if (RendererAccess.INSTANCE.getRenderer() == null) {
-            RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
-        }
+        SynapheiaLaunchFixtures.renderer();
         try (Harness harness = new Harness()) {
             for (String metal : List.of("bronze", "silver")) {
                 Family family = family(metal);
@@ -100,8 +93,8 @@ final class SynapheiaTrimFoldLaunchChecks {
 
     private static void standardFold(Harness harness, Family family, BufferedImage[] masks,
                                      int rotation, int width, boolean inverted) throws Exception {
-        BlockState state = family.stair.getDefaultState().with(StairsBlock.FACING, Direction.NORTH)
-                .with(StairsBlock.HALF, inverted ? BlockHalf.TOP : BlockHalf.BOTTOM);
+        BlockState state = family.stair.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH)
+                .setValue(StairBlock.HALF, inverted ? Half.TOP : Half.BOTTOM);
         List<Patch> patches = List.of(
                 new Patch(Direction.UP, 1, 0, 1, 0, .5, false),
                 new Patch(Direction.SOUTH, .5, 0, 1, .5, 1, false),
@@ -136,8 +129,8 @@ final class SynapheiaTrimFoldLaunchChecks {
 
     private static void shallowTreads(Harness harness, Family family, BufferedImage[] masks,
                                       int rotation, int width, boolean upper) throws Exception {
-        BlockState state = (upper ? family.upper : family.lower).getDefaultState()
-                .with(StairsBlock.FACING, Direction.NORTH).with(StairsBlock.HALF, BlockHalf.BOTTOM);
+        BlockState state = (upper ? family.upper : family.lower).defaultBlockState()
+                .setValue(StairBlock.FACING, Direction.NORTH).setValue(StairBlock.HALF, Half.BOTTOM);
         double low = upper ? .75 : .25;
         double high = upper ? 1 : .5;
         List<Patch> patches = List.of(
@@ -170,10 +163,10 @@ final class SynapheiaTrimFoldLaunchChecks {
     /** Every FL6 tread has its own two-wide frame, including the faces beside a real gap. */
     private static void shallowFlightRun(Harness harness, Family family, BufferedImage[] masks,
                                          int rotation, boolean gap) throws Exception {
-        BlockState lower = family.lower.getDefaultState().with(StairsBlock.FACING, Direction.NORTH)
-                .with(StairsBlock.HALF, BlockHalf.BOTTOM);
-        BlockState upper = family.upper.getDefaultState().with(StairsBlock.FACING, Direction.NORTH)
-                .with(StairsBlock.HALF, BlockHalf.BOTTOM);
+        BlockState lower = family.lower.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH)
+                .setValue(StairBlock.HALF, Half.BOTTOM);
+        BlockState upper = family.upper.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH)
+                .setValue(StairBlock.HALF, Half.BOTTOM);
         int farY = gap ? 2 : 1;
         List<Owner> scene = new ArrayList<>();
         for (int x = 0; x < 2; x++) {
@@ -229,14 +222,14 @@ final class SynapheiaTrimFoldLaunchChecks {
     /** ST2 joins its coplanar top while each perpendicular visible face keeps its own inset frame. */
     private static void stairCubeTop(Harness harness, Family family, BufferedImage[] masks,
                                      int rotation) throws Exception {
-        BlockState stair = family.stair.getDefaultState().with(StairsBlock.FACING, Direction.NORTH)
-                .with(StairsBlock.HALF, BlockHalf.BOTTOM);
+        BlockState stair = family.stair.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH)
+                .setValue(StairBlock.HALF, Half.BOTTOM);
         List<Owner> scene = List.of(
-                new Owner(BlockPos.ORIGIN, stair, List.of(
+                new Owner(BlockPos.ZERO, stair, List.of(
                         new Patch(Direction.UP, 1, 0, 1, 0, .5, false),
                         new Patch(Direction.SOUTH, .5, 0, 1, .5, 1, false),
                         new Patch(Direction.UP, .5, 0, 1, .5, 1, false))),
-                new Owner(new BlockPos(1, 0, 0), family.cube.getDefaultState(), List.of(
+                new Owner(new BlockPos(1, 0, 0), family.cube.defaultBlockState(), List.of(
                         new Patch(Direction.UP, 1, 0, 1, 0, 1, false),
                         new Patch(Direction.WEST, 0, .5, 1, .5, 1, false))));
         List<Probe> probes = List.of(
@@ -275,14 +268,14 @@ final class SynapheiaTrimFoldLaunchChecks {
         for (Owner owner : scene) {
             var renderer = harness.renderer(owner.state, rule);
             var cache = new SynapheiaNeighbourCache(pos -> scene.stream().filter(o -> o.pos.equals(pos))
-                    .findFirst().map(o -> o.state).orElse(Blocks.AIR.getDefaultState()), owner.pos);
+                    .findFirst().map(o -> o.state).orElse(Blocks.AIR.defaultBlockState()), owner.pos);
             Map<Object, Object> selected = new LinkedHashMap<>();
             for (Patch patch : owner.patches) {
-                var builder = RendererAccess.INSTANCE.getRenderer().meshBuilder();
-                harness.emit.invoke(renderer, builder.getEmitter(), cache, selected,
+                var builder = Renderer.get().mutableMesh();
+                harness.emit.invoke(renderer, builder.emitter(), cache, selected,
                         owner.state, owner.pos, harness.source(patch, rule));
                 List<PaintQuad> sourceOutput = new ArrayList<>();
-                builder.build().forEach(quad -> {
+                builder.forEach(quad -> {
                     double meanU = 0;
                     for (int vertex = 0; vertex < 4; vertex++) {
                         meanU += quad.u(vertex) / 4;
@@ -430,7 +423,7 @@ final class SynapheiaTrimFoldLaunchChecks {
 
     private static Direction rotate(Direction face, int turns) {
         for (int i = 0; i < turns && face.getAxis() != Direction.Axis.Y; i++) {
-            face = face.rotateYClockwise();
+            face = face.getClockWise();
         }
         return face;
     }
@@ -533,9 +526,9 @@ final class SynapheiaTrimFoldLaunchChecks {
                 rotated = new BlockPos(-rotated.getZ(), rotated.getY(), rotated.getX());
             }
             BlockState rotatedState = state;
-            if (state.contains(StairsBlock.FACING)) {
-                rotatedState = state.with(StairsBlock.FACING,
-                        SynapheiaTrimFoldLaunchChecks.rotate(state.get(StairsBlock.FACING), turns));
+            if (state.hasProperty(StairBlock.FACING)) {
+                rotatedState = state.setValue(StairBlock.FACING,
+                        SynapheiaTrimFoldLaunchChecks.rotate(state.getValue(StairBlock.FACING), turns));
             }
             return new Owner(rotated, rotatedState, patches.stream().map(p -> p.rotate(turns)).toList());
         }
@@ -543,9 +536,9 @@ final class SynapheiaTrimFoldLaunchChecks {
 
     private record Family(String metal, Block stair, Block lower, Block upper, Block cube) {
         SynapheiaManifest.Rule rule() {
-            return new SynapheiaManifest.Rule(Identifier.of("erydon", "trim_fold_probe_" + metal),
+            return new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("erydon", "trim_fold_probe_" + metal),
                     "fixture", SynapheiaManifest.Method.OVERLAY_CTM,
-                    IntStream.range(0, 47).mapToObj(i -> Identifier.of("minecraft",
+                    IntStream.range(0, 47).mapToObj(i -> Identifier.fromNamespaceAndPath("minecraft",
                             "optifine/ctm/overlay/trim/" + metal + "/" + i)).toList(),
                     Set.of(Direction.values()), Set.of(id(stair), id(lower), id(upper), id(cube)), Set.of(),
                     SynapheiaManifest.OverlayShape.SOURCE, SynapheiaManifest.OverlayConnection.RULE, true, 20);
@@ -560,26 +553,26 @@ final class SynapheiaTrimFoldLaunchChecks {
     }
 
     private static Block fixture(String path, String form) {
-        Identifier id = Identifier.of("erydon", path);
-        Block block = Registries.BLOCK.get(id);
+        Identifier id = Identifier.fromNamespaceAndPath("erydon", path);
+        Block block = BuiltInRegistries.BLOCK.getValue(id);
         if (block != Blocks.AIR) {
             return block;
         }
         block = switch (form) {
             case "lower" -> new ShallowStairsBottomBlock(
-                    Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE));
+                    Blocks.STONE.defaultBlockState(), SynapheiaLaunchFixtures.stone(id));
             case "upper" -> new ShallowStairsTopBlock(
-                    Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE));
-            case "cube" -> new Block(Block.Settings.copy(Blocks.STONE));
-            default -> new StairsBlock(Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE));
+                    Blocks.STONE.defaultBlockState(), SynapheiaLaunchFixtures.stone(id));
+            case "cube" -> new Block(SynapheiaLaunchFixtures.stone(id));
+            default -> new StairBlock(Blocks.STONE.defaultBlockState(), SynapheiaLaunchFixtures.stone(id));
         };
-        Registry.register(Registries.BLOCK, id, block);
-        block.getStateManager().getStates().forEach(BlockState::initShapeCache);
+        Registry.register(BuiltInRegistries.BLOCK, id, block);
+        block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
         return block;
     }
 
     private static Identifier id(Block block) {
-        return Registries.BLOCK.getId(block);
+        return BuiltInRegistries.BLOCK.getKey(block);
     }
 
     private static final class Harness implements AutoCloseable {
@@ -588,7 +581,7 @@ final class SynapheiaTrimFoldLaunchChecks {
         final Constructor<?> capture, overlay;
         final Method emit;
         final SpriteContents contents;
-        final List<Sprite> sprites;
+        final List<TextureAtlasSprite> sprites;
 
         Harness() throws Exception {
             current = SynapheiaService.class.getDeclaredField("current");
@@ -605,27 +598,27 @@ final class SynapheiaTrimFoldLaunchChecks {
             emit = SynapheiaRepeatBakedModel.class.getDeclaredMethod("emitSourceOverlay", QuadEmitter.class,
                     SynapheiaNeighbourCache.class, Map.class, BlockState.class, BlockPos.class, source);
             emit.setAccessible(true);
-            contents = new SpriteContents(Identifier.of("erydon", "trim_fold_probe"),
-                    new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE);
-            sprites = IntStream.range(0, 47).mapToObj(i -> (Sprite) new ProbeSprite(contents, i)).toList();
+            contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "trim_fold_probe"),
+                    new FrameSize(16, 16), new NativeImage(16, 16, false));
+            sprites = IntStream.range(0, 47).mapToObj(i -> (TextureAtlasSprite) new ProbeSprite(contents, i)).toList();
         }
 
         SynapheiaRepeatBakedModel renderer(BlockState state, SynapheiaManifest.Rule rule) throws Exception {
-            Identifier id = Registries.BLOCK.getId(state.getBlock());
+            Identifier id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
             var plan = SynapheiaBlockPlan.compile(id, List.of(rule));
-            var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<Sprite>>()
+            var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<TextureAtlasSprite>>()
                     .bind(rule, rule.tiles(), () -> sprites).build();
             var snapshot = new SynapheiaService.Snapshot(SynapheiaService.current().generation(),
                     Map.of(id, List.of(rule)), Map.of(id, plan), 0, 1, "fixture", handles);
             current.set(null, snapshot);
-            BakedModel model = (BakedModel) Proxy.newProxyInstance(BakedModel.class.getClassLoader(),
-                    new Class<?>[]{BakedModel.class}, (proxy, method, args) -> {
-                        if (method.getName().equals("getParticleSprite")) {
+            ErydonModel model = (ErydonModel) Proxy.newProxyInstance(ErydonModel.class.getClassLoader(),
+                    new Class<?>[]{ErydonModel.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("getParticleIcon")) {
                             return sprites.get(0);
                         }
                         throw new AssertionError("Unexpected fold fixture model call " + method);
                     });
-            return new SynapheiaRepeatBakedModel(model, new ModelIdentifier(id, ""), plan, snapshot);
+            return new SynapheiaRepeatBakedModel(model, new BlockModelId(id, ""), plan, snapshot);
         }
 
         Object source(Patch patch, SynapheiaManifest.Rule rule) throws Exception {
@@ -642,9 +635,9 @@ final class SynapheiaTrimFoldLaunchChecks {
         }
     }
 
-    private static final class ProbeSprite extends Sprite {
+    private static final class ProbeSprite extends TextureAtlasSprite {
         ProbeSprite(SpriteContents contents, int index) {
-            super(Identifier.of("erydon", "trim_fold_probe_atlas"), contents, 16 * 47, 16, index * 16, 0);
+            super(Identifier.fromNamespaceAndPath("erydon", "trim_fold_probe_atlas"), contents, 16 * 47, 16, index * 16, 0, 0);
         }
     }
 

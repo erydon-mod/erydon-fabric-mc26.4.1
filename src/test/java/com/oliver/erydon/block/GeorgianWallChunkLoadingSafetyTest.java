@@ -17,22 +17,22 @@ class GeorgianWallChunkLoadingSafetyTest {
                 "src/main/java/com/oliver/erydon/block/GeorgianWallSlopeResolver.java"
         ));
 
-        int workerGuard = source.indexOf("!serverWorld.getServer().isOnThread()");
+        int workerGuard = source.indexOf("!serverWorld.getServer().isSameThread()");
         int firstDynamicRead = source.indexOf("Part supportPart = partForSupport");
         assertTrue(workerGuard >= 0, "Server-world resolution must be rejected off the server thread.");
         assertTrue(
                 workerGuard < firstDynamicRead,
                 "The worker guard must run before any neighbouring state or shape is queried."
         );
-        assertTrue(source.contains("serverWorld.getChunkManager().getWorldChunk("));
+        assertTrue(source.contains("serverWorld.getChunkSource().getChunkNow("));
         assertTrue(source.contains("chunk.getBlockState(pos)"));
-        assertTrue(source.contains("Blocks.VOID_AIR.getDefaultState()"));
+        assertTrue(source.contains("Blocks.VOID_AIR.defaultBlockState()"));
         int airGuard = source.indexOf("if (support.isAir())");
-        int outlineShapeRead = source.indexOf("support.getOutlineShape(");
+        int outlineShapeRead = source.indexOf("support.getShape(");
         assertTrue(airGuard >= 0 && airGuard < outlineShapeRead,
                 "Unavailable support must stop before third-party shape hooks can query the world.");
         assertFalse(
-                source.contains("isChunkLoaded(pos)"),
+                source.contains("isLoaded(pos)"),
                 "The broad loaded check can be true before a full chunk is available and must not guard this read."
         );
         assertEquals(
@@ -44,10 +44,10 @@ class GeorgianWallChunkLoadingSafetyTest {
 
     private static int occurrences(String source, String target) {
         int count = 0;
-        int offset = 0;
-        while ((offset = source.indexOf(target, offset)) >= 0) {
+        int move = 0;
+        while ((move = source.indexOf(target, move)) >= 0) {
             count++;
-            offset += target.length();
+            move += target.length();
         }
         return count;
     }

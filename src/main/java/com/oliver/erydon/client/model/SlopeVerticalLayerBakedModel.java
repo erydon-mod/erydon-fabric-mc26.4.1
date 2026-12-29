@@ -1,19 +1,15 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.SlopeVerticalLayerBlock;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -22,17 +18,17 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
-final class SlopeVerticalLayerBakedModel extends ForwardingBakedModel {
+final class SlopeVerticalLayerBakedModel extends ForwardingModel {
     private static final SlopeVerticalLayerGeometry ITEM_SHAPE = SlopeVerticalLayerGeometry.of(Direction.NORTH, 1, 0);
-    private final Sprite particle;
-    private final ModelTransformation transformation;
+    private final TextureAtlasSprite particle;
+    private final ItemTransforms transformation;
     private final Map<SlopeVerticalLayerGeometry, BakedFaces> fallback = new ConcurrentHashMap<>();
 
-    SlopeVerticalLayerBakedModel(BakedModel wrapped) {
+    SlopeVerticalLayerBakedModel(ErydonModel wrapped) {
         this.wrapped = wrapped;
-        this.particle = wrapped.getParticleSprite();
+        this.particle = wrapped.getParticleIcon();
         this.transformation = ErydonSlopeItemTransforms.forFamily(
-                ErydonSlopeModelClassifier.Family.VERTICAL, wrapped.getTransformation());
+                ErydonSlopeModelClassifier.Family.VERTICAL, wrapped.getTransform());
     }
 
     @Override
@@ -41,15 +37,15 @@ final class SlopeVerticalLayerBakedModel extends ForwardingBakedModel {
     }
 
     @Override
-    public ModelTransformation getTransformation() {
+    public ItemTransforms getTransform() {
         return transformation;
     }
 
     @Override
-    public void emitBlockQuads(BlockRenderView view, BlockState state, BlockPos pos,
-                               Supplier<Random> random, RenderContext context) {
+    public void emitBlockQuads(BlockAndTintGetter view, BlockState state, BlockPos pos,
+                               Supplier<RandomSource> getRandom, RenderContext context) {
         if (!(state.getBlock() instanceof SlopeVerticalLayerBlock)) {
-            wrapped.emitBlockQuads(view, state, pos, random, context);
+            wrapped.emitBlockQuads(view, state, pos, getRandom, context);
             return;
         }
 
@@ -62,7 +58,7 @@ final class SlopeVerticalLayerBakedModel extends ForwardingBakedModel {
     }
 
     @Override
-    public void emitItemQuads(ItemStack stack, Supplier<Random> random, RenderContext context) {
+    public void emitItemQuads(ItemStack stack, Supplier<RandomSource> getRandom, RenderContext context) {
         emit(ITEM_SHAPE, face -> particle, context, false);
     }
 
@@ -79,15 +75,15 @@ final class SlopeVerticalLayerBakedModel extends ForwardingBakedModel {
                 emitter.pos(index, point.x(), point.y(), point.z());
                 emitter.uv(index, cell.localS() * 16, cell.localT() * 16);
             }
-            emitter.spriteBake(sprites.sprite(quad.face()), MutableQuadView.BAKE_ROTATE_NONE);
+            emitter.materialBake(new net.minecraft.client.resources.model.sprite.Material.Baked(sprites.sprite(quad.face()), false), MutableQuadView.BAKE_ROTATE_NONE);
             emitter.emit();
         }
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
         if (state != null && !(state.getBlock() instanceof SlopeVerticalLayerBlock)) {
-            return wrapped.getQuads(state, face, random);
+            return wrapped.getQuads(state, face, getRandom);
         }
         // Vanilla/Axiom fetches unculled faces and the six neighbour-culled buckets separately.
         var geometry = state == null ? ITEM_SHAPE : SlopeVerticalLayerGeometry.of(state);
@@ -96,22 +92,22 @@ final class SlopeVerticalLayerBakedModel extends ForwardingBakedModel {
     }
 
     private BakedFaces bakeFaces(SlopeVerticalLayerGeometry geometry) {
-        List<BakedQuad> unculled = new ArrayList<>();
-        Map<Direction, List<BakedQuad>> culled = new EnumMap<>(Direction.class);
+        List<GeometryQuad> unculled = new ArrayList<>();
+        Map<Direction, List<GeometryQuad>> culled = new EnumMap<>(Direction.class);
         for (var quad : geometry.quads) {
             int[] data = new int[32];
             for (int index = 0; index < 4; index++) {
                 var cell = quad.vertex(index);
                 var point = cell.vertex();
-                int offset = index * 8;
-                data[offset] = Float.floatToRawIntBits(point.x());
-                data[offset + 1] = Float.floatToRawIntBits(point.y());
-                data[offset + 2] = Float.floatToRawIntBits(point.z());
-                data[offset + 3] = -1;
-                data[offset + 4] = Float.floatToRawIntBits(particle.getFrameU(cell.localS()));
-                data[offset + 5] = Float.floatToRawIntBits(particle.getFrameV(cell.localT()));
+                int relative = index * 8;
+                data[relative] = Float.floatToRawIntBits(point.x());
+                data[relative + 1] = Float.floatToRawIntBits(point.y());
+                data[relative + 2] = Float.floatToRawIntBits(point.z());
+                data[relative + 3] = -1;
+                data[relative + 4] = Float.floatToRawIntBits(particle.getU(cell.localS()));
+                data[relative + 5] = Float.floatToRawIntBits(particle.getV(cell.localT()));
             }
-            BakedQuad baked = new BakedQuad(data, -1, quad.face(), particle, true);
+            GeometryQuad baked = new GeometryQuad(data, -1, quad.face(), particle, true);
             if (quad.cullFace() == null) unculled.add(baked);
             else culled.computeIfAbsent(quad.cullFace(), face -> new ArrayList<>()).add(baked);
         }
@@ -119,6 +115,6 @@ final class SlopeVerticalLayerBakedModel extends ForwardingBakedModel {
         return new BakedFaces(List.copyOf(unculled), Map.copyOf(culled));
     }
 
-    private record BakedFaces(List<BakedQuad> unculled, Map<Direction, List<BakedQuad>> culled) {
+    private record BakedFaces(List<GeometryQuad> unculled, Map<Direction, List<GeometryQuad>> culled) {
     }
 }

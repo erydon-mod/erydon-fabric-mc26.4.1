@@ -8,15 +8,13 @@ import com.oliver.erydon.block.SlopeVerticalLayerBlock;
 import com.oliver.erydon.block.StoneLightOcclusion;
 import com.oliver.erydon.util.ErydonLightUpdateQueue;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.SlabBlock;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderLayers;
-import net.minecraft.registry.Registries;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import java.util.Set;
 import java.util.function.Function;
@@ -151,11 +149,11 @@ public final class ComplementaryStoneLightVoxels {
     public static int classifyUnmappedStone(Object2IntMap<BlockState> ids) {
         if (!active) return 0;
         int classified = 0;
-        for (var block : Registries.BLOCK) {
-            var id = Registries.BLOCK.getId(block);
+        for (var block : BuiltInRegistries.BLOCK) {
+            var id = BuiltInRegistries.BLOCK.getKey(block);
             if (!familyStone(id.getNamespace(), id.getPath())
-                    || (!block.getDefaultState().isOpaque() && !canFillCell(block))) continue;
-            for (BlockState state : block.getStateManager().getStates()) {
+                    || (!block.defaultBlockState().canOcclude() && !canFillCell(block))) continue;
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 if (ids.containsKey(state) || !isSolidState(state)) continue;
                 ids.put(state, SOLID_VOXEL_ID);
                 classified++;
@@ -166,7 +164,7 @@ public final class ComplementaryStoneLightVoxels {
 
     public static boolean canFillCell(Block block) {
         return block instanceof SlabBlock || block instanceof LayerBlock || block instanceof EktabronBlock
-                || block.getDefaultState().contains(Properties.LAYERS) || block instanceof LayerMultifaceBlock
+                || block.defaultBlockState().hasProperty(BlockStateProperties.LAYERS) || block instanceof LayerMultifaceBlock
                 || block instanceof SlopeVerticalLayerBlock;
     }
 
@@ -187,12 +185,13 @@ public final class ComplementaryStoneLightVoxels {
         return canUseSolidPass(state)
                 && !ErydonLightUpdateQueue.isConfiguredLight(state)
                 && (StoneLightOcclusion.blockedFaces(state) == ALL_FACES
-                        || state.isOpaqueFullCube(EmptyBlockView.INSTANCE, BlockPos.ORIGIN));
+                        || state.isSolidRender());
     }
 
     private static boolean canUseSolidPass(BlockState state) {
-        return state.getLuminance() == 0 && state.getFluidState().isEmpty()
-                && RenderLayers.getBlockLayer(state) != RenderLayer.getTranslucent();
+        return state.getLightEmission() == 0 && state.getFluidState().isEmpty()
+                && !Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state)
+                        .hasMaterialFlag(BakedQuad.FLAG_TRANSLUCENT);
     }
 
     static boolean familyStone(String namespace, String path) {

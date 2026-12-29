@@ -5,35 +5,35 @@ import com.oliver.daedalon.block.FountainBasinPartBlock;
 import com.oliver.daedalon.block.entity.FountainBasinBlockEntity;
 import com.oliver.daedalon.glaux.GlauxBlock;
 import com.oliver.daedalon.item.DaedalonBlockPick;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.enums.DoubleBlockHalf;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.property.Properties;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.function.Consumer;
 
 final class DaedalonPickChecks {
     private DaedalonPickChecks() {}
 
-    static int verify(ServerWorld world, RegistryCases cases, AuditAssemblies assembly, Consumer<String> problem) {
+    static int verify(ServerLevel world, RegistryCases cases, AuditAssemblies assembly, Consumer<String> problem) {
         int checked = 0;
         for (var entry : cases.samples.entrySet()) {
             var state = entry.getValue();
             // An isolated itemless helper or upper half has no owner. Check their actual paired cells below.
             if (!DaedalonBlockPick.owns(state) || state.getBlock().asItem() == Items.AIR
-                    || state.getBlock() instanceof GlauxBlock && state.get(Properties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER)
+                    || state.getBlock() instanceof GlauxBlock && state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER)
                 continue;
             check(world,entry.getKey(),state,problem);
             checked++;
@@ -54,55 +54,55 @@ final class DaedalonPickChecks {
         var capital = world.getBlockState(assembly.capital);
         // A capital can overlap construction. Only empty footprint cells get helpers.
         clear(world,base);
-        var obstacle = base.add(1,1,1);
-        world.setBlockState(obstacle,Blocks.OBSIDIAN.getDefaultState());
-        if (!place(world, base, cap) || !matchesCapitalFootprint(world, base, capital, obstacle))
+        var obstacle = base.offset(1,1,1);
+        world.setBlock(obstacle,Blocks.OBSIDIAN.defaultBlockState());
+        if (!placeBlock(world, base, cap) || !matchesCapitalFootprint(world, base, capital, obstacle))
             problem.accept("picked capital did not fill its free helper cells and preserve the occupied cell");
         clear(world,base);
-        if (!place(world, base, cap) || !matchesCapitalFootprint(world, base, capital, null))
+        if (!placeBlock(world, base, cap) || !matchesCapitalFootprint(world, base, capital, null))
             problem.accept("picked capital did not place all its helpers from a helper-cell click");
-        var owlAt = base.add(4,0,0);
+        var owlAt = base.offset(4,0,0);
         clear(world,owlAt);
-        var owlHit = assembly.glaux.up();
+        var owlHit = assembly.glaux.above();
         var owl = DaedalonBlockPick.pick(world,owlHit,world.getBlockState(owlHit),true);
-        if (!place(world,owlAt,owl) || world.getBlockState(owlAt) != world.getBlockState(assembly.glaux)
-                || world.getBlockState(owlAt.up()) != world.getBlockState(owlHit))
+        if (!placeBlock(world,owlAt,owl) || world.getBlockState(owlAt) != world.getBlockState(assembly.glaux)
+                || world.getBlockState(owlAt.above()) != world.getBlockState(owlHit))
             problem.accept("property-picked Glaux upper half did not place the complete ornament");
-        var fountainAt=base.add(9,0,0);
+        var fountainAt=base.offset(9,0,0);
         clear(world,fountainAt);
         var fountain = DaedalonBlockPick.pick(world,assembly.basin,world.getBlockState(assembly.basin),true);
-        if (!place(world,fountainAt,fountain) || !(world.getBlockEntity(fountainAt) instanceof FountainBasinBlockEntity entity)
+        if (!placeBlock(world,fountainAt,fountain) || !(world.getBlockEntity(fountainAt) instanceof FountainBasinBlockEntity entity)
                 || entity.plinthState()==null || entity.bowlCount()!=2)
             problem.accept("property-picked fountain lost the plinth or bowl count on placement");
         return checked;
     }
 
-    private static boolean matchesCapitalFootprint(ServerWorld world, BlockPos anchor, BlockState capital, BlockPos obstacle) {
+    private static boolean matchesCapitalFootprint(ServerLevel world, BlockPos anchor, BlockState capital, BlockPos obstacle) {
         if (world.getBlockState(anchor) != capital) return false;
-        for (var cell : BlockPos.iterate(anchor, anchor.add(1, 1, 1))) {
+        for (var cell : BlockPos.betweenClosed(anchor, anchor.offset(1, 1, 1))) {
             if (cell.equals(anchor)) continue;
             var state = world.getBlockState(cell);
-            if (cell.equals(obstacle) ? !state.isOf(Blocks.OBSIDIAN) : !CapitalPartBlock.isOwnedBy(state, cell, anchor))
+            if (cell.equals(obstacle) ? !state.is(Blocks.OBSIDIAN) : !CapitalPartBlock.isOwnedBy(state, cell, anchor))
                 return false;
         }
         return true;
     }
 
-    private static void clear(ServerWorld world, BlockPos p) {
-        for (var cell : BlockPos.iterate(p.add(-2,0,-2),p.add(2,6,2)))
-            AxiomRegistryAudit.raw(world,cell,Blocks.AIR.getDefaultState());
-        world.setBlockState(p.down(),Blocks.STONE.getDefaultState(),Block.NOTIFY_LISTENERS);
+    private static void clear(ServerLevel world, BlockPos p) {
+        for (var cell : BlockPos.betweenClosed(p.add(-2,0,-2),p.add(2,6,2)))
+            AxiomRegistryAudit.raw(world,cell,Blocks.AIR.defaultBlockState());
+        world.setBlock(p.below(),Blocks.STONE.defaultBlockState(),Block.UPDATE_CLIENTS);
     }
 
-    private static boolean place(ServerWorld world, BlockPos p, ItemStack template) {
+    private static boolean placeBlock(ServerLevel world, BlockPos p, ItemStack template) {
         var player = world.getPlayers().get(0);
         var stack = template.copy();
-        var hit = new BlockHitResult(Vec3d.ofBottomCenter(p),Direction.UP,p.down(),false);
+        var hit = new BlockHitResult(Vec3.ofBottomCenter(p),Direction.UP,p.below(),false);
         return stack.getItem() instanceof BlockItem item &&
-                item.place(new ItemPlacementContext(player,Hand.MAIN_HAND,stack,hit)).isAccepted();
+                item.placeBlock(new BlockPlaceContext(player,InteractionHand.MAIN_HAND,stack,hit)).isAccepted();
     }
 
-    private static void check(ServerWorld world,BlockPos p,BlockState owner,Consumer<String> problem) {
+    private static void check(ServerLevel world,BlockPos p,BlockState owner,Consumer<String> problem) {
         var hit = world.getBlockState(p);
         var plain = DaedalonBlockPick.pick(world,p,hit,false);
         var configured = DaedalonBlockPick.pick(world,p,hit,true);
@@ -112,13 +112,13 @@ final class DaedalonPickChecks {
         }
         var tag = configured.getSubNbt("BlockStateTag");
         for (var property : owner.getProperties()) {
-            if (property == Properties.DOUBLE_BLOCK_HALF) continue;
+            if (property == BlockStateProperties.DOUBLE_BLOCK_HALF) continue;
             if (tag == null || !tag.getString(property.getName()).equals(value(owner,property)))
                 problem.accept("configured pick lost " + property.getName() + " at " + p.toShortString() + " for " + owner);
         }
     }
 
     private static <T extends Comparable<T>> String value(BlockState state,Property<T> property) {
-        return property.name(state.get(property));
+        return property.name(state.getValue(property));
     }
 }

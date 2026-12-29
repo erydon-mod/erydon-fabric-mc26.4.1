@@ -1,8 +1,8 @@
 package com.oliver.erydon.block;
 
 import com.sun.management.ThreadMXBean;
-import net.minecraft.block.Block;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.core.BlockPos;
 
 import java.io.IOException;
 import java.lang.management.GarbageCollectorMXBean;
@@ -271,7 +271,7 @@ public final class DiagonalWallRefreshAudit {
                 operation.apply(world, Algorithm.MUTABLE);
             }
             for (Event event : world.events) {
-                if (event.type() == EventType.WRITE && event.flags() != Block.NOTIFY_ALL) {
+                if (event.type() == EventType.WRITE && event.flags() != Block.UPDATE_ALL) {
                     throw new AssertionError(fixture.name() + " changed update flags to " + event.flags());
                 }
             }
@@ -300,7 +300,7 @@ public final class DiagonalWallRefreshAudit {
 
         if (diagonals != state.diagonalMask()) {
             Cell updated = new Cell(CellKind.WALL, state.cardinalMask(), diagonals);
-            world.write(pos.toImmutable(), updated, Block.NOTIFY_ALL, algorithm);
+            world.write(pos.immutable(), updated, Block.UPDATE_ALL, algorithm);
         }
     }
 
@@ -635,7 +635,7 @@ public final class DiagonalWallRefreshAudit {
         MUTABLE("mutable") {
             @Override
             void refreshAround(SimWorld world, BlockPos pos) {
-                BlockPos.Mutable mutable = new BlockPos.Mutable();
+                BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
                 mutable.set(pos.getX() + 1, pos.getY(), pos.getZ() - 1);
                 refreshAt(world, this, mutable);
                 mutable.set(pos.getX() + 1, pos.getY(), pos.getZ() + 1);
@@ -648,7 +648,7 @@ public final class DiagonalWallRefreshAudit {
 
             @Override
             void probe(ProbeWorld world, BlockPos pos) {
-                BlockPos.Mutable mutable = new BlockPos.Mutable();
+                BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
                 mutable.set(pos.getX() + 1, pos.getY(), pos.getZ() - 1);
                 world.probe(mutable, 0);
                 mutable.set(pos.getX() + 1, pos.getY(), pos.getZ() + 1);
@@ -921,7 +921,7 @@ public final class DiagonalWallRefreshAudit {
                     ? (hash & 1L) == 0L
                     : (hash & 7L) == 1L;
             if (changed) {
-                BlockPos stable = pos.toImmutable();
+                BlockPos stable = pos.immutable();
                 escapedPosition = stable;
                 writes++;
                 stateCount += computedDiagonals + ordinal + 1L;

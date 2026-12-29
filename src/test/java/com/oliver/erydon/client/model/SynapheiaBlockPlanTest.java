@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -178,6 +178,6 @@ class SynapheiaBlockPlanTest {
     }
 
     private static Identifier id(String namespace, String path) {
-        return Identifier.of(namespace, path);
+        return Identifier.fromNamespaceAndPath(namespace, path);
     }
 }

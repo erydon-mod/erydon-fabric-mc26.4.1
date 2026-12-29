@@ -1,21 +1,21 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 /** Render-call-local lazy cache for the 3x3x3 neighbourhood around one block. */
 final class SynapheiaNeighbourCache {
-    private final BlockRenderView view;
+    private final BlockAndTintGetter view;
     private final StateGetter stateGetter;
     private final int originX;
     private final int originY;
     private final int originZ;
-    private final BlockPos.Mutable cursor = new BlockPos.Mutable();
+    private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
     private final BlockState[] states = new BlockState[27];
     private int loadedMask;
 
-    SynapheiaNeighbourCache(BlockRenderView view, BlockPos origin) {
+    SynapheiaNeighbourCache(BlockAndTintGetter view, BlockPos origin) {
         this.view = view;
         this.stateGetter = null;
         this.originX = origin.getX();

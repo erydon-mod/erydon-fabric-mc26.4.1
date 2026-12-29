@@ -7,9 +7,9 @@ import com.oliver.erydon.state.AuthoredBlockSettings;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongIterators;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.chunk.ChunkSection;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -25,10 +25,10 @@ abstract class RequestAuthoredSettingsMixin {
     // The first iterator runs only after Axiom accepts the dimension and the block-entity read permission.
     @ModifyExpressionValue(method = "handle", at = @At(value = "INVOKE", ordinal = 0, remap = false,
             target = "Lit/unimi/dsi/fastutil/longs/LongSet;iterator()Lit/unimi/dsi/fastutil/longs/LongIterator;"), remap = false)
-    private LongIterator erydon$requestedControls(LongIterator original, @Local ServerWorld world,
+    private LongIterator erydon$requestedControls(LongIterator original, @Local ServerLevel world,
                                                   @Local(name = "blockEntityMap") Long2ObjectMap<Object> data) {
         var positions = StreamSupport.longStream(Spliterators.spliteratorUnknownSize(original, 0), false);
-        BlockPos.Mutable pos = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         return LongIterators.asLongIterator(positions.filter(encoded -> {
             pos.set(encoded);
             return !AxiomAuthoredSettings.capture(world, pos, world.getBlockState(pos), data);
@@ -37,12 +37,12 @@ abstract class RequestAuthoredSettingsMixin {
 
     // Reached only for approved, loaded sections when Axiom requested their block entities.
     @Inject(method = "handle", at = @At(value = "INVOKE", remap = true,
-            target = "Lnet/minecraft/world/chunk/ChunkSection;hasAny(Ljava/util/function/Predicate;)Z"), remap = false)
-    private void erydon$remoteSectionControls(CallbackInfo ci, @Local ServerWorld world, @Local ChunkSection section,
+            target = "Lnet/minecraft/world/level/chunk/LevelChunkSection;maybeHas(Ljava/util/function/Predicate;)Z"), remap = false)
+    private void erydon$remoteSectionControls(CallbackInfo ci, @Local ServerLevel world, @Local LevelChunkSection section,
                                               @Local(name = "blockEntityMap") Long2ObjectMap<Object> data,
                                               @Local(name = "sx") int sx, @Local(name = "sy") int sy, @Local(name = "sz") int sz) {
-        if (!section.hasAny(state -> AuthoredBlockSettings.supports(state.getBlock()))) return;
-        BlockPos.Mutable pos = new BlockPos.Mutable();
+        if (!section.maybeHas(state -> AuthoredBlockSettings.supports(state.getBlock()))) return;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int y = 0; y < 16; y++) {
             for (int z = 0; z < 16; z++) {
                 for (int x = 0; x < 16; x++) {

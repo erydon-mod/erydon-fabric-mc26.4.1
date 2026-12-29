@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -48,6 +48,6 @@ class SynapheiaTileSequencePoolTest {
     }
 
     private static Identifier id(String path) {
-        return Identifier.of("minecraft", "optifine/ctm/test/" + path);
+        return Identifier.fromNamespaceAndPath("minecraft", "optifine/ctm/test/" + path);
     }
 }

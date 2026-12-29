@@ -1,50 +1,51 @@
 package com.oliver.erydon.client;
 
 import com.oliver.erydon.HighPolishSettings;
-import net.minecraft.resource.*;
-import net.minecraft.resource.metadata.ResourceMetadataReader;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.packs.*;
+import net.minecraft.server.packs.resources.IoSupplier;
+import net.minecraft.server.packs.metadata.MetadataSectionType;
+import net.minecraft.resources.Identifier;
 import java.io.*;
 import java.util.*;
 
 /** Reload-only stone and command labels. Never inspects textures, registries or worlds. */
-public final class HighPolishLabelsPack implements ResourcePack {
+public final class HighPolishLabelsPack implements PackResources {
     private static final Map<String, List<String>> FINISH_LABELS = Map.of(
             "en_us", List.of("Honed", "Polished", "Ganosis"),
             "de_de", List.of("Geschliffen", "Poliert", "Ganosis"),
             "es_es", List.of("Apomazado", "Pulido", "Ganosis"),
             "fr_fr", List.of("Finition adoucie", "Finition polie", "Ganosis"),
             "ja_jp", List.of("つや消し研磨", "研磨", "ガノーシス"));
-    private final Map<Identifier, InputSupplier<InputStream>> resources;
+    private final Map<Identifier, IoSupplier<InputStream>> resources;
 
-    private HighPolishLabelsPack(Map<Identifier, InputSupplier<InputStream>> resources) {
+    private HighPolishLabelsPack(Map<Identifier, IoSupplier<InputStream>> resources) {
         this.resources = Map.copyOf(resources);
     }
 
-    public static List<ResourcePack> append(ResourceType type, List<ResourcePack> packs,
-                                             HighPolishSettings settings) {
-        if (type != ResourceType.CLIENT_RESOURCES) return packs;
-        Map<Identifier, InputSupplier<InputStream>> overrides = new HashMap<>();
+    public static List<PackResources> append(PackType type, List<PackResources> packs,
+                                             HighPolishSettings properties) {
+        if (type != PackType.CLIENT_RESOURCES) return packs;
+        Map<Identifier, IoSupplier<InputStream>> overrides = new HashMap<>();
         for (var language : FINISH_LABELS.entrySet()) {
             var labels = new com.google.gson.JsonObject();
             Bundled.LANGUAGES.get(language.getKey()).forEach((key, name) -> {
                 if (!key.startsWith("block.erydon.") && !key.startsWith("item.erydon.")) return;
                 String path = key.substring(key.indexOf("erydon.") + "erydon.".length());
                 if (!PolishedStoneMaterials.includes("erydon", path)) return;
-                String label = language.getValue().get(PolishedStoneMaterials.level(settings, path).ordinal());
+                String label = language.getValue().get(PolishedStoneMaterials.level(properties, path).ordinal());
                 labels.addProperty(key, finishedName(name, path, label));
             });
             for (String material : HighPolishSettings.MATERIALS) {
-                var level = settings.level(material, HighPolishSettings.Finish.PLAIN);
+                var level = properties.level(material, HighPolishSettings.Finish.PLAIN);
                 labels.addProperty("command.erydon.swap.material." + material,
                         Character.toUpperCase(material.charAt(0)) + material.substring(1) + " "
                                 + language.getValue().get(level.ordinal()));
             }
             byte[] bytes = labels.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            overrides.put(Identifier.of("erydon", "lang/" + language.getKey() + ".json"),
+            overrides.put(Identifier.fromNamespaceAndPath("erydon", "lang/" + language.getKey() + ".json"),
                     () -> new ByteArrayInputStream(bytes));
         }
-        List<ResourcePack> result = new ArrayList<>(packs);
+        List<PackResources> result = new ArrayList<>(packs);
         result.add(new HighPolishLabelsPack(overrides));
         return result;
     }
@@ -83,23 +84,23 @@ public final class HighPolishLabelsPack implements ResourcePack {
         }
     }
 
-    @Override public InputSupplier<InputStream> open(ResourceType type, Identifier id) {
-        return type == ResourceType.CLIENT_RESOURCES ? resources.get(id) : null;
+    @Override public IoSupplier<InputStream> getResource(PackType type, Identifier id) {
+        return type == PackType.CLIENT_RESOURCES ? resources.get(id) : null;
     }
-    @Override public InputSupplier<InputStream> openRoot(String... segments) { return null; }
-    @Override public Set<String> getNamespaces(ResourceType type) {
-        return type == ResourceType.CLIENT_RESOURCES ? Set.of("erydon") : Set.of();
+    @Override public IoSupplier<InputStream> getRootResource(String... segments) { return null; }
+    @Override public Set<String> getNamespaces(PackType type) {
+        return type == PackType.CLIENT_RESOURCES ? Set.of("erydon") : Set.of();
     }
-    @Override public void findResources(ResourceType type, String namespace, String prefix, ResultConsumer consumer) {
-        if (type != ResourceType.CLIENT_RESOURCES) return;
+    @Override public void listResources(PackType type, String namespace, String prefix, ResourceOutput consumer) {
+        if (type != PackType.CLIENT_RESOURCES) return;
         resources.forEach((id, input) -> {
             if (id.getNamespace().equals(namespace) && (prefix.isEmpty() || id.getPath().startsWith(prefix + "/"))) consumer.accept(id, input);
         });
     }
-    @Override public <T> T parseMetadata(ResourceMetadataReader<T> reader) { return null; }
-    @Override public ResourcePackInfo getInfo() {
-        return new ResourcePackInfo("erydon:stone_finish_labels", net.minecraft.text.Text.literal("ERYDON"),
-                ResourcePackSource.BUILTIN, java.util.Optional.empty());
+    @Override public <T> T getMetadataSection(MetadataSectionType<T> reader) { return null; }
+    @Override public PackLocationInfo location() {
+        return new PackLocationInfo("erydon:stone_finish_labels", net.minecraft.network.chat.Component.literal("ERYDON"),
+                net.minecraft.server.packs.repository.PackSource.BUILT_IN, java.util.Optional.empty());
     }
     @Override public void close() { }
 }

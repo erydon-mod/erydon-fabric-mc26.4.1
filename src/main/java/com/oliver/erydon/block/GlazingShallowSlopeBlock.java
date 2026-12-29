@@ -1,42 +1,37 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.HorizontalFacingBlock;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.fluid.Fluid;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
 
-public class GlazingShallowSlopeBlock extends HorizontalFacingBlock implements Waterloggable {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends GlazingShallowSlopeBlock> getCodec() {
-        return createCodec(settings -> new GlazingShallowSlopeBlock(settings, variant));
-    }
+public class GlazingShallowSlopeBlock extends HorizontalDirectionalBlock implements SimpleWaterloggedBlock {
 
     public enum Variant {
         LOWER,
         UPPER
     }
 
-    public enum SlopeShape implements StringIdentifiable {
+    public enum SlopeShape implements StringRepresentable {
         STRAIGHT("straight"),
         INNER_LEFT("inner_left"),
         INNER_RIGHT("inner_right"),
@@ -50,16 +45,16 @@ public class GlazingShallowSlopeBlock extends HorizontalFacingBlock implements W
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return name;
         }
     }
 
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     // Retained for saved worlds and tools; the registered variant owns the section geometry.
-    public static final EnumProperty<BlockHalf> HALF = Properties.BLOCK_HALF;
-    public static final EnumProperty<SlopeShape> SHAPE = EnumProperty.of("shape", SlopeShape.class);
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
+    public static final EnumProperty<Half> HALF = BlockStateProperties.HALF;
+    public static final EnumProperty<SlopeShape> SHAPE = EnumProperty.create("shape", SlopeShape.class);
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     private final Variant variant;
 
@@ -67,97 +62,98 @@ public class GlazingShallowSlopeBlock extends HorizontalFacingBlock implements W
         return variant;
     }
 
-    public GlazingShallowSlopeBlock(Settings settings, Variant variant) {
-        super(settings.nonOpaque());
+    public GlazingShallowSlopeBlock(Properties properties, Variant variant) {
+        super(properties.noOcclusion());
         this.variant = variant;
-        this.setDefaultState(this.stateManager.getDefaultState()
-                .with(FACING, Direction.NORTH)
-                .with(HALF, variant == Variant.UPPER ? BlockHalf.TOP : BlockHalf.BOTTOM)
-                .with(SHAPE, SlopeShape.STRAIGHT)
-                .with(WATERLOGGED, false));
+        this.registerDefaultState(this.stateDefinition.any()
+                .setValue(FACING, Direction.NORTH)
+                .setValue(HALF, variant == Variant.UPPER ? Half.TOP : Half.BOTTOM)
+                .setValue(SHAPE, SlopeShape.STRAIGHT)
+                .setValue(WATERLOGGED, false));
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, HALF, SHAPE, WATERLOGGED);
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
         // Like shallow stairs, the held lower/upper block chooses the section.
         // Facing follows the player; clicking a ceiling or a high side must not invert it.
-        BlockState placed = this.getDefaultState()
-                .with(FACING, ctx.getHorizontalPlayerFacing())
-                .with(WATERLOGGED, ctx.getWorld().getFluidState(ctx.getBlockPos()).getFluid() == Fluids.WATER)
-                .with(SHAPE, SlopeShape.STRAIGHT);
+        BlockState placed = this.defaultBlockState()
+                .setValue(FACING, ctx.getHorizontalDirection())
+                .setValue(WATERLOGGED, ctx.getLevel().getFluidState(ctx.getClickedPos()).getType() == Fluids.WATER)
+                .setValue(SHAPE, SlopeShape.STRAIGHT);
 
-        return getStateWithShape(placed, ctx.getWorld(), ctx.getBlockPos());
+        return getStateWithShape(placed, ctx.getLevel(), ctx.getClickedPos());
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return getVoxelForState(state);
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return getVoxelForState(state);
     }
 
     @Override
     public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     @Override
-    public boolean hasSidedTransparency(BlockState state) {
+    public boolean useShapeForLightOcclusion(BlockState state) {
         return true;
     }
 
     @Override
-    public boolean canFillWithFluid(net.minecraft.entity.player.PlayerEntity player, BlockView world, BlockPos pos, BlockState state, Fluid fluid) {
-        return !state.get(WATERLOGGED) && fluid == Fluids.WATER;
+    public boolean canPlaceLiquid(net.minecraft.world.entity.LivingEntity player, BlockGetter world, BlockPos pos, BlockState state, FluidState fluid) {
+        return !state.getValue(WATERLOGGED) && fluid.getType() == Fluids.WATER;
     }
 
     @Override
-    public boolean tryFillWithFluid(WorldAccess world, BlockPos pos, BlockState state, FluidState fluidState) {
-        if (!state.get(WATERLOGGED) && fluidState.getFluid() == Fluids.WATER) {
-            world.setBlockState(pos, state.with(WATERLOGGED, true), Block.NOTIFY_ALL);
-            world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+    public boolean placeLiquid(LevelAccessor world, BlockPos pos, BlockState state, FluidState fluidState) {
+        if (!state.getValue(WATERLOGGED) && fluidState.getType() == Fluids.WATER) {
+            world.setBlock(pos, state.setValue(WATERLOGGED, true), Block.UPDATE_ALL);
+            world.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
             return true;
         }
         return false;
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state, Direction direction, BlockState neighborState,
-                                                WorldAccess world, BlockPos pos, BlockPos neighborPos) {
-        if (state.get(WATERLOGGED)) {
-            world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        if (state.getValue(WATERLOGGED)) {
+            ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
         }
         if (direction.getAxis().isHorizontal()) {
             return getStateWithShape(state, world, pos);
         }
-        return super.getStateForNeighborUpdate(state, direction, neighborState, world, pos, neighborPos);
+        return super.updateShape(state, world, ticks, pos, direction, neighborPos, neighborState, random);
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        if (mirror == BlockMirror.NONE) return state;
-        Direction facing = state.get(FACING);
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        if (mirror == Mirror.NONE) return state;
+        Direction facing = state.getValue(FACING);
         // Reflection reverses corner handedness even when the facing itself is unchanged.
-        return state.with(FACING, mirror.getRotation(facing).rotate(facing))
-                .with(SHAPE, swapLeftRight(state.get(SHAPE)));
+        return state.setValue(FACING, mirror.getRotation(facing).rotate(facing))
+                .setValue(SHAPE, swapLeftRight(state.getValue(SHAPE)));
     }
 
     @Override
-    public BlockRenderType getRenderType(BlockState state) {
-        return BlockRenderType.MODEL;
+    public RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
     }
 
     private VoxelShape getVoxelForState(BlockState state) {
@@ -165,33 +161,33 @@ public class GlazingShallowSlopeBlock extends HorizontalFacingBlock implements W
                 ? GlazingSlopeGeometry.Profile.SHALLOW_UPPER
                 : GlazingSlopeGeometry.Profile.SHALLOW_LOWER;
         return GlazingSlopeGeometry.shape(profile,
-                state.get(FACING), state.get(SHAPE).asString(), state.get(HALF));
+                state.getValue(FACING), state.getValue(SHAPE).getSerializedName(), state.getValue(HALF));
     }
 
-    private BlockState getStateWithShape(BlockState state, BlockView world, BlockPos pos) {
-        return state.with(SHAPE, computeCornerShape(state, world, pos));
+    private BlockState getStateWithShape(BlockState state, BlockGetter world, BlockPos pos) {
+        return state.setValue(SHAPE, computeCornerShape(state, world, pos));
     }
 
-    private SlopeShape computeCornerShape(BlockState state, BlockView world, BlockPos pos) {
-        Direction facing = state.get(FACING);
+    private SlopeShape computeCornerShape(BlockState state, BlockGetter world, BlockPos pos) {
+        Direction facing = state.getValue(FACING);
 
-        BlockState front = world.getBlockState(pos.offset(facing));
+        BlockState front = world.getBlockState(pos.relative(facing));
         if (isSameVariantSlope(front)) {
-            Direction frontFacing = front.get(FACING);
+            Direction frontFacing = front.getValue(FACING);
             if (frontFacing.getAxis() != facing.getAxis()
                     && isDifferentOrientation(state, world, pos, frontFacing.getOpposite())) {
-                return frontFacing == facing.rotateYCounterclockwise()
+                return frontFacing == facing.getCounterClockWise()
                         ? SlopeShape.INNER_LEFT
                         : SlopeShape.INNER_RIGHT;
             }
         }
 
-        BlockState back = world.getBlockState(pos.offset(facing.getOpposite()));
+        BlockState back = world.getBlockState(pos.relative(facing.getOpposite()));
         if (isSameVariantSlope(back)) {
-            Direction backFacing = back.get(FACING);
+            Direction backFacing = back.getValue(FACING);
             if (backFacing.getAxis() != facing.getAxis()
                     && isDifferentOrientation(state, world, pos, backFacing)) {
-                return backFacing == facing.rotateYCounterclockwise()
+                return backFacing == facing.getCounterClockWise()
                         ? SlopeShape.OUTER_LEFT
                         : SlopeShape.OUTER_RIGHT;
             }
@@ -200,9 +196,9 @@ public class GlazingShallowSlopeBlock extends HorizontalFacingBlock implements W
         return SlopeShape.STRAIGHT;
     }
 
-    private boolean isDifferentOrientation(BlockState state, BlockView world, BlockPos pos, Direction direction) {
-        BlockState other = world.getBlockState(pos.offset(direction));
-        return !(isSameVariantSlope(other) && other.get(FACING) == state.get(FACING));
+    private boolean isDifferentOrientation(BlockState state, BlockGetter world, BlockPos pos, Direction direction) {
+        BlockState other = world.getBlockState(pos.relative(direction));
+        return !(isSameVariantSlope(other) && other.getValue(FACING) == state.getValue(FACING));
     }
 
     private boolean isSameVariantSlope(BlockState otherState) {

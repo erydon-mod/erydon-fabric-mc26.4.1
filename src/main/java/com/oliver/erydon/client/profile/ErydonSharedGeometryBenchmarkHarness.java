@@ -4,24 +4,24 @@ import com.google.gson.Gson;
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.block.ColumnBlock;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.client.gui.screen.TitleScreen;
-import net.minecraft.client.util.ScreenshotRecorder;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.integrated.IntegratedServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.Screenshot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -124,13 +124,13 @@ public final class ErydonSharedGeometryBenchmarkHarness {
         private boolean failed;
         private boolean directoryVerified;
 
-        private void tick(MinecraftClient client) {
+        private void tick(Minecraft client) {
             if (finished) {
                 return;
             }
             try {
                 if (!directoryVerified) {
-                    if (!Files.isRegularFile(client.runDirectory.toPath().resolve("ERYDON_PERF_DISPOSABLE"))) {
+                    if (!Files.isRegularFile(client.gameDirectory.toPath().resolve("ERYDON_PERF_DISPOSABLE"))) {
                         throw new IllegalStateException("Disposable performance instance marker is missing");
                     }
                     directoryVerified = true;
@@ -146,7 +146,7 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             }
         }
 
-        private void tickLaunch(MinecraftClient client) {
+        private void tickLaunch(Minecraft client) {
             if (!titleReady(client)) {
                 return;
             }
@@ -161,7 +161,7 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             finish(client);
         }
 
-        private void tickReload(MinecraftClient client) {
+        private void tickReload(Minecraft client) {
             if (reloadFuture != null) {
                 if (!reloadFuture.isDone()) {
                     return;
@@ -192,10 +192,10 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                 return;
             }
             reloadStartedNanos = System.nanoTime();
-            reloadFuture = client.reloadResources();
+            reloadFuture = client.reloadResourcePacks();
         }
 
-        private void tickWorld(MinecraftClient client) {
+        private void tickWorld(Minecraft client) {
             switch (worldStage) {
                 case WAITING_FOR_WORLD -> waitForWorld(client);
                 case WARMING_UP -> warmUpWorld(client);
@@ -206,12 +206,12 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             }
         }
 
-        private void tickItem(MinecraftClient client) {
-            IntegratedServer server = client.getServer();
-            if (server == null || client.world == null || client.player == null) {
+        private void tickItem(Minecraft client) {
+            IntegratedServer server = client.getSingleplayerServer();
+            if (server == null || client.level == null || client.player == null) {
                 return;
             }
-            String actualWorld = server.getSaveProperties().getLevelName();
+            String actualWorld = server.getWorldData().getLevelName();
             if (!expectedWorld.equals(actualWorld)) {
                 throw new IllegalStateException(
                         "Refusing to alter non-benchmark world '" + actualWorld + "'.");
@@ -221,33 +221,33 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                 return;
             }
             if (!itemPrepared) {
-                Block gothicColumn = Registries.BLOCK.get(
-                        Identifier.of(Erydon.MOD_ID, "aganite_column_gothic"));
+                Block gothicColumn = BuiltInRegistries.BLOCK.getValue(
+                        Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "aganite_column_gothic"));
                 if (gothicColumn == Blocks.AIR) {
                     throw new IllegalStateException("Missing ERYDON Aganite Gothic-column item.");
                 }
-                originalSelectedSlot = client.player.getInventory().selectedSlot;
-                originalHotbarStack = client.player.getInventory().getStack(0).copy();
-                originalHudHidden = client.options.hudHidden;
-                client.player.getInventory().selectedSlot = 0;
-                client.player.getInventory().setStack(0, new ItemStack(gothicColumn));
-                client.options.hudHidden = false;
+                originalSelectedSlot = client.player.getInventory().getSelectedSlot();
+                originalHotbarStack = client.player.getInventory().getItem(0).copy();
+                originalHudHidden = client.gui.hud.isHidden();
+                client.player.getInventory().setSelectedSlot(0);
+                client.player.getInventory().setItem(0, new ItemStack(gothicColumn));
+                if (client.gui.hud.isHidden()) client.gui.hud.toggle();
                 itemPrepared = true;
                 return;
             }
             if (!itemScreenOpened) {
                 itemWaitTicks++;
                 if (itemWaitTicks >= 40) {
-                    client.setScreen(new InventoryScreen(client.player));
+                    client.gui.setScreen(new InventoryScreen(client.player));
                     itemScreenOpened = true;
                     itemWaitTicks = 0;
                 }
                 return;
             }
-            if (!(client.currentScreen instanceof HandledScreen<?>)) {
-                String screenName = client.currentScreen == null
+            if (!(client.gui.screen() instanceof AbstractContainerScreen<?>)) {
+                String screenName = client.gui.screen() == null
                         ? "none"
-                        : client.currentScreen.getClass().getName();
+                        : client.gui.screen().getClass().getName();
                 throw new IllegalStateException(
                         "Inventory screen closed before item parity capture; current screen="
                                 + screenName + ".");
@@ -258,19 +258,19 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             }
         }
 
-        private void waitForWorld(MinecraftClient client) {
-            IntegratedServer server = client.getServer();
-            if (server == null || client.world == null || client.player == null) {
+        private void waitForWorld(Minecraft client) {
+            IntegratedServer server = client.getSingleplayerServer();
+            if (server == null || client.level == null || client.player == null) {
                 return;
             }
-            String actualWorld = server.getSaveProperties().getLevelName();
+            String actualWorld = server.getWorldData().getLevelName();
             if (!expectedWorld.equals(actualWorld)) {
                 throw new IllegalStateException(
                         "Refusing to alter non-benchmark world '" + actualWorld + "'.");
             }
             if (!sceneStarted) {
                 sceneStarted = true;
-                server.execute(() -> buildScene(server, client.player.getUuid()));
+                server.execute(() -> buildScene(server, client.player.getUUID()));
                 return;
             }
             if (sceneFailure != null) {
@@ -281,12 +281,12 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             }
             if (scenario == Scenario.VISUAL) {
                 if (!visualHudPrepared) {
-                    originalHudHidden = client.options.hudHidden;
+                    originalHudHidden = client.gui.hud.isHidden();
                     visualHudPrepared = true;
                 }
-                client.options.hudHidden = true;
+                if (!client.gui.hud.isHidden()) client.gui.hud.toggle();
                 if (!clientCameraPositioned) {
-                    client.player.updatePositionAndAngles(
+                    client.player.snapTo(
                             26.5D, sceneFloorY + 10.0D, 26.5D, 135.0F, 20.0F);
                     clientCameraPositioned = true;
                     Erydon.LOGGER.info(
@@ -295,8 +295,8 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                             client.player.getX(),
                             client.player.getY(),
                             client.player.getZ(),
-                            client.player.getYaw(),
-                            client.player.getPitch()
+                            client.player.getYRot(),
+                            client.player.getXRot()
                     );
                 }
             }
@@ -304,8 +304,8 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             if (clientColumnBlocks != 664) {
                 clientSceneSyncWaitTicks++;
                 if (clientSceneSyncWaitTicks == 1 || clientSceneSyncWaitTicks % 100 == 0) {
-                    Identifier centreFloor = Registries.BLOCK.getId(
-                            client.world.getBlockState(new BlockPos(0, sceneFloorY, 0)).getBlock());
+                    Identifier centreFloor = BuiltInRegistries.BLOCK.getKey(
+                            client.level.getBlockState(new BlockPos(0, sceneFloorY, 0)).getBlock());
                     Erydon.LOGGER.info(
                             "[{}] Waiting for benchmark scene client sync: column blocks={}/664, centre floor={}.",
                             Erydon.MOD_ID,
@@ -321,16 +321,16 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                 return;
             }
             if (!clientSceneRendererReloaded) {
-                client.worldRenderer.reload();
+                client.levelExtractor.allChanged();
                 clientSceneRendererReloaded = true;
             }
             worldStage = WorldStage.WARMING_UP;
             worldTicks = 0;
         }
 
-        private void warmUpWorld(MinecraftClient client) {
+        private void warmUpWorld(Minecraft client) {
             worldTicks++;
-            if (worldTicks >= 300 && client.worldRenderer.isTerrainRenderComplete()) {
+            if (worldTicks >= 300 && client.levelRenderer.hasRenderedAllSections()) {
                 writeSnapshot("world_warm", processIteration);
                 if (scenario == Scenario.VISUAL) {
                     startScreenshot(client);
@@ -340,7 +340,7 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             }
         }
 
-        private void startScreenshot(MinecraftClient client) {
+        private void startScreenshot(Minecraft client) {
             if (screenshotStarted) {
                 return;
             }
@@ -350,12 +350,12 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                                 + screenshotName + "'.");
             }
             screenshotStarted = true;
-            Vec3d lookDirection = client.player.getRotationVec(1.0F);
-            HitResult hit = client.player.raycast(100.0D, 1.0F, false);
+            Vec3 lookDirection = client.player.getViewVector(1.0F);
+            HitResult hit = client.player.pick(100.0D, 1.0F, false);
             String hitDescription = hit.getType().name().toLowerCase();
             if (hit instanceof BlockHitResult blockHit) {
-                Identifier hitBlock = Registries.BLOCK.getId(
-                        client.world.getBlockState(blockHit.getBlockPos()).getBlock());
+                Identifier hitBlock = BuiltInRegistries.BLOCK.getKey(
+                        client.level.getBlockState(blockHit.getBlockPos()).getBlock());
                 hitDescription = hitBlock + "@" + blockHit.getBlockPos().toShortString();
             }
             Erydon.LOGGER.info(
@@ -364,15 +364,15 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                     client.player.getX(),
                     client.player.getY(),
                     client.player.getZ(),
-                    client.player.getYaw(),
-                    client.player.getPitch(),
+                    client.player.getYRot(),
+                    client.player.getXRot(),
                     lookDirection,
                     hitDescription
             );
-            ScreenshotRecorder.saveScreenshot(
-                    client.runDirectory,
+            Screenshot.grab(
+                    client.gameDirectory,
                     screenshotName,
-                    client.getFramebuffer(),
+                    client.gameRenderer.mainRenderTarget(), 1,
                     message -> {
                         Erydon.LOGGER.info("[{}] Visual benchmark screenshot: {}", Erydon.MOD_ID, message.getString());
                         screenshotReady = true;
@@ -381,7 +381,7 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             worldStage = WorldStage.WAIT_FOR_SCREENSHOT;
         }
 
-        private void waitForScreenshot(MinecraftClient client) {
+        private void waitForScreenshot(Minecraft client) {
             screenshotWaitTicks++;
             if (screenshotReady) {
                 writeSample("screenshot_captured", 1, "count", "visual_parity", processIteration);
@@ -393,10 +393,10 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             }
         }
 
-        private void sampleFps(MinecraftClient client) {
+        private void sampleFps(Minecraft client) {
             fpsTicks++;
             fpsWindowTicks++;
-            fpsWindowTotal += client.getCurrentFps();
+            fpsWindowTotal += client.getFps();
             if (fpsWindowTicks >= 20) {
                 fpsSecond++;
                 writeSample(
@@ -415,20 +415,20 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             }
         }
 
-        private void startChunkRebuild(MinecraftClient client) {
+        private void startChunkRebuild(Minecraft client) {
             if (cooldownTicks > 0) {
                 cooldownTicks--;
                 return;
             }
             chunkStartedNanos = System.nanoTime();
             chunkWaitTicks = 0;
-            client.worldRenderer.reload();
+            client.levelExtractor.allChanged();
             worldStage = WorldStage.WAIT_FOR_CHUNK_REBUILD;
         }
 
-        private void waitForChunkRebuild(MinecraftClient client) {
+        private void waitForChunkRebuild(Minecraft client) {
             chunkWaitTicks++;
-            if (!client.worldRenderer.isTerrainRenderComplete()) {
+            if (!client.levelRenderer.hasRenderedAllSections()) {
                 if (chunkWaitTicks > 2400) {
                     throw new IllegalStateException("Chunk rebuild timed out after 120 seconds.");
                 }
@@ -451,8 +451,8 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             }
         }
 
-        private boolean titleReady(MinecraftClient client) {
-            if (client.currentScreen instanceof TitleScreen && client.getOverlay() == null) {
+        private boolean titleReady(Minecraft client) {
+            if (client.gui.screen() instanceof TitleScreen && client.gui.overlay() == null) {
                 readyTicks++;
             } else {
                 readyTicks = 0;
@@ -462,36 +462,36 @@ public final class ErydonSharedGeometryBenchmarkHarness {
 
         private void buildScene(IntegratedServer server, java.util.UUID playerUuid) {
             try {
-                ServerWorld world = server.getOverworld();
-                ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUuid);
+                ServerLevel world = server.overworld();
+                ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
                 if (player == null) {
                     throw new IllegalStateException("Benchmark player is unavailable.");
                 }
 
-                int flags = Block.NOTIFY_LISTENERS | Block.FORCE_STATE;
+                int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
                 int floorY = BENCHMARK_FLOOR_Y;
                 sceneFloorY = floorY;
-                Block floor = Registries.BLOCK.get(Identifier.of(Erydon.MOD_ID, "aganite_block"));
+                Block floor = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "aganite_block"));
                 if (floor == Blocks.AIR) {
                     throw new IllegalStateException("Missing ERYDON aganite benchmark floor block.");
                 }
                 for (int x = -26; x <= 26; x++) {
                     for (int z = -26; z <= 26; z++) {
-                        world.setBlockState(new BlockPos(x, floorY, z), floor.getDefaultState(), flags);
+                        world.setBlock(new BlockPos(x, floorY, z), floor.defaultBlockState(), flags);
                         for (int y = floorY + 1; y <= floorY + 8; y++) {
-                            world.setBlockState(new BlockPos(x, y, z), Blocks.AIR.getDefaultState(), flags);
+                            world.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), flags);
                         }
                     }
                 }
 
                 List<Block> gothicColumns = new ArrayList<>();
-                Registries.BLOCK.stream()
+                BuiltInRegistries.BLOCK.stream()
                         .filter(block -> {
-                            Identifier id = Registries.BLOCK.getId(block);
+                            Identifier id = BuiltInRegistries.BLOCK.getKey(block);
                             return Erydon.MOD_ID.equals(id.getNamespace())
                                     && id.getPath().endsWith("_column_gothic");
                         })
-                        .sorted(Comparator.comparing(block -> Registries.BLOCK.getId(block).toString()))
+                        .sorted(Comparator.comparing(block -> BuiltInRegistries.BLOCK.getKey(block).toString()))
                         .forEach(gothicColumns::add);
                 if (gothicColumns.size() != 54) {
                     throw new IllegalStateException(
@@ -506,29 +506,29 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                         int x = -20 + gridX * 3;
                         int z = -20 + gridZ * 3;
                         if (cell % 5 == 0) {
-                            world.setBlockState(
+                            world.setBlock(
                                     new BlockPos(x, floorY + 1, z),
                                     columnState(column, ColumnBlock.ColumnPart.PLINTH),
                                     flags
                             );
                             expectedColumnBlocks++;
                         } else {
-                            world.setBlockState(
+                            world.setBlock(
                                     new BlockPos(x, floorY + 1, z),
                                     columnState(column, ColumnBlock.ColumnPart.BASE),
                                     flags
                             );
-                            world.setBlockState(
+                            world.setBlock(
                                     new BlockPos(x, floorY + 2, z),
                                     columnState(column, ColumnBlock.ColumnPart.PILLAR),
                                     flags
                             );
-                            world.setBlockState(
+                            world.setBlock(
                                     new BlockPos(x, floorY + 3, z),
                                     columnState(column, ColumnBlock.ColumnPart.PILLAR),
                                     flags
                             );
-                            world.setBlockState(
+                            world.setBlock(
                                     new BlockPos(x, floorY + 4, z),
                                     columnState(column, ColumnBlock.ColumnPart.CAPITAL),
                                     flags
@@ -543,7 +543,7 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                 for (int x = -20; x <= 19; x++) {
                     for (int z = -20; z <= 19; z++) {
                         for (int y = floorY + 1; y <= floorY + 4; y++) {
-                            Identifier id = Registries.BLOCK.getId(
+                            Identifier id = BuiltInRegistries.BLOCK.getKey(
                                     world.getBlockState(new BlockPos(x, y, z)).getBlock());
                             if (Erydon.MOD_ID.equals(id.getNamespace())
                                     && id.getPath().endsWith("_column_gothic")) {
@@ -560,7 +560,7 @@ public final class ErydonSharedGeometryBenchmarkHarness {
 
                 List<Block> batchSamples = new ArrayList<>();
                 for (String blockId : BATCH_SAMPLE_BLOCK_IDS) {
-                    Block block = Registries.BLOCK.get(Identifier.of(Erydon.MOD_ID, blockId));
+                    Block block = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, blockId));
                     if (block == Blocks.AIR) {
                         throw new IllegalStateException("Missing ERYDON batch benchmark block " + blockId + ".");
                     }
@@ -571,24 +571,26 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                     int z = 22 + row * 2;
                     for (int x = -24; x <= 24; x++) {
                         Block block = batchSamples.get(batchSampleBlocks % batchSamples.size());
-                        world.setBlockState(
+                        world.setBlock(
                                 new BlockPos(x, floorY + 1, z),
-                                block.getDefaultState(),
+                                block.defaultBlockState(),
                                 flags
                         );
                         batchSampleBlocks++;
                     }
                 }
 
-                world.setTimeOfDay(6000L);
-                world.setWeather(100000, 0, false, false);
+                server.clockManager().setTotalTicks(server.registryAccess()
+                        .lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_CLOCK)
+                        .getOrThrow(net.minecraft.world.clock.WorldClocks.OVERWORLD), 6000L);
+                server.setWeatherParameters(100000, 0, false, false);
                 if (scenario == Scenario.VISUAL) {
-                    player.getInventory().clear();
-                    player.teleport(world, 26.5D, floorY + 10.0D, 26.5D, 135.0F, 20.0F);
+                    player.getInventory().clearContent();
+                    player.teleportTo(world, 26.5D, floorY + 10.0D, 26.5D, java.util.Set.of(), 135.0F, 20.0F, false);
                 } else {
-                    player.teleport(world, 0.5D, floorY + 11.0D, 37.5D, 180.0F, 20.0F);
+                    player.teleportTo(world, 0.5D, floorY + 11.0D, 37.5D, java.util.Set.of(), 180.0F, 20.0F, false);
                 }
-                server.saveAll(false, false, false);
+                server.saveEverything(false, false, false);
                 Erydon.LOGGER.info(
                         "[{}] Benchmark scene verified: materials={}, column blocks={}, batch samples={}, camera=x{},y{},z{}.",
                         Erydon.MOD_ID,
@@ -609,19 +611,19 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             if (!(block instanceof ColumnBlock)) {
                 throw new IllegalArgumentException("Benchmark block is not a ColumnBlock.");
             }
-            return block.getDefaultState()
-                    .with(ColumnBlock.PART, part)
-                    .with(ColumnBlock.BASE, ColumnBlock.BaseStyle.FULL)
-                    .with(ColumnBlock.CAPITAL, ColumnBlock.CapitalStyle.GEORGIAN);
+            return block.defaultBlockState()
+                    .setValue(ColumnBlock.PART, part)
+                    .setValue(ColumnBlock.BASE, ColumnBlock.BaseStyle.FULL)
+                    .setValue(ColumnBlock.CAPITAL, ColumnBlock.CapitalStyle.GEORGIAN);
         }
 
-        private int countClientColumnBlocks(MinecraftClient client) {
+        private int countClientColumnBlocks(Minecraft client) {
             int actualColumnBlocks = 0;
             for (int x = -20; x <= 19; x++) {
                 for (int z = -20; z <= 19; z++) {
                     for (int y = sceneFloorY + 1; y <= sceneFloorY + 4; y++) {
-                        Identifier id = Registries.BLOCK.getId(
-                                client.world.getBlockState(new BlockPos(x, y, z)).getBlock());
+                        Identifier id = BuiltInRegistries.BLOCK.getKey(
+                                client.level.getBlockState(new BlockPos(x, y, z)).getBlock());
                         if (Erydon.MOD_ID.equals(id.getNamespace())
                                 && id.getPath().endsWith("_column_gothic")) {
                             actualColumnBlocks++;
@@ -713,7 +715,7 @@ public final class ErydonSharedGeometryBenchmarkHarness {
             }
         }
 
-        private void finish(MinecraftClient client) {
+        private void finish(Minecraft client) {
             if (finished) {
                 return;
             }
@@ -731,27 +733,27 @@ public final class ErydonSharedGeometryBenchmarkHarness {
                 );
             }
             restoreClientState(client);
-            client.scheduleStop();
+            client.stop();
         }
 
-        private void restoreClientState(MinecraftClient client) {
+        private void restoreClientState(Minecraft client) {
             if (visualHudPrepared) {
-                client.options.hudHidden = originalHudHidden;
+                if (client.gui.hud.isHidden() != originalHudHidden) client.gui.hud.toggle();
                 visualHudPrepared = false;
             }
             if (!itemPrepared || client.player == null) {
                 return;
             }
-            client.player.getInventory().setStack(0, originalHotbarStack);
+            client.player.getInventory().setItem(0, originalHotbarStack);
             if (originalSelectedSlot >= 0) {
-                client.player.getInventory().selectedSlot = originalSelectedSlot;
+                client.player.getInventory().setSelectedSlot(originalSelectedSlot);
             }
-            client.options.hudHidden = originalHudHidden;
-            client.setScreen(null);
+            if (client.gui.hud.isHidden() != originalHudHidden) client.gui.hud.toggle();
+            client.gui.setScreen(null);
             itemPrepared = false;
         }
 
-        private void fail(MinecraftClient client, Throwable throwable) {
+        private void fail(Minecraft client, Throwable throwable) {
             failed = true;
             Erydon.LOGGER.error(
                     "[{}] Shared-geometry benchmark failed in scenario {}.",

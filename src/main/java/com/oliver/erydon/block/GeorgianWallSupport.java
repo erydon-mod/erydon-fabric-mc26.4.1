@@ -1,11 +1,11 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.Direction;
 
 /** Describes the actual walking surface independently of its material and block ID. */
 enum GeorgianWallSupport {
@@ -17,11 +17,11 @@ enum GeorgianWallSupport {
             return stairs.isTopHalf() ? SHALLOW_UPPER : SHALLOW_LOWER;
         }
         if (block instanceof ShallowSlopeBlock slope) {
-            return solid(state.get(ShallowSlopeBlock.HALF),
+            return solid(state.getValue(ShallowSlopeBlock.HALF),
                     slope.variant() == ShallowSlopeBlock.Variant.UPPER ? SHALLOW_UPPER : SHALLOW_LOWER);
         }
-        if (block instanceof StairsBlock || block instanceof SlopeBlock) {
-            return solid(state.get(Properties.BLOCK_HALF), STEEP);
+        if (block instanceof StairBlock || block instanceof SlopeBlock) {
+            return solid(state.getValue(BlockStateProperties.HALF), STEEP);
         }
         // A glazed roof is a thin inclined sheet. Both poses of its 45-degree pane still rise.
         if (block instanceof GlazingSlopeBlock) return STEEP;
@@ -31,8 +31,8 @@ enum GeorgianWallSupport {
         return OTHER;
     }
 
-    static GeorgianWallSupport solid(BlockHalf half, GeorgianWallSupport upright) {
-        return half == BlockHalf.BOTTOM ? upright : INVERTED;
+    static GeorgianWallSupport solid(Half half, GeorgianWallSupport upright) {
+        return half == Half.BOTTOM ? upright : INVERTED;
     }
 
     // The wall cell sits one block above its support: the lower wedge carries the upper rail section.
@@ -48,13 +48,13 @@ enum GeorgianWallSupport {
         return this == SHALLOW_LOWER || this == SHALLOW_UPPER;
     }
 
-    static StairShape turn(BlockState state) {
+    static StairsShape turn(BlockState state) {
         var block = state.getBlock();
-        if (block instanceof SlopeBlock) return StairShape.valueOf(state.get(SlopeBlock.SHAPE).name());
-        if (block instanceof ShallowSlopeBlock) return StairShape.valueOf(state.get(ShallowSlopeBlock.SHAPE).name());
-        if (block instanceof GlazingSlopeBlock) return StairShape.valueOf(state.get(GlazingSlopeBlock.SHAPE).name());
-        if (block instanceof GlazingShallowSlopeBlock) return StairShape.valueOf(state.get(GlazingShallowSlopeBlock.SHAPE).name());
-        return state.get(Properties.STAIR_SHAPE);
+        if (block instanceof SlopeBlock) return StairsShape.valueOf(state.getValue(SlopeBlock.SHAPE).name());
+        if (block instanceof ShallowSlopeBlock) return StairsShape.valueOf(state.getValue(ShallowSlopeBlock.SHAPE).name());
+        if (block instanceof GlazingSlopeBlock) return StairsShape.valueOf(state.getValue(GlazingSlopeBlock.SHAPE).name());
+        if (block instanceof GlazingShallowSlopeBlock) return StairsShape.valueOf(state.getValue(GlazingShallowSlopeBlock.SHAPE).name());
+        return state.getValue(BlockStateProperties.STAIRS_SHAPE);
     }
 
     static boolean follows(BlockState state, Direction uphill) {
@@ -62,7 +62,7 @@ enum GeorgianWallSupport {
     }
 
     static Direction uphillFacing(BlockState state) {
-        Direction facing = state.get(Properties.HORIZONTAL_FACING);
+        Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
         // Solid ramp blocks name the low edge. Stairs and framed glazing name the high edge.
         if (state.getBlock() instanceof SlopeBlock || state.getBlock() instanceof ShallowSlopeBlock) {
             return facing.getOpposite();

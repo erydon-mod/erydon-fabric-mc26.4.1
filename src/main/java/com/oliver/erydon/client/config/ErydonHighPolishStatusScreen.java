@@ -4,11 +4,12 @@ import com.oliver.erydon.ErydonConfig;
 import com.oliver.erydon.HighPolishSettings;
 import com.oliver.erydon.client.ErydonHighPolish;
 import com.oliver.erydon.client.ErydonHighPolishStatus;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.network.chat.Component;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,11 +21,11 @@ final class ErydonHighPolishStatusScreen extends ErydonConfigUi.PanelScreen {
     private final HighPolishSettings draft;
     private int scroll;
     private int maxScroll;
-    private List<Text> statusParagraphs;
-    private final List<OrderedText> lines = new ArrayList<>();
+    private List<Component> statusParagraphs;
+    private final List<FormattedCharSequence> lines = new ArrayList<>();
 
     ErydonHighPolishStatusScreen(Screen parent, HighPolishSettings draft) {
-        super(Text.translatable("screen.erydon.polish.status"));
+        super(Component.translatable("screen.erydon.polish.status"));
         this.parent = parent;
         this.draft = draft;
     }
@@ -38,63 +39,63 @@ final class ErydonHighPolishStatusScreen extends ErydonConfigUi.PanelScreen {
         // Runtime options are queried on open/resize, never from render or terrain mesh emission.
         statusParagraphs = paragraphs();
         lines.clear();
-        for (Text paragraph : statusParagraphs) {
-            if (!lines.isEmpty()) lines.add(OrderedText.EMPTY);
+        for (Component paragraph : statusParagraphs) {
+            if (!lines.isEmpty()) lines.add(FormattedCharSequence.EMPTY);
             lines.addAll(ErydonConfigUi.wrapReadable(paragraph, panelWidth() - 54, ErydonConfigUi.BODY_TEXT_SCALE));
         }
-        addDrawableChild(new ErydonConfigUi.ScrollBar(left() + panelWidth() - 23, top() + 70,
+        addRenderableWidget(new ErydonConfigUi.ScrollBar(left() + panelWidth() - 23, top() + 70,
                 panelHeight() - 120, () -> scroll, () -> maxScroll, value -> scroll = value,
                 ErydonConfigUi.lineHeight(ErydonConfigUi.BODY_TEXT_SCALE), panelHeight() - 120));
-        addDrawableChild(new ErydonConfigUi.Button(left() + 20, top() + panelHeight() - 34,
-                panelWidth() - 40, 20, Text.translatable("gui.back"), 64, 84, button -> close()));
+        addRenderableWidget(new ErydonConfigUi.Button(left() + 20, top() + panelHeight() - 34,
+                panelWidth() - 40, 20, Component.translatable("gui.back"), 64, 84, button -> onClose()));
     }
 
-    private List<Text> paragraphs() {
+    private List<Component> paragraphs() {
         var saved = ErydonConfig.clientSettings().highPolish();
         var startup = ErydonHighPolish.activeSettings();
         var runtime = ErydonHighPolishStatus.capture();
-        List<Text> result = new ArrayList<>();
-        result.add(Text.translatable("option.erydon.polish.status.saved", summary(saved)));
-        result.add(Text.translatable("option.erydon.polish.status.startup", summary(startup)));
-        if (!draft.equals(saved)) result.add(Text.translatable("option.erydon.polish.status.draft", summary(draft)));
-        result.add(Text.translatable("option.erydon.polish.preferences."
+        List<Component> result = new ArrayList<>();
+        result.add(Component.translatable("option.erydon.polish.status.saved", summary(saved)));
+        result.add(Component.translatable("option.erydon.polish.status.startup", summary(startup)));
+        if (!draft.equals(saved)) result.add(Component.translatable("option.erydon.polish.status.draft", summary(draft)));
+        result.add(Component.translatable("option.erydon.polish.preferences."
                 + ErydonHighPolishStatus.preferences(draft, saved, startup).name().toLowerCase(Locale.ROOT)));
-        result.add(Text.translatable("option.erydon.polish.status."
+        result.add(Component.translatable("option.erydon.polish.status."
                 + runtime.state().name().toLowerCase(Locale.ROOT)));
-        if (!runtime.detail().isBlank()) result.add(Text.literal(runtime.detail()));
-        result.add(Text.translatable("option.erydon.polish.status.scope"));
-        result.add(Text.translatable("option.erydon.high_polish.restart"));
+        if (!runtime.detail().isBlank()) result.add(Component.literal(runtime.detail()));
+        result.add(Component.translatable("option.erydon.polish.status.scope"));
+        result.add(Component.translatable("option.erydon.high_polish.restart"));
         for (String material : HighPolishSettings.MATERIALS) {
             var savedStone = saved.stones().get(material);
             var startupStone = startup.stones().get(material);
             var draftStone = draft.stones().get(material);
             if (savedStone.equals(startupStone) && draftStone.equals(savedStone)) continue;
-            result.add(Text.literal(Character.toUpperCase(material.charAt(0)) + material.substring(1)));
-            result.add(Text.translatable("option.erydon.polish.status.saved", stoneSummary(savedStone)));
-            result.add(Text.translatable("option.erydon.polish.status.startup", stoneSummary(startupStone)));
+            result.add(Component.literal(Character.toUpperCase(material.charAt(0)) + material.substring(1)));
+            result.add(Component.translatable("option.erydon.polish.status.saved", stoneSummary(savedStone)));
+            result.add(Component.translatable("option.erydon.polish.status.startup", stoneSummary(startupStone)));
             if (!draftStone.equals(savedStone))
-                result.add(Text.translatable("option.erydon.polish.status.draft", stoneSummary(draftStone)));
+                result.add(Component.translatable("option.erydon.polish.status.draft", stoneSummary(draftStone)));
         }
         return result;
     }
 
-    private static Text stoneSummary(HighPolishSettings.Stone stone) {
-        return Text.translatable("option.erydon.polish.stone_values", finish(stone.base().key()),
+    private static Component stoneSummary(HighPolishSettings.Stone stone) {
+        return Component.translatable("option.erydon.polish.stone_values", finish(stone.base().key()),
                 finish(stone.herringbone().key()), finish(stone.weave().key()), finish(stone.inlays().key()));
     }
 
-    private static Text finish(String key) { return Text.translatable("option.erydon.polish." + key); }
+    private static Component finish(String key) { return Component.translatable("option.erydon.polish." + key); }
 
-    private static Text summary(HighPolishSettings settings) {
-        return Text.translatable("option.erydon.polish.status.summary", onOff(settings.enabled()),
-                onOff(settings.glazing()), onOff(settings.twoWay()));
+    private static Component summary(HighPolishSettings properties) {
+        return Component.translatable("option.erydon.polish.status.summary", onOff(properties.enabled()),
+                onOff(properties.glazing()), onOff(properties.twoWay()));
     }
 
-    private static Text onOff(boolean value) {
-        return Text.translatable(value ? "option.erydon.polish.on" : "option.erydon.polish.off");
+    private static Component onOff(boolean value) {
+        return Component.translatable(value ? "option.erydon.polish.on" : "option.erydon.polish.off");
     }
 
-    @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    @Override public void extractRenderState(GuiGraphicsExtractor context) {
         ErydonConfigUi.drawBlackBackground(context, width, height);
         int x = left(), y = top(), w = panelWidth(), h = panelHeight();
         ErydonConfigUi.drawPanelBackground(context, x, y, x + w, y + h);
@@ -102,18 +103,18 @@ final class ErydonHighPolishStatusScreen extends ErydonConfigUi.PanelScreen {
         int contentTop = y + 70, contentBottom = y + h - 50;
         int lineHeight = ErydonConfigUi.lineHeight(ErydonConfigUi.BODY_TEXT_SCALE);
         int firstLineY = contentTop + ErydonTextPanelLayout.INK_ABOVE_DRAW_Y;
-        int inkBottom = firstLineY + Math.max(0, lines.size() - 1) * lineHeight + textRenderer.fontHeight;
+        int inkBottom = firstLineY + Math.max(0, lines.size() - 1) * lineHeight + font.lineHeight;
         maxScroll = Math.max(0, inkBottom - contentBottom);
         scroll = Math.min(scroll, maxScroll);
         context.enableScissor(x + 20, contentTop, x + w - 20, contentBottom);
         for (int i = 0; i < lines.size(); i++) {
             int lineY = firstLineY + i * lineHeight - scroll;
-            if (ErydonTextPanelLayout.showsWholeLine(lineY, contentTop, contentBottom, textRenderer.fontHeight)) {
-                context.drawText(textRenderer, lines.get(i), x + 24, lineY, ErydonConfigUi.TEXT_COLOR, false);
+            if (ErydonTextPanelLayout.showsWholeLine(lineY, contentTop, contentBottom, font.lineHeight)) {
+                context.text(font, lines.get(i), x + 24, lineY, ErydonConfigUi.TEXT_COLOR, false);
             }
         }
         context.disableScissor();
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double amount) {
@@ -121,31 +122,32 @@ final class ErydonHighPolishStatusScreen extends ErydonConfigUi.PanelScreen {
         return true;
     }
 
-    @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_HOME || keyCode == GLFW.GLFW_KEY_END) {
-            scroll = keyCode == GLFW.GLFW_KEY_HOME ? 0 : maxScroll;
+    @Override public boolean keyPressed(KeyEvent input) {
+        int keyCode = input.key();
+        if (keyCode == InputConstants.KEY_HOME || keyCode == InputConstants.KEY_END) {
+            scroll = keyCode == InputConstants.KEY_HOME ? 0 : maxScroll;
             return true;
         }
         int step = switch (keyCode) {
-            case GLFW.GLFW_KEY_DOWN -> 24;
-            case GLFW.GLFW_KEY_UP -> -24;
-            case GLFW.GLFW_KEY_PAGE_UP -> -100;
-            case GLFW.GLFW_KEY_PAGE_DOWN -> 100;
+            case InputConstants.KEY_DOWN -> 24;
+            case InputConstants.KEY_UP -> -24;
+            case InputConstants.KEY_PAGEUP -> -100;
+            case InputConstants.KEY_PAGEDOWN -> 100;
             default -> 0;
         };
         if (step != 0) {
             scroll = Math.max(0, Math.min(maxScroll, scroll + step));
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(input);
     }
 
-    @Override public Text getNarratedTitle() {
+    @Override public Component getNarrationMessage() {
         if (statusParagraphs == null) statusParagraphs = paragraphs();
         var narration = title.copy();
-        for (Text paragraph : statusParagraphs) narration.append(". ").append(paragraph);
+        for (Component paragraph : statusParagraphs) narration.append(". ").append(paragraph);
         return narration;
     }
 
-    @Override public void close() { if (client != null) client.setScreen(parent); }
+    @Override public void onClose() { if (minecraft != null) minecraft.gui.setScreen(parent); }
 }

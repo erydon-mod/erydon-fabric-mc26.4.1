@@ -5,48 +5,43 @@ import com.oliver.erydon.block.CorniceBlock;
 import com.oliver.erydon.block.CorniceConnections;
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.oliver.erydon.util.ErydonIdNaming;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
+public final class CorniceBakedModel implements ErydonModel {
     private static final String MODEL_ROOT = "block/cornice/";
 
-    private final BakedModel wrapped;
-    private final Sprite particle;
+    private final ErydonModel wrapped;
+    private final TextureAtlasSprite particle;
     private final CorniceFittedCache fittedQuads;
-    private final List<BakedQuad> profileVolumes;
-    private volatile List<BakedQuad> straightQuads;
+    private final List<GeometryQuad> profileVolumes;
+    private volatile List<GeometryQuad> straightQuads;
 
-    public CorniceBakedModel(BakedModel wrapped) {
+    public CorniceBakedModel(ErydonModel wrapped) {
         this(wrapped, new CorniceFittedCache());
     }
 
-    CorniceBakedModel(BakedModel wrapped, CorniceFittedCache fittedQuads) {
+    CorniceBakedModel(ErydonModel wrapped, CorniceFittedCache fittedQuads) {
         this(wrapped, fittedQuads, null);
     }
 
-    CorniceBakedModel(BakedModel wrapped, CorniceFittedCache fittedQuads, List<BakedQuad> profileVolumes) {
+    CorniceBakedModel(ErydonModel wrapped, CorniceFittedCache fittedQuads, List<GeometryQuad> profileVolumes) {
         this.wrapped = wrapped;
-        this.particle = wrapped.getParticleSprite();
+        this.particle = wrapped.getParticleIcon();
         this.fittedQuads = fittedQuads;
         this.profileVolumes = profileVolumes == null ? null : List.copyOf(profileVolumes);
     }
@@ -58,19 +53,19 @@ public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
 
     @Override
     @SuppressWarnings("removal")
-    public void emitBlockQuads(BlockRenderView view,
+    public void emitBlockQuads(BlockAndTintGetter view,
                                BlockState state,
                                BlockPos pos,
-                               Supplier<Random> randomSupplier,
+                               Supplier<RandomSource> randomSupplier,
                                RenderContext context) {
         if (!(state.getBlock() instanceof CorniceBlock)
-                || !state.contains(CorniceBlock.FACING)
-                || !state.contains(CorniceBlock.SHAPE)) {
+                || !state.hasProperty(CorniceBlock.FACING)
+                || !state.hasProperty(CorniceBlock.SHAPE)) {
             context.fallbackConsumer().accept(wrapped);
             return;
         }
 
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (blockId == null || !Erydon.MOD_ID.equals(blockId.getNamespace())) {
             context.fallbackConsumer().accept(wrapped);
             return;
@@ -82,37 +77,37 @@ public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
             return;
         }
 
-        if (state.get(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.OUTER_CORNER) {
-            var material = RendererAccess.INSTANCE.getRenderer().materialFinder().find();
-            for (BakedQuad quad : outer(blockId.getPath(), state.get(CorniceBlock.FACING)))
-                context.getEmitter().fromVanilla(quad, material, null)
-                        .tag(CopingTexturePlane.corniceTag(quad.getFace())).emit();
+        if (state.getValue(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.OUTER_CORNER) {
+            var material = new MaterialFinder().find();
+            for (GeometryQuad quad : outer(blockId.getPath(), state.getValue(CorniceBlock.FACING)))
+                material.apply(context.getEmitter().fromBakedQuad(quad.baked()).cullFace(null))
+                        .tag(CopingTexturePlane.corniceTag(quad.direction())).emit();
             return;
         }
         var components = CorniceConnections.components(view, state, pos);
-        if (state.get(CorniceBlock.SHAPE).isAngled()
+        if (state.getValue(CorniceBlock.SHAPE).isAngled()
                 || components.stream().anyMatch(component -> component.joinedStart() || component.joinedEnd())) {
-            var material = RendererAccess.INSTANCE.getRenderer().materialFinder().find();
-            for (BakedQuad quad : fitted(blockId.getPath(), components)) {
-                context.getEmitter().fromVanilla(quad, material, null)
-                        .tag(CopingTexturePlane.corniceTag(quad.getFace())).emit();
+            var material = new MaterialFinder().find();
+            for (GeometryQuad quad : fitted(blockId.getPath(), components)) {
+                material.apply(context.getEmitter().fromBakedQuad(quad.baked()).cullFace(null))
+                        .tag(CopingTexturePlane.corniceTag(quad.direction())).emit();
             }
             return;
         }
 
-        int rotation = rotationForFacing(state.get(CorniceBlock.FACING));
-        switch (state.get(CorniceBlock.SHAPE)) {
+        int rotation = rotationForFacing(state.getValue(CorniceBlock.FACING));
+        switch (state.getValue(CorniceBlock.SHAPE)) {
             case STRAIGHT -> emit(context, blockId.getPath(), "straight", rotation);
             case INNER_CORNER -> emitInnerCorner(context, blockId.getPath(), style, rotation);
             case OUTER_CORNER -> emit(context, blockId.getPath(), style.outerSuffix, style.outerRotation(rotation));
         }
     }
 
-    private List<BakedQuad> fitted(String blockPath, List<CorniceConnections.Segment> segments) {
-        List<BakedQuad> cached = fittedQuads.get(blockPath, segments);
+    private List<GeometryQuad> fitted(String blockPath, List<CorniceConnections.Segment> segments) {
+        List<GeometryQuad> cached = fittedQuads.get(blockPath, segments);
         if (cached != null) return cached;
-        List<BakedQuad> source = straight(blockPath);
-        List<BakedQuad> result = new ArrayList<>();
+        List<GeometryQuad> source = straight(blockPath);
+        List<GeometryQuad> result = new ArrayList<>();
         for (var segment : segments) result.addAll(CorniceAngledGeometry.fit(source,
                 profileVolumes == null ? source : profileVolumes, segment));
         cached = List.copyOf(result);
@@ -120,16 +115,16 @@ public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
         return cached;
     }
 
-    private List<BakedQuad> straight(String blockPath) {
+    private List<GeometryQuad> straight(String blockPath) {
         if (straightQuads == null) {
-            BakedModel model = MinecraftClient.getInstance().getBakedModelManager().getModel(modelId(blockPath, "straight"));
-            straightQuads = List.copyOf(AxiomFallbackQuads.collect(model, null, Random.create(0)));
+            ErydonModel model = ModelParts.get(modelId(blockPath, "straight"));
+            straightQuads = List.copyOf(AxiomFallbackQuads.collect(model, null, RandomSource.create(0)));
         }
         return straightQuads;
     }
 
-    private List<BakedQuad> outer(String blockPath, Direction facing) {
-        List<BakedQuad> result = fittedQuads.getOuter(blockPath, facing);
+    private List<GeometryQuad> outer(String blockPath, Direction facing) {
+        List<GeometryQuad> result = fittedQuads.getOuter(blockPath, facing);
         if (result == null) {
             result = List.copyOf(CorniceOuterCornerGeometry.outer(straight(blockPath), facing));
             fittedQuads.putOuter(blockPath, facing, result);
@@ -139,7 +134,7 @@ public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
 
     @Override
     @SuppressWarnings("removal")
-    public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
+    public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
         context.fallbackConsumer().accept(wrapped);
     }
 
@@ -154,7 +149,7 @@ public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
     }
 
     private static void emit(RenderContext context, String blockPath, String suffix, int degrees) {
-        BakedModel model = MinecraftClient.getInstance().getBakedModelManager().getModel(modelId(blockPath, suffix));
+        ErydonModel model = ModelParts.get(modelId(blockPath, suffix));
         if (model != null) {
             emitTransformed(context, model, degrees);
         }
@@ -174,10 +169,10 @@ public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
         String basePath = ErydonIdNaming.withoutAged(resourcePath);
         Style style = styleForBlockPath(basePath);
         if (style == null) {
-            return Identifier.of(Erydon.MOD_ID, MODEL_ROOT + basePath + "_" + suffix + (aged ? "_aged" : ""));
+            return Identifier.fromNamespaceAndPath(Erydon.MOD_ID, MODEL_ROOT + basePath + "_" + suffix + (aged ? "_aged" : ""));
         }
 
-        return Identifier.of(Erydon.MOD_ID,
+        return Identifier.fromNamespaceAndPath(Erydon.MOD_ID,
                 MODEL_ROOT + style.path + "/" + basePath + "_" + suffix + (aged ? "_aged" : ""));
     }
 
@@ -207,7 +202,7 @@ public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
         };
     }
 
-    private static void emitTransformed(RenderContext context, BakedModel model, int degrees) {
+    private static void emitTransformed(RenderContext context, ErydonModel model, int degrees) {
         WorldAlignedYRotation.emit(context, model, degrees);
     }
 
@@ -235,63 +230,63 @@ public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
         if (!(state != null
                 && state.getBlock() instanceof CorniceBlock
-                && state.contains(CorniceBlock.FACING)
-                && state.contains(CorniceBlock.SHAPE))) {
-            return wrapped.getQuads(state, face, random);
+                && state.hasProperty(CorniceBlock.FACING)
+                && state.hasProperty(CorniceBlock.SHAPE))) {
+            return wrapped.getQuads(state, face, getRandom);
         }
 
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (blockId == null || !Erydon.MOD_ID.equals(blockId.getNamespace())) {
-            return wrapped.getQuads(state, face, random);
+            return wrapped.getQuads(state, face, getRandom);
         }
 
         Style style = styleForBlockPath(blockId.getPath());
         if (style == null) {
-            return wrapped.getQuads(state, face, random);
+            return wrapped.getQuads(state, face, getRandom);
         }
 
-        if (state.get(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.OUTER_CORNER)
-            return face == null ? outer(blockId.getPath(), state.get(CorniceBlock.FACING)) : List.of();
-        if (state.get(CorniceBlock.SHAPE).isAngled()) {
+        if (state.getValue(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.OUTER_CORNER)
+            return face == null ? outer(blockId.getPath(), state.getValue(CorniceBlock.FACING)) : List.of();
+        if (state.getValue(CorniceBlock.SHAPE).isAngled()) {
             return face == null ? fitted(blockId.getPath(), CorniceConnections.nativeComponents(state)) : List.of();
         }
 
-        int rotation = rotationForFacing(state.get(CorniceBlock.FACING));
-        List<BakedQuad> quads = new ArrayList<>();
-        switch (state.get(CorniceBlock.SHAPE)) {
-            case STRAIGHT -> addModelQuads(quads, blockId.getPath(), "straight", rotation, face, random);
-            case INNER_CORNER -> addInnerCornerQuads(quads, blockId.getPath(), style, rotation, face, random);
-            case OUTER_CORNER -> addModelQuads(quads, blockId.getPath(), style.outerSuffix, style.outerRotation(rotation), face, random);
+        int rotation = rotationForFacing(state.getValue(CorniceBlock.FACING));
+        List<GeometryQuad> quads = new ArrayList<>();
+        switch (state.getValue(CorniceBlock.SHAPE)) {
+            case STRAIGHT -> addModelQuads(quads, blockId.getPath(), "straight", rotation, face, getRandom);
+            case INNER_CORNER -> addInnerCornerQuads(quads, blockId.getPath(), style, rotation, face, getRandom);
+            case OUTER_CORNER -> addModelQuads(quads, blockId.getPath(), style.outerSuffix, style.outerRotation(rotation), face, getRandom);
         }
         return quads;
     }
 
-    private static void addInnerCornerQuads(List<BakedQuad> quads,
+    private static void addInnerCornerQuads(List<GeometryQuad> quads,
                                             String blockPath,
                                             Style style,
                                             int rotation,
                                             Direction face,
-                                            Random random) {
+                                            RandomSource getRandom) {
         if (style == Style.MODERN) {
-            addModelQuads(quads, blockPath, "inner", rotation, face, random);
+            addModelQuads(quads, blockPath, "inner", rotation, face, getRandom);
             return;
         }
 
-        addModelQuads(quads, blockPath, "straight", rotation, face, random);
-        addModelQuads(quads, blockPath, "straight", rotation - 90, face, random);
+        addModelQuads(quads, blockPath, "straight", rotation, face, getRandom);
+        addModelQuads(quads, blockPath, "straight", rotation - 90, face, getRandom);
     }
 
-    private static void addModelQuads(List<BakedQuad> quads,
+    private static void addModelQuads(List<GeometryQuad> quads,
                                       String blockPath,
                                       String suffix,
                                       int degrees,
                                       Direction face,
-                                      Random random) {
-        BakedModel model = MinecraftClient.getInstance().getBakedModelManager().getModel(modelId(blockPath, suffix));
-        AxiomFallbackQuads.add(quads, model, degrees, face, random, true);
+                                      RandomSource getRandom) {
+        ErydonModel model = ModelParts.get(modelId(blockPath, suffix));
+        AxiomFallbackQuads.add(quads, model, degrees, face, getRandom, true);
     }
 
     @Override
@@ -300,32 +295,32 @@ public final class CorniceBakedModel implements BakedModel, FabricBakedModel {
     }
 
     @Override
-    public boolean hasDepth() {
-        return wrapped.hasDepth();
+    public boolean isGui3d() {
+        return wrapped.isGui3d();
     }
 
     @Override
-    public boolean isSideLit() {
-        return wrapped.isSideLit();
+    public boolean usesBlockLight() {
+        return wrapped.usesBlockLight();
     }
 
     @Override
-    public boolean isBuiltin() {
-        return wrapped.isBuiltin();
+    public boolean isCustomRenderer() {
+        return wrapped.isCustomRenderer();
     }
 
     @Override
-    public Sprite getParticleSprite() {
+    public TextureAtlasSprite getParticleIcon() {
         return particle;
     }
 
     @Override
-    public ModelTransformation getTransformation() {
-        return wrapped.getTransformation();
+    public ItemTransforms getTransform() {
+        return wrapped.getTransform();
     }
 
     @Override
-    public ModelOverrideList getOverrides() {
+    public ItemOverrides getOverrides() {
         return wrapped.getOverrides();
     }
 }

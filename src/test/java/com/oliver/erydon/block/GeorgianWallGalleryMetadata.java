@@ -1,6 +1,6 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 
 import java.io.IOException;
@@ -23,11 +23,11 @@ public final class GeorgianWallGalleryMetadata {
             throw new IOException("Missing Georgian gallery report or coordinate key");
         }
         Path level = fixture.resolve("world/level.dat");
-        NbtCompound root;
+        CompoundTag root;
         try (var input = Files.newInputStream(level)) {
-            root = NbtIo.readCompressed(input, net.minecraft.nbt.NbtSizeTracker.ofUnlimitedBytes());
+            root = NbtIo.readCompressed(input, net.minecraft.nbt.NbtAccounter.unlimitedHeap());
         }
-        NbtCompound data = root.getCompound("Data");
+        CompoundTag data = root.getCompound("Data").orElseThrow();
         if (!data.contains("LevelName") || !data.contains("DataVersion")) throw new IOException("Missing world metadata");
         data.putString("LevelName", TITLE);
         data.putBoolean("allowCommands", true);
@@ -37,8 +37,8 @@ public final class GeorgianWallGalleryMetadata {
                 NbtIo.writeCompressed(root, output);
             }
             try (var input = Files.newInputStream(staged)) {
-                var saved = NbtIo.readCompressed(input, net.minecraft.nbt.NbtSizeTracker.ofUnlimitedBytes()).getCompound("Data");
-                if (!TITLE.equals(saved.getString("LevelName")) || !saved.getBoolean("allowCommands")) {
+                var saved = NbtIo.readCompressed(input, net.minecraft.nbt.NbtAccounter.unlimitedHeap()).getCompound("Data").orElseThrow();
+                if (!TITLE.equals(saved.getString("LevelName").orElseThrow()) || !saved.getBoolean("allowCommands").orElseThrow()) {
                     throw new IOException("Gallery metadata did not round-trip");
                 }
             }

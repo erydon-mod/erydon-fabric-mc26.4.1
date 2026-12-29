@@ -34,11 +34,6 @@ public final class ErydonMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.equals("com.oliver.erydon.mixin.client.compat.sodium.SodiumChunkBufferAllocationMixin")) {
             return !Boolean.getBoolean(SodiumChunkBufferDiagnostics.DISABLE_PROPERTY) && SodiumChunkBufferHooks.SUPPORTED;
         }
-        if (mixinClassName.equals("com.oliver.erydon.mixin.client.compat.sodium.PendingRebuildMixin")) {
-            return FabricLoader.getInstance().getModContainer("sodium")
-                    .map(mod -> mod.getMetadata().getVersion().getFriendlyString().equals("0.6.13+mc1.21.1"))
-                    .orElse(false);
-        }
         if (mixinClassName.contains(".compat.sodium.")) {
             return !Boolean.getBoolean(SodiumArenaUploadCompat.DISABLE_PROPERTY) && SodiumArenaHooks.SUPPORTED;
         }
@@ -53,7 +48,9 @@ public final class ErydonMixinPlugin implements IMixinConfigPlugin {
             };
         }
         if (mixinClassName.contains(".compat.iris.")) {
-            if (!FabricLoader.getInstance().isModLoaded("iris")) return false;
+            if (!FabricLoader.getInstance().getModContainer("iris")
+                    .map(mod -> "1.12.5+mc26.4.1".equals(mod.getMetadata().getVersion().getFriendlyString()))
+                    .orElse(false)) return false;
             if (mixinClassName.equals("com.oliver.erydon.mixin.client.compat.iris.InlaySubstrateVertexMixin")
                     || mixinClassName.equals("com.oliver.erydon.mixin.client.compat.iris.SodiumEntityMixin")) {
                 return IrisTerrainHooks.SUPPORTED;
@@ -85,12 +82,6 @@ public final class ErydonMixinPlugin implements IMixinConfigPlugin {
         }
         if (mixinClassName.contains(".compat.worldedit.")) {
             return FabricLoader.getInstance().isModLoaded("worldedit");
-        }
-        if (mixinClassName.contains(".client.frapi.")) {
-            return FabricLoader.getInstance().getModContainer("sodium").map(mod -> mod.getMetadata().getVersion().getFriendlyString().equals("0.6.13+mc1.21.1")).orElse(false);
-        }
-        if (mixinClassName.contains(".client.indigo.")) {
-            return FabricLoader.getInstance().isModLoaded("fabric-renderer-indigo");
         }
         return true;
     }

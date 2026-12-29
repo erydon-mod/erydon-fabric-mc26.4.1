@@ -3,8 +3,8 @@ package com.oliver.erydon.command;
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.oliver.erydon.util.ErydonIdNaming;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 
 import java.util.Collections;
 import java.util.Comparator;
@@ -140,6 +140,28 @@ final class ErydonSwapFamilyDatabase {
                     .reversed()
                     .thenComparing(FamilySpec::canonicalKey))
             .toList();
+    private static final FamilyIndex FINISHES = new FamilyIndex(MATCH_ORDER);
+    private static final FamilyIndex MATERIALS = new FamilyIndex(MATERIAL_GROUP_MATCH_ORDER);
+
+    /** Restrict each lookup to one material while retaining longest-match precedence within it. */
+    private record FamilyIndex(List<FamilySpec> ordered, Map<String, List<FamilySpec>> byMaterial) {
+        FamilyIndex(List<FamilySpec> ordered) {
+            this(ordered, ordered.stream().collect(java.util.stream.Collectors.groupingBy(
+                    family -> material(family.wireStem))));
+        }
+
+        List<FamilySpec> candidates(String path) {
+            // Published prefix-aged names lose their first token during normalization.
+            if (path.startsWith("aged_")) return ordered;
+            return byMaterial.getOrDefault(material(path), List.of());
+        }
+
+        private static String material(String path) {
+            int boundary = path.indexOf('_');
+            return boundary < 0 ? path : path.substring(0, boundary);
+        }
+    }
+
     private static final NavigableSet<String> CANONICAL_KEYS =
             Collections.unmodifiableNavigableSet(new TreeSet<>(FAMILIES_BY_KEY.keySet()));
 
@@ -271,7 +293,7 @@ final class ErydonSwapFamilyDatabase {
     }
 
     private static Optional<FamilyMatch> match(String namespace, String path) {
-        for (FamilySpec family : MATCH_ORDER) {
+        for (FamilySpec family : FINISHES.candidates(path)) {
             Optional<String> form = family.extractForm(path);
             if (form.isPresent()) {
                 return Optional.of(new FamilyMatch(family, namespace, form.get()));
@@ -281,7 +303,7 @@ final class ErydonSwapFamilyDatabase {
     }
 
     private static Optional<FamilyMatch> matchMaterialGroup(String namespace, String path) {
-        for (FamilySpec family : MATERIAL_GROUP_MATCH_ORDER) {
+        for (FamilySpec family : MATERIALS.candidates(path)) {
             Optional<String> form = family.extractForm(path);
             if (form.isPresent()) {
                 return Optional.of(new FamilyMatch(family, namespace, form.get()));
@@ -405,10 +427,10 @@ final class ErydonSwapFamilyDatabase {
         return display.toString();
     }
 
-    static net.minecraft.text.Text displayText(String canonicalKey) {
+    static net.minecraft.network.chat.Component displayText(String canonicalKey) {
         return EXTRA_GROUP_MATERIALS.contains(canonicalKey)
-                ? net.minecraft.text.Text.translatable("command.erydon.swap.material." + canonicalKey)
-                : net.minecraft.text.Text.literal(displayName(canonicalKey));
+                ? net.minecraft.network.chat.Component.translatable("command.erydon.swap.material." + canonicalKey)
+                : net.minecraft.network.chat.Component.literal(displayName(canonicalKey));
     }
 
     static String commandSuggestion(String canonicalKey) {
@@ -432,12 +454,12 @@ final class ErydonSwapFamilyDatabase {
                               String finishForm, String materialForm) {
         private FamilyMatch(FamilySpec family, String namespace, String form) {
             this(family, namespace, form,
-                    family.isMaterialGroup() ? extractForm(family.buildPath(form), MATCH_ORDER) : form,
-                    family.isMaterialGroup() ? form : extractForm(family.buildPath(form), MATERIAL_GROUP_MATCH_ORDER));
+                    family.isMaterialGroup() ? extractForm(family.buildPath(form), FINISHES) : form,
+                    family.isMaterialGroup() ? form : extractForm(family.buildPath(form), MATERIALS));
         }
 
-        private static String extractForm(String path, List<FamilySpec> order) {
-            for (FamilySpec spec : order) {
+        private static String extractForm(String path, FamilyIndex order) {
+            for (FamilySpec spec : order.candidates(path)) {
                 Optional<String> extracted = spec.extractForm(path);
                 if (extracted.isPresent()) {
                     return extracted.get();
@@ -449,7 +471,7 @@ final class ErydonSwapFamilyDatabase {
         public Identifier targetId(FamilySpec targetFamily) {
             String targetForm = targetFamily.isMaterialGroup() ? materialForm : finishForm;
             String canonicalTargetPath = targetFamily.buildPath(targetForm);
-            return Identifier.of(namespace, registeredPath(namespace, canonicalTargetPath));
+            return Identifier.fromNamespaceAndPath(namespace, registeredPath(namespace, canonicalTargetPath));
         }
 
         public String targetPath(FamilySpec targetFamily) {
@@ -461,11 +483,13 @@ final class ErydonSwapFamilyDatabase {
         private final String canonicalKey;
         private final MatchMode mode;
         private final String wireStem;
+        private final String wirePrefix;
 
         private FamilySpec(String canonicalKey, MatchMode mode, String wireStem) {
             this.canonicalKey = canonicalKey;
             this.mode = mode;
             this.wireStem = wireStem;
+            this.wirePrefix = wireStem + "_";
         }
 
         public static FamilySpec prefix(String canonicalKey) {
@@ -530,7 +554,7 @@ final class ErydonSwapFamilyDatabase {
             if (path.equals(wireStem)) {
                 return Optional.of("");
             }
-            if (path.startsWith(wireStem + "_")) {
+            if (path.startsWith(wirePrefix)) {
                 return Optional.of(path.substring(wireStem.length()));
             }
             return Optional.empty();
@@ -545,7 +569,7 @@ final class ErydonSwapFamilyDatabase {
             if (core.equals(wireStem)) {
                 return Optional.of("");
             }
-            if (core.startsWith(wireStem + "_")) {
+            if (core.startsWith(wirePrefix)) {
                 return Optional.of(core.substring(wireStem.length()));
             }
             return Optional.empty();
@@ -555,7 +579,7 @@ final class ErydonSwapFamilyDatabase {
             if (path.equals(wireStem)) {
                 return Optional.of("");
             }
-            if (path.startsWith(wireStem + "_")) {
+            if (path.startsWith(wirePrefix)) {
                 return Optional.of(path.substring(wireStem.length()));
             }
             return Optional.empty();
@@ -576,7 +600,7 @@ final class ErydonSwapFamilyDatabase {
 
         private static Set<Identifier> registeredBlockIds() {
             Set<Identifier> ids = new LinkedHashSet<>();
-            for (Identifier id : Registries.BLOCK.getIds()) {
+            for (Identifier id : BuiltInRegistries.BLOCK.keySet()) {
                 if (isSupportedNamespace(id.getNamespace())) {
                     ids.add(id);
                 }
@@ -590,7 +614,7 @@ final class ErydonSwapFamilyDatabase {
         private static AvailabilityIndex fromErydonPaths(Set<String> registeredBlockPaths) {
             Set<Identifier> ids = new LinkedHashSet<>();
             for (String path : registeredBlockPaths) {
-                ids.add(Identifier.of(Erydon.MOD_ID, path));
+                ids.add(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, path));
             }
             return fromIds(ids);
         }
@@ -602,7 +626,7 @@ final class ErydonSwapFamilyDatabase {
                     continue;
                 }
                 String canonicalPath = canonicalPath(id);
-                canonicalIds.add(Identifier.of(
+                canonicalIds.add(Identifier.fromNamespaceAndPath(
                         id.getNamespace(), registeredPath(id.getNamespace(), canonicalPath)));
             }
 

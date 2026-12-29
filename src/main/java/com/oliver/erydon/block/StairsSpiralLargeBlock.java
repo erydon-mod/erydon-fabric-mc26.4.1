@@ -1,28 +1,27 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.HorizontalFacingBlock;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -37,27 +36,23 @@ import java.util.Set;
  * continue to load. New placements always use B, the original vertical pivot, while the
  * single world model extends across the former four-block footprint.</p>
  */
-public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements ClusterRebuildableBlock {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends StairsSpiralLargeBlock> getCodec() {
-        return createCodec(StairsSpiralLargeBlock::new);
-    }
+public class StairsSpiralLargeBlock extends HorizontalDirectionalBlock implements ClusterRebuildableBlock {
 
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
 
-    public enum Part implements StringIdentifiable {
+    public enum Part implements StringRepresentable {
         A, B, C, D;
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return name().toLowerCase();
         }
     }
 
     /** Retained only for blockstate compatibility with published worlds. */
-    public static final EnumProperty<Part> PART = EnumProperty.of("part", Part.class);
+    public static final EnumProperty<Part> PART = EnumProperty.create("part", Part.class);
     /** Marks the highest section so its off-step landing can be added by multipart. */
-    public static final BooleanProperty CAP = BooleanProperty.of("cap");
+    public static final BooleanProperty CAP = BooleanProperty.create("cap");
 
     private static final ThreadLocal<Boolean> REMOVING_LEGACY_LAYER =
             ThreadLocal.withInitial(() -> false);
@@ -77,7 +72,7 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
             0, 0.5, 0.04062499999999991, 0.25, 0.75, 0.1656249999999999
     );
     private static final VoxelShape SHAFT = makeShaftShape();
-    private static final VoxelShape COLLISION_B_NORTH = VoxelShapes.union(SHAFT, shape(
+    private static final VoxelShape COLLISION_B_NORTH = Shapes.or(SHAFT, shape(
             0.201404375, 0, 0.4375, 0.798595, 0.25, 1,
             0.10625, 0.25, 0.665625, 0.7, 0.5, 0.790625,
             0.05625, 0.25, 0.790625, 0.65, 0.5, 0.915625,
@@ -135,10 +130,10 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
     private static final VoxelShape OFFSTEP_SECTION_EAST = rotateShape(Direction.NORTH, Direction.EAST, OFFSTEP_SECTION_NORTH);
     private static final VoxelShape OFFSTEP_SECTION_SOUTH = rotateShape(Direction.NORTH, Direction.SOUTH, OFFSTEP_SECTION_NORTH);
     private static final VoxelShape OFFSTEP_SECTION_WEST = rotateShape(Direction.NORTH, Direction.WEST, OFFSTEP_SECTION_NORTH);
-    private static final VoxelShape CAPPED_SECTION_NORTH = VoxelShapes.union(BASE_SECTION_NORTH, OFFSTEP_SECTION_NORTH);
-    private static final VoxelShape CAPPED_SECTION_EAST = VoxelShapes.union(BASE_SECTION_EAST, OFFSTEP_SECTION_EAST);
-    private static final VoxelShape CAPPED_SECTION_SOUTH = VoxelShapes.union(BASE_SECTION_SOUTH, OFFSTEP_SECTION_SOUTH);
-    private static final VoxelShape CAPPED_SECTION_WEST = VoxelShapes.union(BASE_SECTION_WEST, OFFSTEP_SECTION_WEST);
+    private static final VoxelShape CAPPED_SECTION_NORTH = Shapes.or(BASE_SECTION_NORTH, OFFSTEP_SECTION_NORTH);
+    private static final VoxelShape CAPPED_SECTION_EAST = Shapes.or(BASE_SECTION_EAST, OFFSTEP_SECTION_EAST);
+    private static final VoxelShape CAPPED_SECTION_SOUTH = Shapes.or(BASE_SECTION_SOUTH, OFFSTEP_SECTION_SOUTH);
+    private static final VoxelShape CAPPED_SECTION_WEST = Shapes.or(BASE_SECTION_WEST, OFFSTEP_SECTION_WEST);
 
     private static final VoxelShape COLLISION_A_EAST = rotateShape(Direction.NORTH, Direction.EAST, COLLISION_A_NORTH);
     private static final VoxelShape COLLISION_A_SOUTH = rotateShape(Direction.NORTH, Direction.SOUTH, COLLISION_A_NORTH);
@@ -150,57 +145,57 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
     private static final VoxelShape COLLISION_D_SOUTH = rotateShape(Direction.NORTH, Direction.SOUTH, COLLISION_D_NORTH);
     private static final VoxelShape COLLISION_D_WEST = rotateShape(Direction.NORTH, Direction.WEST, COLLISION_D_NORTH);
 
-    public StairsSpiralLargeBlock(AbstractBlock.Settings settings) {
-        super(settings);
-        setDefaultState(stateManager.getDefaultState()
-                .with(FACING, Direction.NORTH)
-                .with(PART, Part.B)
-                .with(CAP, false));
+    public StairsSpiralLargeBlock(BlockBehaviour.Properties properties) {
+        super(properties);
+        registerDefaultState(stateDefinition.any()
+                .setValue(FACING, Direction.NORTH)
+                .setValue(PART, Part.B)
+                .setValue(CAP, false));
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, PART, CAP);
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext context) {
-        BlockPos pos = context.getBlockPos();
-        BlockState below = context.getWorld().getBlockState(pos.down());
-        BlockState above = context.getWorld().getBlockState(pos.up());
+    public BlockState getStateForPlacement(BlockPlaceContext context) {
+        BlockPos pos = context.getClickedPos();
+        BlockState below = context.getLevel().getBlockState(pos.below());
+        BlockState above = context.getLevel().getBlockState(pos.above());
 
         Direction facing;
         if (isModernAnchor(below)) {
-            facing = stackedFacing(below.get(FACING), true);
+            facing = stackedFacing(below.getValue(FACING), true);
         } else if (isModernAnchor(above)) {
-            facing = stackedFacing(above.get(FACING), false);
+            facing = stackedFacing(above.getValue(FACING), false);
         } else {
-            facing = context.getHorizontalPlayerFacing();
+            facing = context.getHorizontalDirection();
         }
-        return getDefaultState()
-                .with(FACING, facing)
-                .with(PART, Part.B)
-                .with(CAP, !isSpiralAnchor(above));
+        return defaultBlockState()
+                .setValue(FACING, facing)
+                .setValue(PART, Part.B)
+                .setValue(CAP, !isSpiralAnchor(above));
     }
 
     static Direction stackedFacing(Direction adjacentFacing, boolean placingAbove) {
-        return placingAbove ? adjacentFacing.rotateYClockwise() : adjacentFacing.rotateYCounterclockwise();
+        return placingAbove ? adjacentFacing.getClockWise() : adjacentFacing.getCounterClockWise();
     }
 
     private boolean isModernAnchor(BlockState state) {
-        return state.isOf(this) && state.get(PART) == Part.B;
+        return state.is(this) && state.getValue(PART) == Part.B;
     }
 
     private static boolean isSpiralAnchor(BlockState state) {
         return state.getBlock() instanceof StairsSpiralLargeBlock
-                && state.contains(PART)
-                && state.get(PART) == Part.B;
+                && state.hasProperty(PART)
+                && state.getValue(PART) == Part.B;
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState seedState = ClusterRecalcSafety.getBlockState(world, seed);
-        if (!seedState.isOf(this)) {
+        if (!seedState.is(this)) {
             return ClusterRecalcResult.none();
         }
 
@@ -212,12 +207,12 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
 
         BlockPos lowest = anchor;
         int layers = 1;
-        while (isModernAnchor(ClusterRecalcSafety.getBlockState(world, lowest.down()))) {
+        while (isModernAnchor(ClusterRecalcSafety.getBlockState(world, lowest.below()))) {
             if (ClusterRecalcSafety.isActive() && layers >= ClusterRecalcSafety.MAX_SPIRAL_LAYERS) {
                 ClusterRecalcSafety.markTooLarge();
                 break;
             }
-            lowest = lowest.down();
+            lowest = lowest.below();
             layers++;
         }
 
@@ -228,20 +223,20 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
                 ClusterRecalcSafety.markTooLarge();
                 break;
             }
-            anchors.add(cursor.toImmutable());
-            cursor = cursor.up();
+            anchors.add(cursor.immutable());
+            cursor = cursor.above();
         }
 
         List<LegacyHelper> legacyHelpers = new ArrayList<>();
         Set<BlockPos> candidates = new LinkedHashSet<>(anchors);
         for (BlockPos pos : anchors) {
             BlockState current = ClusterRecalcSafety.getBlockState(world, pos);
-            Direction layerFacing = current.get(FACING);
+            Direction layerFacing = current.getValue(FACING);
             for (Map.Entry<Part, BlockPos> entry : legacyHelperPositions(pos, layerFacing).entrySet()) {
                 BlockState helperState = ClusterRecalcSafety.getBlockState(world, entry.getValue());
-                if (helperState.isOf(this)
-                        && helperState.get(PART) == entry.getKey()
-                        && helperState.get(FACING) == layerFacing) {
+                if (helperState.is(this)
+                        && helperState.getValue(PART) == entry.getKey()
+                        && helperState.getValue(FACING) == layerFacing) {
                     legacyHelpers.add(new LegacyHelper(entry.getKey(), entry.getValue(), layerFacing));
                     candidates.add(entry.getValue());
                 }
@@ -265,25 +260,25 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
         try {
             for (LegacyHelper helper : legacyHelpers) {
                 BlockState current = ClusterRecalcSafety.getBlockState(world, helper.pos());
-                if (current.isOf(this)
-                        && current.get(PART) == helper.part()
-                        && current.get(FACING) == helper.facing()) {
-                    world.setBlockState(helper.pos(), Blocks.AIR.getDefaultState(),
-                            ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                if (current.is(this)
+                        && current.getValue(PART) == helper.part()
+                        && current.getValue(FACING) == helper.facing()) {
+                    world.setBlock(helper.pos(), Blocks.AIR.defaultBlockState(),
+                            ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
                 }
             }
         } finally {
             REMOVING_LEGACY_LAYER.set(alreadyRemovingLegacyLayer);
         }
 
-        Direction facing = ClusterRecalcSafety.getBlockState(world, lowest).get(FACING);
+        Direction facing = ClusterRecalcSafety.getBlockState(world, lowest).getValue(FACING);
         for (BlockPos pos : anchors) {
             BlockState current = ClusterRecalcSafety.getBlockState(world, pos);
-            BlockState target = current.with(FACING, facing)
-                    .with(PART, Part.B)
-                    .with(CAP, !isSpiralAnchor(ClusterRecalcSafety.getBlockState(world, pos.up())));
+            BlockState target = current.setValue(FACING, facing)
+                    .setValue(PART, Part.B)
+                    .setValue(CAP, !isSpiralAnchor(ClusterRecalcSafety.getBlockState(world, pos.above())));
             if (current != target) {
-                world.setBlockState(pos, target, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                world.setBlock(pos, target, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
             }
             facing = stackedFacing(facing, true);
         }
@@ -291,38 +286,38 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
     }
 
     @Override
-    public void neighborUpdate(BlockState state, World world, BlockPos pos,
-                               Block sourceBlock, BlockPos sourcePos, boolean notify) {
-        super.neighborUpdate(state, world, pos, sourceBlock, sourcePos, notify);
-        if (world.isClient || state.get(PART) != Part.B || !sourcePos.equals(pos.up())) {
+    public void neighborChanged(BlockState state, Level world, BlockPos pos,
+                                Block sourceBlock, net.minecraft.world.level.redstone.Orientation orientation, boolean notify) {
+        super.neighborChanged(state, world, pos, sourceBlock, orientation, notify);
+        if (world.isClientSide() || state.getValue(PART) != Part.B) {
             return;
         }
 
-        boolean cap = !isSpiralAnchor(world.getBlockState(pos.up()));
-        if (state.get(CAP) != cap) {
-            world.setBlockState(pos, state.with(CAP, cap), Block.NOTIFY_LISTENERS);
+        boolean cap = !isSpiralAnchor(world.getBlockState(pos.above()));
+        if (state.getValue(CAP) != cap) {
+            world.setBlock(pos, state.setValue(CAP, cap), Block.UPDATE_CLIENTS);
         }
     }
 
     @Override
-    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+    public VoxelShape getOcclusionShape(BlockState state) {
         return collisionShape(state);
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return selectionShape(state);
     }
 
     @Override
-    public VoxelShape getRaycastShape(BlockState state, BlockView world, BlockPos pos) {
+    public VoxelShape getInteractionShape(BlockState state, BlockGetter world, BlockPos pos) {
         return selectionShape(state);
     }
 
     private static VoxelShape selectionShape(BlockState state) {
         // The legacy satellite parts retain their local shapes. A current pivot owns the whole rendered section.
-        if (state.get(PART) != Part.B) return collisionShape(state);
-        return Selection.SHAPES[state.get(CAP) ? 1 : 0][(state.get(FACING).getHorizontal() + 3) & 3];
+        if (state.getValue(PART) != Part.B) return collisionShape(state);
+        return Selection.SHAPES[state.getValue(CAP) ? 1 : 0][(state.getValue(FACING).get2DDataValue() + 3) & 3];
     }
 
     private static final class Selection {
@@ -344,22 +339,22 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return collisionShape(state);
     }
 
     private static VoxelShape collisionShape(BlockState state) {
-        Direction facing = state.get(FACING).rotateYClockwise();
-        if (state.get(PART) == Part.B) {
+        Direction facing = state.getValue(FACING).getClockWise();
+        if (state.getValue(PART) == Part.B) {
             VoxelShape section = orientedShape(facing, BASE_SECTION_NORTH, BASE_SECTION_EAST,
                     BASE_SECTION_SOUTH, BASE_SECTION_WEST);
-            if (!state.get(CAP)) {
+            if (!state.getValue(CAP)) {
                 return section;
             }
             return orientedShape(facing, CAPPED_SECTION_NORTH, CAPPED_SECTION_EAST,
                     CAPPED_SECTION_SOUTH, CAPPED_SECTION_WEST);
         }
-        return switch (state.get(PART)) {
+        return switch (state.getValue(PART)) {
             case A -> orientedShape(facing, COLLISION_A_NORTH, COLLISION_A_EAST,
                     COLLISION_A_SOUTH, COLLISION_A_WEST);
             case C -> orientedShape(facing, COLLISION_C_NORTH, COLLISION_C_EAST,
@@ -384,60 +379,61 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        if (!world.isClient && state.getBlock() != newState.getBlock()
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        if (!world.isClientSide() && state.getBlock() != newState.getBlock()
                 && !REMOVING_LEGACY_LAYER.get() && isLegacyLayer(world, pos, state)) {
             removeLegacyLayer(world, pos, state);
         }
-        super.onStateReplaced(state, world, pos, newState, moved);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 
     @Override
-    public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
-        if (!world.isClient && isLegacyLayer(world, pos, state)) {
+    public BlockState playerWillDestroy(Level world, BlockPos pos, BlockState state, Player player) {
+        if (!world.isClientSide() && isLegacyLayer(world, pos, state)) {
             BlockPos anchor = legacyAnchorPos(pos, state);
             BlockState anchorState = world.getBlockState(anchor);
             removeLegacyLayer(world, pos, state);
-            if (!player.isCreative() && anchorState.isOf(this)) {
-                Block.dropStacks(anchorState, world, anchor, null, player, player.getMainHandStack());
+            if (!player.isCreative() && anchorState.is(this)) {
+                Block.dropResources(anchorState, world, anchor, null, player, player.getMainHandItem());
             }
             return state;
         }
-        return super.onBreak(world, pos, state, player);
+        return super.playerWillDestroy(world, pos, state, player);
     }
 
-    private boolean isLegacyLayer(World world, BlockPos pos, BlockState state) {
-        Direction facing = state.get(FACING);
-        BlockPos originA = legacyOriginA(pos, facing, state.get(PART));
+    private boolean isLegacyLayer(Level world, BlockPos pos, BlockState state) {
+        Direction facing = state.getValue(FACING);
+        BlockPos originA = legacyOriginA(pos, facing, state.getValue(PART));
         BlockPos anchor = legacyPartPos(originA, facing, Part.B);
         BlockState anchorState = world.getBlockState(anchor);
-        boolean anchorPresent = (anchor.equals(pos) && state.get(PART) == Part.B)
-                || (anchorState.isOf(this) && anchorState.get(PART) == Part.B
-                && anchorState.get(FACING) == facing);
+        boolean anchorPresent = (anchor.equals(pos) && state.getValue(PART) == Part.B)
+                || (anchorState.is(this) && anchorState.getValue(PART) == Part.B
+                && anchorState.getValue(FACING) == facing);
         if (!anchorPresent) {
             return false;
         }
 
         for (Part part : List.of(Part.A, Part.C, Part.D)) {
             BlockState helper = world.getBlockState(legacyPartPos(originA, facing, part));
-            if (helper.isOf(this) && helper.get(PART) == part && helper.get(FACING) == facing) {
+            if (helper.is(this) && helper.getValue(PART) == part && helper.getValue(FACING) == facing) {
                 return true;
             }
         }
         return false;
     }
 
-    private void removeLegacyLayer(World world, BlockPos pos, BlockState state) {
-        Direction facing = state.get(FACING);
-        BlockPos originA = legacyOriginA(pos, facing, state.get(PART));
+    private void removeLegacyLayer(Level world, BlockPos pos, BlockState state) {
+        Direction facing = state.getValue(FACING);
+        BlockPos originA = legacyOriginA(pos, facing, state.getValue(PART));
         REMOVING_LEGACY_LAYER.set(true);
         try {
             for (Part part : Part.values()) {
                 BlockPos partPos = legacyPartPos(originA, facing, part);
                 BlockState existing = world.getBlockState(partPos);
-                if (existing.isOf(this) && existing.get(PART) == part
-                        && existing.get(FACING) == facing) {
-                    world.setBlockState(partPos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+                if (existing.is(this) && existing.getValue(PART) == part
+                        && existing.getValue(FACING) == facing) {
+                    world.setBlock(partPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
                 }
             }
         } finally {
@@ -446,21 +442,21 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
     }
 
     private static BlockPos legacyAnchorPos(BlockPos pos, BlockState state) {
-        Direction facing = state.get(FACING);
-        BlockPos originA = legacyOriginA(pos, facing, state.get(PART));
+        Direction facing = state.getValue(FACING);
+        BlockPos originA = legacyOriginA(pos, facing, state.getValue(PART));
         return legacyPartPos(originA, facing, Part.B);
     }
 
     private static BlockPos legacyOriginA(BlockPos pos, Direction facing, Part part) {
-        Vec2i offset = legacyOffset(part);
-        Vec2i rotated = rotateOffset(offset.x, offset.z, facing);
-        return pos.add(-rotated.x, 0, -rotated.z);
+        Vec2i move = legacyOffset(part);
+        Vec2i rotated = rotateOffset(move.x, move.z, facing);
+        return pos.offset(-rotated.x, 0, -rotated.z);
     }
 
     private static BlockPos legacyPartPos(BlockPos originA, Direction facing, Part part) {
-        Vec2i offset = legacyOffset(part);
-        Vec2i rotated = rotateOffset(offset.x, offset.z, facing);
-        return originA.add(rotated.x, 0, rotated.z);
+        Vec2i move = legacyOffset(part);
+        Vec2i rotated = rotateOffset(move.x, move.z, facing);
+        return originA.offset(rotated.x, 0, rotated.z);
     }
 
     static Map<Part, BlockPos> legacyHelperPositions(BlockPos anchor, Direction facing) {
@@ -492,20 +488,20 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        return state.rotate(mirror.getRotation(state.get(FACING)));
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        return state.rotate(mirror.getRotation(state.getValue(FACING)));
     }
 
     private static VoxelShape makeBaseSectionShape() {
         VoxelShape shape = COLLISION_B_NORTH;
-        shape = VoxelShapes.union(shape, COLLISION_A_NORTH.offset(0.0D, 0.0D, 1.0D));
-        shape = VoxelShapes.union(shape, COLLISION_C_NORTH.offset(-1.0D, 0.0D, 1.0D));
-        shape = VoxelShapes.union(shape, COLLISION_D_NORTH.offset(-1.0D, 0.0D, 0.0D));
+        shape = Shapes.or(shape, COLLISION_A_NORTH.move(0.0D, 0.0D, 1.0D));
+        shape = Shapes.or(shape, COLLISION_C_NORTH.move(-1.0D, 0.0D, 1.0D));
+        shape = Shapes.or(shape, COLLISION_D_NORTH.move(-1.0D, 0.0D, 0.0D));
         return shape;
     }
 
@@ -517,12 +513,12 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
      */
     private static VoxelShape makeShaftShape() {
         int[] halfWidths = {20, 20, 20, 20, 19, 19, 19, 18, 18, 17, 17, 16, 15, 14, 13, 12, 11, 9, 7, 4};
-        VoxelShape shaft = VoxelShapes.empty();
+        VoxelShape shaft = Shapes.empty();
         for (int row = 0; row < halfWidths.length; row++) {
             if (row + 1 < halfWidths.length && halfWidths[row] == halfWidths[row + 1]) continue;
             double halfWidth = halfWidths[row] / 64.0D;
             double halfDepth = (row + 1) / 64.0D;
-            shaft = VoxelShapes.union(shaft, VoxelShapes.cuboid(
+            shaft = Shapes.or(shaft, Shapes.create(
                     .5D - halfWidth, 0, .5D - halfDepth, .5D + halfWidth, 1, .5D + halfDepth));
         }
         return shaft;
@@ -532,9 +528,9 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
         if (boxes.length % 6 != 0) {
             throw new IllegalArgumentException("Collision coordinates must be groups of six.");
         }
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
         for (int index = 0; index < boxes.length; index += 6) {
-            shape = VoxelShapes.union(shape, VoxelShapes.cuboid(
+            shape = Shapes.or(shape, Shapes.create(
                     boxes[index], boxes[index + 1], boxes[index + 2],
                     boxes[index + 3], boxes[index + 4], boxes[index + 5]
             ));
@@ -546,18 +542,18 @@ public class StairsSpiralLargeBlock extends HorizontalFacingBlock implements Clu
         if (from == to) {
             return shape;
         }
-        VoxelShape[] buffer = new VoxelShape[]{shape, VoxelShapes.empty()};
-        int rotations = (to.getHorizontal() - from.getHorizontal() + 4) % 4;
+        VoxelShape[] buffer = new VoxelShape[]{shape, Shapes.empty()};
+        int rotations = (to.get2DDataValue() - from.get2DDataValue() + 4) % 4;
         for (int index = 0; index < rotations; index++) {
             VoxelShape current = buffer[0];
-            buffer[1] = VoxelShapes.empty();
-            current.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
+            buffer[1] = Shapes.empty();
+            current.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
                 double newMinX = 1 - maxZ;
                 double newMinZ = minX;
                 double newMaxX = 1 - minZ;
                 double newMaxZ = maxX;
-                buffer[1] = VoxelShapes.union(buffer[1],
-                        VoxelShapes.cuboid(newMinX, minY, newMinZ, newMaxX, maxY, newMaxZ));
+                buffer[1] = Shapes.or(buffer[1],
+                        Shapes.create(newMinX, minY, newMinZ, newMaxX, maxY, newMaxZ));
             });
             buffer[0] = buffer[1];
         }

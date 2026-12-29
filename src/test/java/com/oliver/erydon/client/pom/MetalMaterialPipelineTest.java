@@ -52,10 +52,10 @@ class MetalMaterialPipelineTest {
                 try (var zip = new ZipFile(path.toFile())) {
                     for (String dimension : List.of("world0", "world-1", "world1")) {
                         Fixture fixture = fixture(zip, dimension);
-                        var settings = fixture.programs().getPackDirectives().getRenderTargetDirectives().getRenderTargetSettings();
-                        assertEquals(InternalTextureFormat.RGBA16, settings.get(6).getInternalFormat(), path + "/" + dimension);
-                        assertEquals(InternalTextureFormat.RGBA8_SNORM, settings.get(1).getInternalFormat());
-                        assertEquals(InternalTextureFormat.RGBA8_SNORM, settings.get(4).getInternalFormat());
+                        var properties = fixture.programs().getPackDirectives().getRenderTargetDirectives().getRenderTargetSettings();
+                        assertEquals(InternalTextureFormat.RGBA16, properties.get(6).getInternalFormat(), path + "/" + dimension);
+                        assertEquals(InternalTextureFormat.RGBA8_SNORM, properties.get(1).getInternalFormat());
+                        assertEquals(InternalTextureFormat.RGBA8_SNORM, properties.get(4).getInternalFormat());
                         assertEquals(6, fixture.programs().get(ProgramId.Terrain).orElseThrow().getDirectives().getDrawBuffers()[1]);
                         assertEquals(4, fixture.programs().getComposite(ProgramArrayId.Deferred)[1].getDirectives().getDrawBuffers()[2]);
                         assertEquals(1, fixture.programs().getComposite(ProgramArrayId.Composite)[0].getDirectives().getDrawBuffers()[1]);
@@ -451,7 +451,7 @@ class MetalMaterialPipelineTest {
             sources.put("/" + dimension + "/" + file, metal.fragment());
             fragments.put(program, metal.fragment());
         }
-        var options = new ShaderPackOptions(new IncludeGraph(emptyPack, ImmutableList.of(), false), Map.of());
+        var options = new ShaderPackOptions(new IncludeGraph(emptyPack, ImmutableList.of(), false), Map.of(), new java.util.Properties(), "test");
         var properties = new ShaderProperties("", options, List.of());
         // ProgramSet only asks its owner about tessellation. Supply that feature set without invoking
         // ShaderPack's unrelated client/version/graphics bootstrap; ProgramSet itself is fully constructed.

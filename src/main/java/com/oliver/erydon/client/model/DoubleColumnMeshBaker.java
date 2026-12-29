@@ -3,18 +3,13 @@ package com.oliver.erydon.client.model;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.Erydon;
-import net.fabricmc.fabric.api.renderer.v1.Renderer;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.Baker;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.util.SpriteIdentifier;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.client.resources.model.ModelBaker;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
 
 import java.io.IOException;
 import java.security.MessageDigest;
@@ -48,24 +43,24 @@ public final class DoubleColumnMeshBaker {
             boolean verifiedPillar = false;
             Map<String,DoubleColumnMeshGeometry.Template> templates=new LinkedHashMap<>();
             for(String suffix:SUFFIXES) {
-                Identifier meshId=Identifier.of(Erydon.MOD_ID,"meshes/large_columns/"+suffix+".json");
-                Identifier sourceId=Identifier.of(Erydon.MOD_ID,"models/block/column/circular/column_circular_"+suffix+".json");
+                Identifier meshId=Identifier.fromNamespaceAndPath(Erydon.MOD_ID,"meshes/large_columns/"+suffix+".json");
+                Identifier sourceId=Identifier.fromNamespaceAndPath(Erydon.MOD_ID,"models/block/column/circular/column_circular_"+suffix+".json");
                 try {
                     JsonObject data;
                     var mesh = resources.getResource(meshId).orElseThrow(() -> new IOException("Missing " + meshId));
                     if ("pillar".equals(suffix)) {
-                        try (var input = mesh.getInputStream()) {
+                        try (var input = mesh.open()) {
                             byte[] bytes = input.readAllBytes();
                             verifiedPillar = DoubleColumnShaft.MESH_SHA256.equals(digest(bytes));
                             data = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
                         }
                     } else {
-                        try (var reader = mesh.getReader()) {
+                        try (var reader = mesh.openAsReader()) {
                             data = JsonParser.parseReader(reader).getAsJsonObject();
                         }
                     }
                     byte[] master;
-                    try(var input=resources.getResource(sourceId).orElseThrow(()->new IOException("Missing "+sourceId)).getInputStream()) {
+                    try(var input=resources.getResource(sourceId).orElseThrow(()->new IOException("Missing "+sourceId)).open()) {
                         master=input.readAllBytes();
                     }
                     String actual=digest(master);
@@ -93,13 +88,13 @@ public final class DoubleColumnMeshBaker {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(normalized));
     }
 
-    public BakedModel wrap(BakedModel wrapped,String blockPath,Baker modelBaker,
-                           Function<SpriteIdentifier,Sprite> textureGetter) {
-        return wrap(wrapped, blockPath, modelBaker, textureGetter, RendererAccess.INSTANCE.getRenderer());
+    public ErydonModel wrap(ErydonModel wrapped,String blockPath,ModelBaker modelBaker,
+                           Function<Material,TextureAtlasSprite> textureGetter) {
+        return wrap(wrapped, blockPath, modelBaker, textureGetter, Renderer.get());
     }
 
-    BakedModel wrap(BakedModel wrapped, String blockPath, Baker modelBaker,
-                    Function<SpriteIdentifier, Sprite> textureGetter, Renderer renderer) {
+    ErydonModel wrap(ErydonModel wrapped, String blockPath, ModelBaker modelBaker,
+                    Function<Material, TextureAtlasSprite> textureGetter, Renderer renderer) {
         if(renderer==null || templates.size()!=SUFFIXES.size()) return new DoubleCircularColumnBakedModel(wrapped);
         MaterialMeshes material;
         synchronized(materials) {
@@ -109,17 +104,17 @@ public final class DoubleColumnMeshBaker {
                 Map<String,Style> styles=new LinkedHashMap<>();
                 for(String suffix:SUFFIXES) {
                     Identifier id=ColumnBakedModel.modelId(sourcePath,suffix);
-                    if(!(modelBaker.getOrLoadModel(id) instanceof JsonUnbakedModel source)) {
+                    if(!(ArchitecturalModel.resolve(modelBaker, id) instanceof ArchitecturalModel source)) {
                         Erydon.LOGGER.warn("Large column material model {} uses a custom loader; retaining authored model rendering",id);
                         return new DoubleCircularColumnBakedModel(wrapped);
                     }
-                    Identifier masterId=Identifier.of(Erydon.MOD_ID,"block/column/circular/column_circular_"+suffix);
-                    if(!(modelBaker.getOrLoadModel(masterId) instanceof JsonUnbakedModel master)
+                    Identifier masterId=Identifier.fromNamespaceAndPath(Erydon.MOD_ID,"block/column/circular/column_circular_"+suffix);
+                    if(!(ArchitecturalModel.resolve(modelBaker, masterId) instanceof ArchitecturalModel master)
                             || source.getElements()!=master.getElements()) {
                         Erydon.LOGGER.warn("Large column material model {} changes its inherited geometry; retaining authored model rendering",id);
                         return new DoubleCircularColumnBakedModel(wrapped);
                     }
-                    Sprite sprite=textureGetter.apply(source.resolveSprite("#stone"));
+                    TextureAtlasSprite sprite=textureGetter.apply(source.resolveSprite("#stone"));
                     // Finish all geometry work while loading models, never on
                     // a chunk rebuild or an Axiom preview emission.
                     templates.get(suffix).cell(renderer,false,0,0,0);
@@ -152,27 +147,31 @@ public final class DoubleColumnMeshBaker {
             }
             finally { context.popTransform(); }
         }
-        List<BakedQuad> baked(String suffix,boolean shaft,int layer,int x,int z) {
+        List<GeometryQuad> baked(String suffix,boolean shaft,int layer,int x,int z) {
             return styles.get(suffix).baked(shaft,layer,x,z);
         }
     }
     private static final class Style {
         final DoubleColumnMeshGeometry.Template geometry;
-        final Sprite sprite;
+        final TextureAtlasSprite sprite;
         final Renderer renderer;
         final RenderContext.QuadTransform transform;
-        private final AtomicReferenceArray<List<BakedQuad>> baked;
-        Style(DoubleColumnMeshGeometry.Template geometry,Sprite sprite,Renderer renderer) {
+        private final AtomicReferenceArray<List<GeometryQuad>> baked;
+        Style(DoubleColumnMeshGeometry.Template geometry,TextureAtlasSprite sprite,Renderer renderer) {
             this.geometry=geometry;this.sprite=sprite;this.renderer=renderer;
-            this.transform=quad->{quad.spriteBake(sprite,MutableQuadView.BAKE_NORMALIZED);return true;};
+            var material = new Material.Baked(sprite, false);
+            this.transform = quad -> {
+                quad.materialBake(material, MutableQuadView.BAKE_NORMALIZED);
+                return true;
+            };
             this.baked=new AtomicReferenceArray<>(12);
         }
         DoubleColumnMeshGeometry.Cell cell(boolean shaft,int layer,int x,int z) {
             return geometry.cell(renderer,shaft,layer,x,z);
         }
-        List<BakedQuad> baked(boolean shaft,int layer,int x,int z) {
+        List<GeometryQuad> baked(boolean shaft,int layer,int x,int z) {
             int key=(shaft?8:layer*4)+x*2+z;
-            List<BakedQuad> result=baked.get(key);
+            List<GeometryQuad> result=baked.get(key);
             if(result==null) synchronized(baked) {
                 result=baked.get(key);
                 if(result==null) {result=cell(shaft,layer,x,z).baked(sprite);baked.set(key,result);}

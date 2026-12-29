@@ -1,6 +1,6 @@
 package com.oliver.erydon.mixin.compat.axiom;
 
-import net.minecraft.block.BlockState;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,7 +15,7 @@ public class SmearBuilderToolMixin {
         method = "lambda$updateSmear$1",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/block/BlockState;isAir()Z",
+            target = "Lnet/minecraft/world/level/block/state/BlockState;isAir()Z",
             ordinal = 1
         ),
         require = 0

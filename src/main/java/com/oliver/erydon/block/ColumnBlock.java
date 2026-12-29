@@ -2,29 +2,29 @@ package com.oliver.erydon.block;
 
 import com.oliver.erydon.state.ClusterManualLockState;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.text.Text;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -32,90 +32,90 @@ import java.util.Set;
 public class ColumnBlock extends Block implements ClusterRebuildableBlock {
     private static final String MANUAL_LOCK_SCOPE = ClusterManualLockState.COLUMN_SCOPE;
 
-    public static final EnumProperty<ColumnPart> PART = EnumProperty.of("part", ColumnPart.class);
-    public static final EnumProperty<CapitalStyle> CAPITAL = EnumProperty.of("capital", CapitalStyle.class);
-    public static final EnumProperty<BaseStyle> BASE = EnumProperty.of("base", BaseStyle.class);
+    public static final EnumProperty<ColumnPart> PART = EnumProperty.create("part", ColumnPart.class);
+    public static final EnumProperty<CapitalStyle> CAPITAL = EnumProperty.create("capital", CapitalStyle.class);
+    public static final EnumProperty<BaseStyle> BASE = EnumProperty.create("base", BaseStyle.class);
     // Runtime model choices: every orientation reuses the same baked child models.
-    public static final EnumProperty<Orientation> CAPITAL_ORIENTATION = EnumProperty.of("capital_orientation", Orientation.class);
-    public static final EnumProperty<Orientation> BASE_ORIENTATION = EnumProperty.of("base_orientation", Orientation.class);
+    public static final EnumProperty<Orientation> CAPITAL_ORIENTATION = EnumProperty.create("capital_orientation", Orientation.class);
+    public static final EnumProperty<Orientation> BASE_ORIENTATION = EnumProperty.create("base_orientation", Orientation.class);
 
-    private static final VoxelShape BASE_SHAPE = VoxelShapes.union(
-            VoxelShapes.cuboid(0.0, 0.0, 0.0, 1.0, 2.0/16.0, 1.0),
-            VoxelShapes.cuboid(0.1, 2.0/16.0, 0.1, 0.9, 6.0/16.0, 0.9),
-            VoxelShapes.cuboid(0.15, 6.0/16.0, 0.15, 0.85, 1.0, 0.85)
+    private static final VoxelShape BASE_SHAPE = Shapes.or(
+            Shapes.create(0.0, 0.0, 0.0, 1.0, 2.0/16.0, 1.0),
+            Shapes.create(0.1, 2.0/16.0, 0.1, 0.9, 6.0/16.0, 0.9),
+            Shapes.create(0.15, 6.0/16.0, 0.15, 0.85, 1.0, 0.85)
     );
 
     // If your plinth has different collision/outline later, swap this constant.
     private static final VoxelShape PLINTH_SHAPE = BASE_SHAPE;
 
     private static final VoxelShape PILLAR_SHAPE =
-            VoxelShapes.cuboid(0.15, 0.0, 0.15, 0.85, 1.0, 0.85);
+            Shapes.create(0.15, 0.0, 0.15, 0.85, 1.0, 0.85);
 
-    private static final VoxelShape CAPITAL_SHAPE = VoxelShapes.union(
-            VoxelShapes.cuboid(0.15, 0.0, 0.15, 0.85, 10.0/16.0, 0.85),
-            VoxelShapes.cuboid(0.1, 10.0/16.0, 0.1, 0.9, 14.0/16.0, 0.9),
-            VoxelShapes.cuboid(0.0, 14.0/16.0, 0.0, 1.0, 1.0, 1.0)
+    private static final VoxelShape CAPITAL_SHAPE = Shapes.or(
+            Shapes.create(0.15, 0.0, 0.15, 0.85, 10.0/16.0, 0.85),
+            Shapes.create(0.1, 10.0/16.0, 0.1, 0.9, 14.0/16.0, 0.9),
+            Shapes.create(0.0, 14.0/16.0, 0.0, 1.0, 1.0, 1.0)
     );
 
     private static final VoxelShape GOTHIC_COLUMN_SHAPE = makeGothicColumnShape();
     private static final VoxelShape GOTHIC_BARE_TOP_SHAPE = makeGothicBareTopShape();
 
-    public ColumnBlock(Settings settings) {
-        super(settings);
-        this.setDefaultState(
-                this.stateManager.getDefaultState()
-                        .with(PART, ColumnPart.BASE)
-                        .with(CAPITAL, CapitalStyle.GEORGIAN)
-                        .with(BASE, BaseStyle.FULL)
-                        .with(CAPITAL_ORIENTATION, Orientation.STRAIGHT)
-                        .with(BASE_ORIENTATION, Orientation.STRAIGHT)
+    public ColumnBlock(Properties properties) {
+        super(properties);
+        this.registerDefaultState(
+                this.stateDefinition.any()
+                        .setValue(PART, ColumnPart.BASE)
+                        .setValue(CAPITAL, CapitalStyle.GEORGIAN)
+                        .setValue(BASE, BaseStyle.FULL)
+                        .setValue(CAPITAL_ORIENTATION, Orientation.STRAIGHT)
+                        .setValue(BASE_ORIENTATION, Orientation.STRAIGHT)
         );
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(PART, CAPITAL, BASE, CAPITAL_ORIENTATION, BASE_ORIENTATION);
     }
 
     @Override
-    public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos,
-                              PlayerEntity player, Hand hand, BlockHitResult hit) {
-        ItemStack held = player.getStackInHand(hand);
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
+                              Player player, InteractionHand hand, BlockHitResult hit) {
+        ItemStack held = player.getItemInHand(hand);
 
-        if (held.isOf(Items.DEBUG_STICK)) {
-            if (player.isSneaking()) {
-                if (world.isClient) {
-                    return ItemActionResult.SUCCESS;
+        if (held.is(Items.DEBUG_STICK)) {
+            if (player.isShiftKeyDown()) {
+                if (world.isClientSide()) {
+                    return InteractionResult.SUCCESS;
                 }
 
                 boolean locked = toggleManualLock(world, pos);
-                player.sendMessage(Text.literal("Column mode: " + (locked ? "manual" : "auto")), true);
+                player.sendOverlayMessage(Component.literal("Column mode: " + (locked ? "manual" : "auto")));
 
                 if (!locked) {
                     BlockState updated = recompute(state, world, pos);
                     if (!updated.equals(state)) {
-                        world.setBlockState(pos, updated, Block.NOTIFY_ALL);
+                        world.setBlock(pos, updated, Block.UPDATE_ALL);
                     }
-                    updateNeighbor(world, pos.up());
-                    updateNeighbor(world, pos.down());
+                    neighborChanged(world, pos.above());
+                    neighborChanged(world, pos.below());
                 }
 
-                return ItemActionResult.CONSUME;
+                return InteractionResult.CONSUME;
             }
 
             // Allow vanilla debug stick to handle property cycling.
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
-        if (hit.getSide().getAxis() == Direction.Axis.Y || isHoldingBlock(player)) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        if (hit.getDirection().getAxis() == Direction.Axis.Y || isHoldingBlock(player)) {
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
-        if (player.isSneaking()) {
+        if (player.isShiftKeyDown()) {
             if (!held.isEmpty()) {
-                return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+                return InteractionResult.TRY_WITH_EMPTY_HAND;
             }
-            if (!world.isClient) {
+            if (!world.isClientSide()) {
                 if (ColumnComponents.turnsTogether(state)) {
                     turnColumn(state, world, pos, player);
                 } else {
@@ -123,93 +123,93 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
                     var property = head ? CAPITAL_ORIENTATION : BASE_ORIENTATION;
                     BlockPos bottom = findBottom(world, pos);
                     BlockPos top = findTop(world, pos);
-                    Orientation next = world.getBlockState(head ? top : bottom).get(property).next();
-                    updateStack(state, world, bottom, top, s -> s.with(property, next));
+                    Orientation next = world.getBlockState(head ? top : bottom).getValue(property).next();
+                    updateStack(state, world, bottom, top, s -> s.setValue(property, next));
                     reportOrientation(player, property.getName(), next);
                 }
             }
-            return ItemActionResult.success(world.isClient);
+            return InteractionResult.SUCCESS;
         }
 
         ColumnToggleTarget target = getToggleTarget(state, hit);
         if (isGothicColumn(state) && target == ColumnToggleTarget.BASE) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
-        if (!world.isClient) {
+        if (!world.isClientSide()) {
             BlockPos bottom = findBottom(world, pos);
             BlockPos top = findTop(world, pos);
             if (target == ColumnToggleTarget.CAPITAL) {
                 BlockState topState = world.getBlockState(top);
-                CapitalStyle next = topState.get(CAPITAL).next(isCircularColumn(topState));
-                updateStack(state, world, bottom, top, s -> s.with(CAPITAL, next));
+                CapitalStyle next = topState.getValue(CAPITAL).next(isCircularColumn(topState));
+                updateStack(state, world, bottom, top, s -> s.setValue(CAPITAL, next));
             } else {
-                BaseStyle next = world.getBlockState(bottom).get(BASE).next();
-                updateStack(state, world, bottom, top, s -> s.with(BASE, next));
+                BaseStyle next = world.getBlockState(bottom).getValue(BASE).next();
+                updateStack(state, world, bottom, top, s -> s.setValue(BASE, next));
             }
         }
-        return ItemActionResult.SUCCESS;
+        return InteractionResult.SUCCESS;
     }
 
     /** Shared by the empty-hand control and the debug stick on square and Gothic stacks. */
-    public void turnColumn(BlockState state, WorldAccess world, BlockPos pos, PlayerEntity player) {
+    public void turnColumn(BlockState state, LevelAccessor world, BlockPos pos, Player player) {
         Orientation next = ColumnComponents.orientation(state).next();
         updateStack(state, world, findBottom(world, pos), findTop(world, pos),
-                s -> s.with(CAPITAL_ORIENTATION, next).with(BASE_ORIENTATION, next));
+                s -> s.setValue(CAPITAL_ORIENTATION, next).setValue(BASE_ORIENTATION, next));
         reportOrientation(player, "orientation", next);
     }
 
-    private static void reportOrientation(PlayerEntity player, String property, Orientation next) {
-        player.sendMessage(Text.translatable("message.erydon.column." + property,
-                Text.translatable("option.erydon.column.orientation." + next.asString())), true);
+    private static void reportOrientation(Player player, String property, Orientation next) {
+        player.sendOverlayMessage(Component.translatable("message.erydon.column." + property,
+                Component.translatable("option.erydon.column.orientation." + next.getSerializedName())));
     }
 
     // Minecraft can try both hands for one click, including after a blocked placement.
-    static boolean isHoldingBlock(PlayerEntity player) {
-        return player.getStackInHand(Hand.MAIN_HAND).getItem() instanceof BlockItem
-                || player.getStackInHand(Hand.OFF_HAND).getItem() instanceof BlockItem;
+    static boolean isHoldingBlock(Player player) {
+        return player.getItemInHand(InteractionHand.MAIN_HAND).getItem() instanceof BlockItem
+                || player.getItemInHand(InteractionHand.OFF_HAND).getItem() instanceof BlockItem;
     }
 
     protected boolean stacksWith(BlockState anchor, BlockState candidate) {
-        return candidate.isOf(this);
+        return candidate.is(this);
     }
 
-    private BlockPos findBottom(WorldAccess world, BlockPos pos) {
+    private BlockPos findBottom(LevelAccessor world, BlockPos pos) {
         BlockState anchor = world.getBlockState(pos);
         BlockPos cur = pos;
-        while (stacksWith(anchor, world.getBlockState(cur.down()))) {
-            cur = cur.down();
+        while (stacksWith(anchor, world.getBlockState(cur.below()))) {
+            cur = cur.below();
         }
         return cur;
     }
 
-    private BlockPos findTop(WorldAccess world, BlockPos pos) {
+    private BlockPos findTop(LevelAccessor world, BlockPos pos) {
         BlockState anchor = world.getBlockState(pos);
         BlockPos cur = pos;
-        while (stacksWith(anchor, world.getBlockState(cur.up()))) {
-            cur = cur.up();
+        while (stacksWith(anchor, world.getBlockState(cur.above()))) {
+            cur = cur.above();
         }
         return cur;
     }
 
-    private void updateStack(BlockState anchor, WorldAccess world, BlockPos bottom, BlockPos top,
+    private void updateStack(BlockState anchor, LevelAccessor world, BlockPos bottom, BlockPos top,
                              java.util.function.UnaryOperator<BlockState> change) {
         for (int y = bottom.getY(); y <= top.getY(); y++) {
             BlockPos p = new BlockPos(bottom.getX(), y, bottom.getZ());
             BlockState current = world.getBlockState(p);
             if (stacksWith(anchor, current)) {
-                world.setBlockState(p, change.apply(current), Block.NOTIFY_ALL);
+                world.setBlock(p, change.apply(current), Block.UPDATE_ALL);
             }
         }
     }
 
     // Placement: isolated -> PLINTH, otherwise follow normal stack rules
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        World world = ctx.getWorld();
-        BlockPos pos = ctx.getBlockPos();
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        Level world = ctx.getLevel();
+        BlockPos pos = ctx.getClickedPos();
 
-        return placementBetween(getDefaultState(), world.getBlockState(pos.down()),
-                world.getBlockState(pos.up()), false);
+        return placementBetween(defaultBlockState(), world.getBlockState(pos.below()),
+                world.getBlockState(pos.above()), false);
     }
 
     protected final BlockState placementBetween(BlockState initial, BlockState below, BlockState above,
@@ -218,63 +218,65 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
         boolean sameAbove = stacksWith(initial, above);
 
         BlockState placement = initial
-                .with(PART, RecalcSelection.automaticPart(sameBelow, sameAbove));
+                .setValue(PART, RecalcSelection.automaticPart(sameBelow, sameAbove));
         if (sameBelow || sameAbove) {
             BlockState neighbour = sameAbove && (preferAbove || !sameBelow) ? above : below;
-            placement = placement.with(CAPITAL_ORIENTATION, neighbour.get(CAPITAL_ORIENTATION))
-                    .with(BASE_ORIENTATION, neighbour.get(BASE_ORIENTATION));
+            placement = placement.setValue(CAPITAL_ORIENTATION, neighbour.getValue(CAPITAL_ORIENTATION))
+                    .setValue(BASE_ORIENTATION, neighbour.getValue(BASE_ORIENTATION));
         }
         return placement;
     }
 
     @Override
-    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
-        if (!oldState.isOf(this)) {
+    public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
+        if (!oldState.is(this)) {
             clearManualLock(world, pos);
         }
 
         // Settle self based on neighbors unless this stack position is manual-locked.
         BlockState updated = recompute(state, world, pos);
         if (updated != state) {
-            world.setBlockState(pos, updated, Block.NOTIFY_ALL);
+            world.setBlock(pos, updated, Block.UPDATE_ALL);
         }
         // Promote/demote neighbors so the stack stabilizes in one tick
-        updateNeighbor(world, pos.up());
-        updateNeighbor(world, pos.down());
+        neighborChanged(world, pos.above());
+        neighborChanged(world, pos.below());
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state, Direction dir, BlockState neighborState,
-                                                WorldAccess world, BlockPos pos, BlockPos neighborPos) {
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction dir,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
         // Recompute whenever a vertical neighbor changes (unless mode=manual)
         return dir.getAxis() == Direction.Axis.Y ? recompute(state, world, pos) : state;
     }
 
     // When broken/replaced, update vertical neighbors so the new top/bottom resolve correctly
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        if (!state.isOf(newState.getBlock())) {
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        if (!state.is(newState.getBlock())) {
             clearManualLock(world, pos);
-            updateNeighbor(world, pos.up());
-            updateNeighbor(world, pos.down());
+            neighborChanged(world, pos.above());
+            neighborChanged(world, pos.below());
         }
-        super.onStateReplaced(state, world, pos, newState, moved);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 
-    private void updateNeighbor(World world, BlockPos pos) {
+    private void neighborChanged(Level world, BlockPos pos) {
         BlockState s = world.getBlockState(pos);
-        if (s.isOf(this)) {
+        if (s.is(this)) {
             BlockState ns = recompute(s, world, pos);
             if (ns != s) {
-                world.setBlockState(pos, ns, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                world.setBlock(pos, ns, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
             }
         }
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this)) {
+        if (!seedState.is(this)) {
             return ClusterRecalcResult.none();
         }
 
@@ -294,22 +296,22 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
         }
 
         for (BlockPos pos : component) {
-            updateNeighbor(world, pos);
+            neighborChanged(world, pos);
         }
         return new ClusterRecalcResult(component, true);
     }
 
     /** Decide PLINTH/BASE/PILLAR/CAPITAL using same-block neighbors only unless manual-locked. */
-    private BlockState recompute(BlockState state, WorldAccess world, BlockPos pos) {
-        if (world instanceof World blockWorld && blockWorld.isClient) {
+    private BlockState recompute(BlockState state, net.minecraft.world.level.LevelReader world, BlockPos pos) {
+        if (world instanceof Level blockWorld && blockWorld.isClientSide()) {
             return state;
         }
         if (isManualLocked(world, pos)) {
             return state; // allow Debug Stick cycling to persist
         }
 
-        boolean sameBelow = stacksWith(state, world.getBlockState(pos.down()));
-        boolean sameAbove = stacksWith(state, world.getBlockState(pos.up()));
+        boolean sameBelow = stacksWith(state, world.getBlockState(pos.below()));
+        boolean sameAbove = stacksWith(state, world.getBlockState(pos.above()));
 
         return withRecalculatedPart(state, sameBelow, sameAbove);
     }
@@ -318,25 +320,25 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
         // /erydon recalc may rebuild the structural part, but player-selected
         // capital and base options must survive unchanged.
         RecalcSelection selection = RecalcSelection.preservingOptions(
-                state.get(CAPITAL), state.get(BASE), sameBelow, sameAbove);
-        return state.with(PART, selection.part())
-                .with(CAPITAL, selection.capital())
-                .with(BASE, selection.base());
+                state.getValue(CAPITAL), state.getValue(BASE), sameBelow, sameAbove);
+        return state.setValue(PART, selection.part())
+                .setValue(CAPITAL, selection.capital())
+                .setValue(BASE, selection.base());
     }
 
     private VoxelShape cullingShapeFor(BlockState s) {
         if (isGothicColumn(s)) {
-            if (s.get(PART) == ColumnPart.CAPITAL && !s.get(CAPITAL).hasCapital()) {
+            if (s.getValue(PART) == ColumnPart.CAPITAL && !s.getValue(CAPITAL).hasCapital()) {
                 return GOTHIC_BARE_TOP_SHAPE;
             }
             return GOTHIC_COLUMN_SHAPE;
         }
 
-        if (s.get(PART) == ColumnPart.CAPITAL && !s.get(CAPITAL).hasCapital()) {
+        if (s.getValue(PART) == ColumnPart.CAPITAL && !s.getValue(CAPITAL).hasCapital()) {
             return PILLAR_SHAPE;
         }
 
-        switch (s.get(PART)) {
+        switch (s.getValue(PART)) {
             case PLINTH: return PLINTH_SHAPE;
             case BASE: return BASE_SHAPE;
             case PILLAR: return PILLAR_SHAPE;
@@ -346,29 +348,29 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
     }
 
     private ColumnToggleTarget getToggleTarget(BlockState state, BlockHitResult hit) {
-        if (state.get(PART) == ColumnPart.BASE) {
+        if (state.getValue(PART) == ColumnPart.BASE) {
             return ColumnToggleTarget.BASE;
         }
-        if (state.get(PART) == ColumnPart.CAPITAL) {
+        if (state.getValue(PART) == ColumnPart.CAPITAL) {
             return ColumnToggleTarget.CAPITAL;
         }
 
-        double localY = hit.getPos().y - hit.getBlockPos().getY();
+        double localY = hit.getLocation().y - hit.getBlockPos().getY();
         return localY <= 0.45 ? ColumnToggleTarget.BASE : ColumnToggleTarget.CAPITAL;
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext ctx) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext ctx) {
         return authoredShape(state);
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext ctx) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext ctx) {
         return authoredShape(state);
     }
 
     @Override
-    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+    public VoxelShape getOcclusionShape(BlockState state) {
         return cullingShapeFor(state);
     }
 
@@ -380,7 +382,7 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
         return ColumnComponents.orientation(state) == Orientation.DIAGONAL;
     }
 
-    public enum ColumnPart implements StringIdentifiable {
+    public enum ColumnPart implements StringRepresentable {
         PLINTH("plinth"),
         BASE("base"),
         PILLAR("pillar"),
@@ -388,7 +390,7 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
 
         private final String name;
         ColumnPart(String n) { this.name = n; }
-        @Override public String asString() { return name; }
+        @Override public String getSerializedName() { return name; }
         @Override public String toString() { return name; }
     }
 
@@ -411,7 +413,7 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
         }
     }
 
-    public enum CapitalStyle implements StringIdentifiable {
+    public enum CapitalStyle implements StringRepresentable {
         GEORGIAN("georgian"),
         GUILLOCHE("guilloche"),
         NARROW("narrow"),
@@ -419,7 +421,7 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
 
         private final String name;
         CapitalStyle(String n) { this.name = n; }
-        @Override public String asString() { return name; }
+        @Override public String getSerializedName() { return name; }
         @Override public String toString() { return name; }
 
         public boolean hasCapital() {
@@ -440,13 +442,13 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
         }
     }
 
-    public enum BaseStyle implements StringIdentifiable {
+    public enum BaseStyle implements StringRepresentable {
         FULL("full"),
         NARROW("narrow");
 
         private final String name;
         BaseStyle(String n) { this.name = n; }
-        @Override public String asString() { return name; }
+        @Override public String getSerializedName() { return name; }
         @Override public String toString() { return name; }
 
         public BaseStyle next() {
@@ -454,7 +456,7 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
         }
     }
 
-    public enum Orientation implements StringIdentifiable {
+    public enum Orientation implements StringRepresentable {
         STRAIGHT("straight", 0),
         DIAGONAL("diagonal", 45);
 
@@ -466,7 +468,7 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
             this.degrees = degrees;
         }
 
-        @Override public String asString() { return name; }
+        @Override public String getSerializedName() { return name; }
         @Override public String toString() { return name; }
         public int degrees() { return degrees; }
         public Orientation next() { return this == STRAIGHT ? DIAGONAL : STRAIGHT; }
@@ -477,15 +479,15 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
         CAPITAL
     }
 
-    private static boolean isManualLocked(WorldAccess world, BlockPos pos) {
-        return ClusterManualLockState.isLocked(world, MANUAL_LOCK_SCOPE, pos);
+    private static boolean isManualLocked(net.minecraft.world.level.LevelReader world, BlockPos pos) {
+        return world instanceof net.minecraft.server.level.ServerLevel level && ClusterManualLockState.isLocked(level, MANUAL_LOCK_SCOPE, pos);
     }
 
-    private static boolean toggleManualLock(World world, BlockPos pos) {
+    private static boolean toggleManualLock(Level world, BlockPos pos) {
         return ClusterManualLockState.toggleLocked(world, MANUAL_LOCK_SCOPE, pos);
     }
 
-    private static void clearManualLock(World world, BlockPos pos) {
+    private static void clearManualLock(Level world, BlockPos pos) {
         if (ClusterManualLockState.isPreservedForSwap(pos)) {
             return;
         }
@@ -493,44 +495,44 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
     }
 
     private static boolean isCircularColumn(BlockState state) {
-        return Registries.BLOCK.getId(state.getBlock()).getPath().contains("column_circular");
+        return BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath().contains("column_circular");
     }
 
     private static boolean isGothicColumn(BlockState state) {
-        return Registries.BLOCK.getId(state.getBlock()).getPath().contains("column_gothic");
+        return BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath().contains("column_gothic");
     }
 
     private static VoxelShape makeGothicColumnShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.109375, 0, 0.125, 0.890625, 1, 0.875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.060914375, 0, 0.573493125, 0.427301875, 1, 0.939878125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.572888125, 0, 0.05915125, 0.9392725, 1, 0.42553875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.572888125, 0, 0.57446125, 0.9392725, 1, 0.94084875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.060914375, 0, 0.060121875, 0.427301875, 1, 0.426506875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.109375, 0, 0.125, 0.890625, 1, 0.875));
+        shape = Shapes.or(shape, Shapes.create(0.060914375, 0, 0.573493125, 0.427301875, 1, 0.939878125));
+        shape = Shapes.or(shape, Shapes.create(0.572888125, 0, 0.05915125, 0.9392725, 1, 0.42553875));
+        shape = Shapes.or(shape, Shapes.create(0.572888125, 0, 0.57446125, 0.9392725, 1, 0.94084875));
+        shape = Shapes.or(shape, Shapes.create(0.060914375, 0, 0.060121875, 0.427301875, 1, 0.426506875));
         return shape;
     }
 
     private static VoxelShape makeGothicBareTopShape() {
         // Five shaft lobes from the rotated raw pillar's authored footprints.
         // Existing base/head/middle approximations remain unchanged.
-        return VoxelShapes.union(
-                VoxelShapes.cuboid(0.1815, 0, 0.180234375, 0.81836375, 1, 0.817098125),
-                VoxelShapes.cuboid(0.63040772, 0, 0.129699990, 0.869231931, 1, 0.368524080),
-                VoxelShapes.cuboid(0.63040772, 0, 0.631475920, 0.869231931, 1, 0.870300010),
-                VoxelShapes.cuboid(0.130768069, 0, 0.129699990, 0.3695925, 1, 0.368524080),
-                VoxelShapes.cuboid(0.130768069, 0, 0.631475920, 0.3695925, 1, 0.870300010));
+        return Shapes.or(
+                Shapes.create(0.1815, 0, 0.180234375, 0.81836375, 1, 0.817098125),
+                Shapes.create(0.63040772, 0, 0.129699990, 0.869231931, 1, 0.368524080),
+                Shapes.create(0.63040772, 0, 0.631475920, 0.869231931, 1, 0.870300010),
+                Shapes.create(0.130768069, 0, 0.129699990, 0.3695925, 1, 0.368524080),
+                Shapes.create(0.130768069, 0, 0.631475920, 0.3695925, 1, 0.870300010));
     }
 
-    private Set<BlockPos> collectVerticalComponent(WorldAccess world, BlockPos seed, boolean locked) {
+    private Set<BlockPos> collectVerticalComponent(LevelAccessor world, BlockPos seed, boolean locked) {
         Set<BlockPos> component = new LinkedHashSet<>();
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this) || isManualLocked(world, seed) != locked) {
+        if (!seedState.is(this) || isManualLocked(world, seed) != locked) {
             return component;
         }
 
         BlockPos bottom = seed;
         while (true) {
-            BlockPos next = bottom.down();
+            BlockPos next = bottom.below();
             BlockState nextState = ClusterRecalcSafety.getBlockState(world, next);
             if (!stacksWith(seedState, nextState) || isManualLocked(world, next) != locked) {
                 break;
@@ -538,7 +540,7 @@ public class ColumnBlock extends Block implements ClusterRebuildableBlock {
             bottom = next;
         }
 
-        for (BlockPos current = bottom; ; current = current.up()) {
+        for (BlockPos current = bottom; ; current = current.above()) {
             BlockState currentState = ClusterRecalcSafety.getBlockState(world, current);
             if (!stacksWith(seedState, currentState) || isManualLocked(world, current) != locked) {
                 break;

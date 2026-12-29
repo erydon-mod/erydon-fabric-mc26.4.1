@@ -87,6 +87,12 @@ tasks.register('auditErydonDynamicModels') {
             def idPath = value.substring('erydon:'.length())
             idPath.startsWith('block/') ? idPath : null
         }
+        // Permanent aliases still read authored model resources under their original paths.
+        def legacyPaths = [:]
+        file('src/main/resources/data/erydon/id_migration.tsv').eachLine('UTF-8') { line ->
+            def row = line.split('\t', -1)
+            if (row.size() >= 4 && row[1] == 'PERMANENT_ALIAS') legacyPaths[row[3]] = row[2]
+        }
         def isAged = { String blockPath ->
             blockPath == 'aged'
                     || blockPath.startsWith('aged_')
@@ -279,12 +285,19 @@ tasks.register('auditErydonDynamicModels') {
 
         def clientSource = file('src/main/java/com/oliver/erydon/ErydonClient.java').getText('UTF-8')
         def registeredPlugins = new TreeSet<String>()
-        def registeredMatcher = clientSource =~ /ModelLoadingPlugin\.register\(new\s+([A-Za-z0-9_]+)\(\)\)/
-        registeredMatcher.each { match -> registeredPlugins << match[1] }
-        def preparableRegisteredMatcher = clientSource =~ /PreparableModelLoadingPlugin\.register\([^,]+,\s*new\s+([A-Za-z0-9_]+)\(\)\)/
-        preparableRegisteredMatcher.each { match -> registeredPlugins << match[1] }
-        def preparableLambdaRegisteredMatcher = clientSource =~ /(?s)PreparableModelLoadingPlugin\.register\([^,]+,\s*\([^)]*\)\s*->\s*new\s+([A-Za-z0-9_]+)\([^)]*\)\s*\.onInitializeModelLoader\([^)]*\)\s*\)/
-        preparableLambdaRegisteredMatcher.each { match -> registeredPlugins << match[1] }
+        // Preparable registrations can include lambdas with several comma-separated
+        // arguments. Match a whole registration before examining its constructor.
+        def registrations = clientSource =~ /(?s)\b(?:Preparable)?ModelLoadingPlugin\.register\s*\((.*?)\)\s*;/
+        registrations.each { match ->
+            (match[1] =~ /\bnew\s+(?:[\w.]+\.)?(\w+Plugin)\s*\(/).each { ctor ->
+                registeredPlugins << ctor[1]
+            }
+        }
+        (clientSource =~ /\b(\w+)\.register\(\);/).each { helper ->
+            if (sourceText(helper[1] + '.java').contains('ModelLoadingPlugin.register(')) {
+                registeredPlugins << helper[1]
+            }
+        }
         def allPluginSources = filesUnder(javaModelRoot) { it.name.endsWith('ModelLoadingPlugin.java') }.collect { it.name.substring(0, it.name.length() - '.java'.length()) }.sort()
         def unregisteredPluginSources = allPluginSources.findAll { !registeredPlugins.contains(it) }
 
@@ -309,7 +322,7 @@ tasks.register('auditErydonDynamicModels') {
                         folderMatches: { String path -> path.startsWith('block/slope/') || path.startsWith('block/internal/wrapped/') && slopeFamily(path) != null },
                         familyParent: { String parent -> parent != null && parent.startsWith('erydon:block/slope/') },
                         expectedModels: { String blockId -> [] },
-                        note: 'No active addModels call; slope geometry/items are custom-rendered from lightweight wrapped anchors.'
+                        note: 'No active addModel call; slope geometry/items are custom-rendered from lightweight wrapped anchors.'
                 ],
                 [
                         key: 'arch_romanesque',
@@ -354,7 +367,7 @@ tasks.register('auditErydonDynamicModels') {
                             def base = stripAged(blockId)
                             gothicArchSuffixes.collect { suffix -> 'block/arch/gothic/' + withAged(base, suffix, aged) }
                         },
-                        note: 'Placed blockstates are wrapped anchors; components and item icons are supplied through the raw 1.21-style authoring loader.'
+                        note: 'Placed blockstates are wrapped anchors; components and item icons are supplied through the raw cuboid model loader.'
                 ],
                 [
                         key: 'arch_georgian',
@@ -427,7 +440,7 @@ tasks.register('auditErydonDynamicModels') {
                             def suffixes = style == 'georgian' ? alcoveSuffixes + georgianAlcoveBodySuffixes : alcoveSuffixes
                             suffixes.collect { suffix -> "block/alcove/${style}/" + withAged(base, suffix, aged) }
                         },
-                        note: 'Placed blockstates are wrapped anchors; component and icon models are supplied through the raw 1.21-style authoring loader.'
+                        note: 'Placed blockstates are wrapped anchors; component and icon models are supplied through the raw cuboid model loader.'
                 ],
                 [
                         key: 'surround',
@@ -488,8 +501,9 @@ tasks.register('auditErydonDynamicModels') {
                                     || parent.startsWith('erydon:block/glazing/layer/'))
                         },
                         expectedModels: { String blockId ->
-                            def aged = isAged(blockId)
-                            def base = stripAged(blockId)
+                            def resource = legacyPaths[blockId] ?: blockId
+                            def aged = resource.endsWith('_aged')
+                            def base = aged ? resource.substring(0, resource.length() - '_aged'.length()) : resource
                             def root = layerVerticalModelRoot(base)
                             (1..8).collect { layers -> "${root}${base}_depth${layers * 2}${aged ? '_aged' : ''}" }
                         },
@@ -500,7 +514,11 @@ tasks.register('auditErydonDynamicModels') {
                         label: 'Columns',
                         plugin: 'ErydonFamilyModelLoadingPlugin',
                         bakedSources: ['ColumnBakedModel.java'],
-                        matches: { String blockId -> blockId.contains('column_circular') || blockId.contains('column_gothic') || blockId.contains('column_square') },
+                        matches: { String blockId ->
+                            // Double columns and pilasters use their own mesh bakers.
+                            !blockId.endsWith('_column_circular_double') && !blockId.endsWith('_column_circular_pilaster') &&
+                                    (blockId.contains('column_circular') || blockId.contains('column_gothic') || blockId.contains('column_square'))
+                        },
                         folderMatches: { String path -> path.startsWith('block/column/') },
                         familyParent: { String parent -> parent != null && parent.startsWith('erydon:block/column/') },
                         expectedModels: { String blockId ->
@@ -544,7 +562,7 @@ tasks.register('auditErydonDynamicModels') {
                         folderMatches: { String path -> path.startsWith('block/cover/cover/') },
                         familyParent: { String parent -> parent != null && parent.startsWith('erydon:block/cover/') },
                         expectedModels: { String blockId -> [] },
-                        note: 'No addModels call; plugin wraps the existing cover JSON to keep smooth lighting.'
+                        note: 'No addModel call; plugin wraps the existing cover JSON to keep smooth lighting.'
                 ]
         ]
 
@@ -568,7 +586,8 @@ tasks.register('auditErydonDynamicModels') {
             }
             def expectedUnique = expectedRaw as TreeSet<String>
             def pluginSource = sourceText(spec.plugin + '.java')
-            def dedupesExtraModels = pluginSource.contains('new LinkedHashSet') || pluginSource.contains('Set<Identifier>')
+            def dedupesExtraModels = pluginSource.contains('ModelParts.register(') &&
+                    sourceText('ModelParts.java').contains('LinkedHashSet<>(models.get())')
             def skipsCorniceExtraModels = spec.key == 'ceiling_coffered' && pluginSource.contains('isCorniceModel')
             def requestedCandidates = skipsCorniceExtraModels
                     ? expectedRaw.findAll { modelPath -> !modelPath.startsWith('block/cornice/') }
@@ -662,20 +681,20 @@ tasks.register('auditErydonDynamicModels') {
         lines << 'Mode: read-only audit; no assets, models, blockstates, tags, or resource packs are changed by this task.'
         lines << ''
         lines << 'Short read'
-        lines << "- Registered active dynamic plugins: ${registeredPlugins.size()}"
+        lines << "- Dynamic plugin registrations in client sources: ${registeredPlugins.size()}"
         lines << "- Unregistered legacy plugin source files: ${unregisteredPluginSources.isEmpty() ? 'none' : unregisteredPluginSources.join(', ')}"
         lines << "- Dynamic family block IDs scanned: ${familyRows.sum { it.blocks.size() } ?: 0}"
         lines << "- Placed dynamic blockstates using internal/wrapped anchors: ${totalWrappedBlockstates}"
-        lines << "- Explicit extraModels requested by active non-slope plugins: raw candidates ${totalExpectedRaw}, actual requested ${totalRequestedRaw}, unique requested ${totalRequestedUnique.size()}, missing ${totalMissingRequested.size()}"
-        lines << "- Duplicate/shared addModels calls avoided: ${totalDuplicatesPrevented}; remaining duplicate requested IDs across families: ${totalRequestedRaw - totalRequestedUnique.size()}"
+        lines << "- Estimated extra model registrations by active non-slope plugins: raw candidates ${totalExpectedRaw}, deduplicated ${totalRequestedRaw}, unique requested ${totalRequestedUnique.size()}, missing ${totalMissingRequested.size()}"
+        lines << "- Duplicate/shared addModel calls avoided: ${totalDuplicatesPrevented}; remaining duplicate requested IDs across families: ${totalRequestedRaw - totalRequestedUnique.size()}"
         lines << "- Families with fallback-only item rendering: ${shortList(fallbackOnlyFamilies, 9)}"
         lines << "- Families with custom item rendering: ${shortList(customItemFamilies, 9)}"
         lines << ''
         lines << 'Interpretation'
         lines << '- The blockstate optimisation is visible here: most dynamic placed blocks now point at internal/wrapped anchors.'
-        lines << '- Non-slope extraModels are probably live rendering inputs, not obvious deletion targets.'
-        lines << '- The safer E work is to find item/delegate anchors and duplicated addModels registrations before any model cleanup.'
-        lines << '- Slopes remain separate: the active slope plugin has no addModels call and uses custom item/world rendering.'
+        lines << '- Components registered with ModelParts supply geometry for the baked model wrappers.'
+        lines << '- Item definitions are generated from models/item. Item modes below describe the handlers in the model classes.'
+        lines << '- Slopes remain separate: the active slope plugin has no addModel call and uses custom item/world rendering.'
         lines << ''
         lines << 'Family summary'
         lines << 'family | plugin registered | block IDs | wrapped blockstates | direct/old blockstates | item models | item wrapped | item family/heavy | item other | raw extraModels | requested extraModels | unique requested | present | missing | duplicate adds | duplicate/shared avoided | folder models not explicit extraModels | item mode'

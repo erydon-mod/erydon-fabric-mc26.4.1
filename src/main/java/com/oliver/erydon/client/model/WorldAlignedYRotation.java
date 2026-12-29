@@ -1,13 +1,11 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.model.SpriteFinder;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.sprite.SpriteFinder;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.core.Direction;
 
 /**
  * Shared runtime Y rotation for CTM-enabled component models. Geometry, face
@@ -28,21 +26,21 @@ final class WorldAlignedYRotation implements RenderContext.QuadTransform {
         this.useBakedFace = useBakedFace;
     }
 
-    static void emit(RenderContext context, BakedModel model, int degrees) {
+    static void emit(RenderContext context, ErydonModel model, int degrees) {
         emit(context, model, degrees, false);
     }
 
-    static void emit(RenderContext context, BakedModel model, int degrees, boolean clearCullFace) {
+    static void emit(RenderContext context, ErydonModel model, int degrees, boolean clearCullFace) {
         emit(context, model, degrees, clearCullFace, false);
     }
 
     /** Clipping a 45-degree rib can change the longest-axis tie in the geometric
      * normal. Use its baked UV direction just as the editor does, leaving light alone. */
-    static void emitUsingBakedFace(RenderContext context, BakedModel model, int degrees) {
+    static void emitUsingBakedFace(RenderContext context, ErydonModel model, int degrees) {
         emit(context, model, degrees, false, true);
     }
 
-    private static void emit(RenderContext context, BakedModel model, int degrees,
+    private static void emit(RenderContext context, ErydonModel model, int degrees,
                              boolean clearCullFace, boolean useBakedFace) {
         if (model == null) {
             return;
@@ -97,11 +95,9 @@ final class WorldAlignedYRotation implements RenderContext.QuadTransform {
         return true;
     }
 
-    private Sprite findSprite(MutableQuadView quad) {
+    private TextureAtlasSprite findSprite(MutableQuadView quad) {
         if (spriteFinder == null) {
-            spriteFinder = SpriteFinder.get(MinecraftClient.getInstance()
-                    .getBakedModelManager()
-                    .getAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE));
+            spriteFinder = ModelParts.spriteFinder();
         }
         return spriteFinder.find(quad);
     }
@@ -156,7 +152,7 @@ final class WorldAlignedYRotation implements RenderContext.QuadTransform {
 
         Direction rotated = face;
         for (int i = 0; i < turns; i++) {
-            rotated = rotated.rotateYClockwise();
+            rotated = rotated.getClockWise();
         }
         return rotated;
     }

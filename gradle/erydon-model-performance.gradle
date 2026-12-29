@@ -18,7 +18,7 @@ tasks.register('auditErydonModelPerformance') {
     inputs.property('clientHeap', providers.gradleProperty('erydon.client.maxHeap').orElse('24G'))
     inputs.property('runLabel', providers.gradleProperty('erydon.modelPerformance.runLabel').orElse('baseline'))
     inputs.property('versions', [System.getProperty('java.version'), gradle.gradleVersion,
-            project.minecraft_version, project.yarn_mappings, project.loader_version, project.fabric_api_version])
+            project.minecraft_version, 'official', project.loader_version, project.fabric_api_version])
     outputs.files(['erydon-model-performance.json', 'erydon-model-performance.csv', 'erydon-model-performance-history.jsonl']
             .collect { layout.buildDirectory.file("reports/${it}") })
     // Explicit measurement requests still take a fresh timing sample, including repeated runs with a label.
@@ -426,7 +426,7 @@ tasks.register('auditErydonModelPerformance') {
                         javaVersion: System.getProperty('java.version'),
                         gradleVersion: gradle.gradleVersion,
                         minecraftVersion: project.findProperty('minecraft_version'),
-                        yarnMappings: project.findProperty('yarn_mappings'),
+                        mappings: 'official',
                         fabricLoader: project.findProperty('loader_version'),
                         fabricApi: project.findProperty('fabric_api_version'),
                         loom: '1.8.9',

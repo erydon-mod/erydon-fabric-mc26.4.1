@@ -2,7 +2,7 @@
   "schema_version": 1,
   "sources": [
     {
-      "id": "erydon-native-mc1.21.1",
+      "id": "erydon-native-mc26.4.1",
       "tier": "native",
       "root": "../src/main/resources",
       "namespaces": [

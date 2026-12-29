@@ -10,14 +10,14 @@ import com.oliver.erydon.block.CircularPilasterBlock;
 import com.oliver.erydon.block.ColumnBlock;
 import com.oliver.erydon.block.EktabronBlock;
 import com.oliver.erydon.block.WindowArchBlock;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -46,17 +46,17 @@ public final class ArchShapeCaches {
         if (!singleShape && family != ArchRomanesqueBlock.class && family != ArchModernBlock.class
                 && family != ArchGothicBlock.class && family != ArchGeorgianBlock.class)
             return construct(state);
-        var view = EmptyBlockView.INSTANCE;
-        var pos = BlockPos.ORIGIN;
-        boolean opaque = state.isOpaque();
-        VoxelShape collision = block.getCollisionShape(state, view, pos, ShapeContext.absent());
+        var view = EmptyBlockGetter.INSTANCE;
+        var pos = BlockPos.ZERO;
+        boolean opaque = state.canOcclude();
+        VoxelShape collision = block.getCollisionShape(state, view, pos, CollisionContext.empty());
         // Some families use one interaction shape for all three queries. Vanilla
         // skips culling faces for non-opaque states, so leave their render shapes lazy.
         Key key = new Key(family, collision,
-                singleShape ? collision : state.getSidesShape(view, pos),
-                singleShape && !opaque ? null : state.getCullingShape(view, pos),
-                singleShape ? collision : state.getOutlineShape(view, pos),
-                state.getFluidState(), opaque, state.hasModelOffset());
+                singleShape ? collision : state.getBlockSupportShape(view, pos),
+                singleShape && !opaque ? null : state.getOcclusionShape(),
+                singleShape ? collision : state.getShape(view, pos),
+                state.getFluidState(), opaque, state.hasOffsetFunction());
         return CACHE.computeIfAbsent(key, ignored -> construct(state));
     }
 
@@ -70,7 +70,7 @@ public final class ArchShapeCaches {
 
     private static MethodHandle constructor() {
         // Resolve by signature, avoiding hard-coded private names that differ between dev and production.
-        for (Class<?> inner : AbstractBlock.AbstractBlockState.class.getDeclaredClasses()) {
+        for (Class<?> inner : BlockBehaviour.BlockStateBase.class.getDeclaredClasses()) {
             try {
                 var constructor = inner.getDeclaredConstructor(BlockState.class);
                 constructor.setAccessible(true);

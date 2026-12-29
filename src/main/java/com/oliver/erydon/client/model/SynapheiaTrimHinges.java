@@ -3,15 +3,15 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.ShallowStairsBottomBlock;
 import com.oliver.erydon.block.ShallowStairsTopBlock;
 import com.oliver.erydon.block.SlopeBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,7 +30,7 @@ final class SynapheiaTrimHinges {
     static boolean tread(BlockState state, Direction face) {
         if (state.getBlock() instanceof ShallowStairsBottomBlock
                 || state.getBlock() instanceof ShallowStairsTopBlock) return face == Direction.UP;
-        return face == (state.get(StairsBlock.HALF) == BlockHalf.BOTTOM ? Direction.UP : Direction.DOWN);
+        return face == (state.getValue(StairBlock.HALF) == Half.BOTTOM ? Direction.UP : Direction.DOWN);
     }
 
     static boolean standardTrimStair(BlockState state) {
@@ -42,18 +42,18 @@ final class SynapheiaTrimHinges {
     /** Corners and mixed stair/block groups keep a separate outline on each actual plane. */
     static boolean usesPlanarStepFaces(SynapheiaNeighbourCache cache, BlockState step, Identifier id,
                                       SynapheiaManifest.Rule rule, int x, int y, int z) {
-        if (step.get(StairsBlock.SHAPE) != StairShape.STRAIGHT) return true;
+        if (step.getValue(StairBlock.SHAPE) != StairsShape.STRAIGHT) return true;
         for (Direction side : Direction.values()) {
-            int dx = x + side.getOffsetX(), dy = y + side.getOffsetY(), dz = z + side.getOffsetZ();
+            int dx = x + side.getStepX(), dy = y + side.getStepY(), dz = z + side.getStepZ();
             if (!inCache(dx, dy, dz)) continue;
             BlockState other = cache.get(dx, dy, dz);
             boolean stair = standardTrimStair(other);
-            if (!stair && !other.isFullCube(EmptyBlockView.INSTANCE, BlockPos.ORIGIN)) continue;
-            if (!SynapheiaRepeatBakedModel.overlayBlocksConnect(rule, id, Registries.BLOCK.getId(other.getBlock())))
+            if (!stair && !other.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) continue;
+            if (!SynapheiaRepeatBakedModel.overlayBlocksConnect(rule, id, BuiltInRegistries.BLOCK.getKey(other.getBlock())))
                 continue;
-            if (!stair || other.get(StairsBlock.SHAPE) != StairShape.STRAIGHT
-                    || other.get(StairsBlock.FACING) != step.get(StairsBlock.FACING)
-                    || other.get(StairsBlock.HALF) != step.get(StairsBlock.HALF)) return true;
+            if (!stair || other.getValue(StairBlock.SHAPE) != StairsShape.STRAIGHT
+                    || other.getValue(StairBlock.FACING) != step.getValue(StairBlock.FACING)
+                    || other.getValue(StairBlock.HALF) != step.getValue(StairBlock.HALF)) return true;
         }
         return false;
     }
@@ -71,7 +71,7 @@ final class SynapheiaTrimHinges {
         if (source.face == null || !rule.faces().contains(source.face)) return;
         boolean sourceTread = tread(owner, source.face) && !SynapheiaMultifaceConnections.hasUnitFaceSpans(source);
         if (!sourceTread && !rise(owner, source)) return;
-        Identifier id = Registries.BLOCK.getId(owner.getBlock());
+        Identifier id = BuiltInRegistries.BLOCK.getKey(owner.getBlock());
         if (usesPlanarStepFaces(cache, owner, id, rule, placed.x(), placed.y(), placed.z())) return;
 
         for (Surface candidate : SynapheiaMultifaceConnections.perimeterSurfaces(owner)) {
@@ -89,7 +89,7 @@ final class SynapheiaTrimHinges {
     private static boolean rise(BlockState state, Surface face) {
         if (face.face.getAxis() == Direction.Axis.Y || !SynapheiaMultifaceConnections.hasPerimeterThickness(face)
                 || SynapheiaMultifaceConnections.hasUnitFaceSpans(face)) return false;
-        return !face.onBoundary(face.face) || face.face == state.get(StairsBlock.FACING).getOpposite();
+        return !face.onBoundary(face.face) || face.face == state.getValue(StairBlock.FACING).getOpposite();
     }
 
     private static void addSharedEdges(List<Edge> result, Surface source, Surface target,
@@ -121,16 +121,16 @@ final class SynapheiaTrimHinges {
         boolean rampSource = ramp(state);
         boolean stairSource = lower(state);
         if (!rampSource && !stairSource) return List.of();
-        Direction facing = state.get(StairsBlock.FACING);
+        Direction facing = state.getValue(StairBlock.FACING);
         Direction back = facing.getOpposite();
         if (face != (rampSource ? back : Direction.UP)
                 || !rule.faces().contains(back) || !rule.faces().contains(Direction.UP)) return List.of();
         Direction neighbour = rampSource ? back : facing;
-        int dx = neighbour.getOffsetX(), dz = neighbour.getOffsetZ();
+        int dx = neighbour.getStepX(), dz = neighbour.getStepZ();
         BlockState other = cache.get(dx, 0, dz);
-        if (!(rampSource ? lower(other) : ramp(other)) || other.get(StairsBlock.FACING) != facing) return List.of();
-        Identifier sourceId = Registries.BLOCK.getId(state.getBlock());
-        Identifier otherId = Registries.BLOCK.getId(other.getBlock());
+        if (!(rampSource ? lower(other) : ramp(other)) || other.getValue(StairBlock.FACING) != facing) return List.of();
+        Identifier sourceId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        Identifier otherId = BuiltInRegistries.BLOCK.getKey(other.getBlock());
         if (!nativeTrim(sourceId) || !nativeTrim(otherId)
                 || !SynapheiaRepeatBakedModel.overlayBlocksConnect(rule, sourceId, otherId)) return List.of();
 
@@ -154,7 +154,7 @@ final class SynapheiaTrimHinges {
         if (covers.isEmpty()) return List.of();
         List<Surface> visibleWall = SynapheiaDiagonalTrim.visibleParts(back, wall, covers);
         List<Edge> result = new ArrayList<>();
-        var towardsRamp = new SynapheiaRepeatBakedModel.Offset(facing.getOffsetX(), 0, facing.getOffsetZ());
+        var towardsRamp = new SynapheiaRepeatBakedModel.Offset(facing.getStepX(), 0, facing.getStepZ());
         for (Surface tread : stairSurfaces) {
             if (tread.face != Direction.UP || !plane(tread, Direction.Axis.Y, .5F)) continue;
             Edge border = tread.boundary(towardsRamp);
@@ -186,12 +186,12 @@ final class SynapheiaTrimHinges {
     }
 
     private static boolean lower(BlockState state) {
-        return state.getBlock() instanceof ShallowStairsBottomBlock && state.get(StairsBlock.SHAPE) == StairShape.STRAIGHT;
+        return state.getBlock() instanceof ShallowStairsBottomBlock && state.getValue(StairBlock.SHAPE) == StairsShape.STRAIGHT;
     }
 
     private static boolean ramp(BlockState state) {
-        return state.getBlock() instanceof SlopeBlock && state.get(SlopeBlock.SHAPE) == SlopeBlock.SlopeShape.STRAIGHT
-                && state.get(SlopeBlock.HALF) == BlockHalf.BOTTOM;
+        return state.getBlock() instanceof SlopeBlock && state.getValue(SlopeBlock.SHAPE) == SlopeBlock.SlopeShape.STRAIGHT
+                && state.getValue(SlopeBlock.HALF) == Half.BOTTOM;
     }
 
     private static boolean nativeTrim(Identifier id) {

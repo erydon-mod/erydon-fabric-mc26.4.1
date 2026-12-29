@@ -243,13 +243,13 @@ def mirror_tags(refs, targets):
 REGISTRY_CHECK = '''    private static void checkCircularPilasters() throws java.io.IOException {
         String suffix = "_column_circular_pilaster";
         var expected = new java.util.TreeSet<String>();
-        for (var id : Registries.BLOCK.getIds()) {
+        for (var id : BuiltInRegistries.BLOCK.keySet()) {
             if (id.getNamespace().equals("erydon") && id.getPath().endsWith("_column_circular")) {
                 expected.add(id.getPath() + "_pilaster");
             }
         }
         require(expected.size() == 54, "Circular column source registry changed");
-        for (var ids : List.of(Registries.BLOCK.getIds(), Registries.ITEM.getIds())) {
+        for (var ids : List.of(BuiltInRegistries.BLOCK.keySet(), BuiltInRegistries.ITEM.keySet())) {
             var found = new java.util.TreeSet<String>();
             for (var id : ids) if (id.getNamespace().equals("erydon") && id.getPath().contains(suffix)) {
                 found.add(id.getPath());
@@ -257,10 +257,10 @@ REGISTRY_CHECK = '''    private static void checkCircularPilasters() throws java
             require(found.equals(expected), "Pilaster registry mismatch: " + found);
         }
         for (var path : expected) {
-            var id = net.minecraft.util.Identifier.of("erydon", path);
-            var item = Registries.ITEM.get(id);
-            var block = Registries.BLOCK.get(id);
-            require(item instanceof net.minecraft.item.BlockItem bi && bi.getBlock() == block
+            var id = net.minecraft.resources.Identifier.fromNamespaceAndPath("erydon", path);
+            var item = BuiltInRegistries.ITEM.getValue(id);
+            var block = BuiltInRegistries.BLOCK.getValue(id);
+            require(item instanceof net.minecraft.world.item.BlockItem bi && bi.getBlock() == block
                     && block.asItem() == item, "Wrong drop/item: " + id);
             var key = ErydonItemOrdering.sortKey(item);
             require(key.shapeName().equals("column_circular_pilaster") && key.shapeOrder() == 91
@@ -285,13 +285,15 @@ REGISTRY_CHECK = '''    private static void checkCircularPilasters() throws java
 
 '''
 
-CTM_TEST = '''package com.oliver.erydon.client.model;
+CTM_TEST = r'''package com.oliver.erydon.client.model;
+
+import static com.oliver.erydon.client.TestResourcePacks.info;
 
 import com.google.gson.JsonParser;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.resource.*;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.server.packs.*;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -321,47 +323,47 @@ class CircularPilasterCtmTest {
                 }
             }
             Files.writeString(pack.resolve("pack.mcmeta"),
-                    "{\\"pack\\":{\\"pack_format\\": 34,\\"description\\":\\"Collection rule fixture\\"}}");
+                    "{\"pack\":{\"pack_format\": 34,\"description\":\"Collection rule fixture\"}}");
             check(pack);
         }
     }
 
     private void check(Path overlay) throws Exception {
-        List<ResourcePack> stack = new ArrayList<>();
-        stack.add(new DirectoryResourcePack("native", CORE, true));
-        if (overlay != null) stack.add(new DirectoryResourcePack("collection", overlay, false));
-        try (var rm = new LifecycledResourceManagerImpl(ResourceType.CLIENT_RESOURCES, stack)) {
+        List<PackResources> stack = new ArrayList<>();
+        stack.add(new PathPackResources(info("native"), CORE));
+        if (overlay != null) stack.add(new PathPackResources(info("collection"), overlay));
+        try (var rm = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, stack)) {
             var snapshot = SynapheiaService.publish(SynapheiaManifest.load(rm));
             var ids = JsonParser.parseString(Files.readString(CORE.resolve(
                     "data/erydon/tags/block/column_circular_pilaster.json"))).getAsJsonObject().getAsJsonArray("values");
             assertEquals(54, ids.size());
             for (var value : ids) {
-                var id = Identifier.of(value.getAsString());
+                var id = Identifier.parse(value.getAsString());
                 String path = id.getPath(), finish = path.substring(0, path.length() - "_column_circular_pilaster".length());
                 String source = finish + "_column_circular";
                 var state = JsonParser.parseString(Files.readString(CORE.resolve("assets/erydon/blockstates/" + source + ".json")));
-                var model = Identifier.of(state.getAsJsonObject().getAsJsonArray("multipart").get(0)
+                var model = Identifier.parse(state.getAsJsonObject().getAsJsonArray("multipart").get(0)
                         .getAsJsonObject().getAsJsonObject("apply").get("model").getAsString());
                 Identifier stone;
-                try (var r = rm.getResourceOrThrow(model.withPath("models/" + model.getPath() + ".json")).getReader()) {
-                    stone = Identifier.of(JsonParser.parseReader(r).getAsJsonObject()
+                try (var r = rm.getResourceOrThrow(model.withPath("models/" + model.getPath() + ".json")).openAsReader()) {
+                    stone = Identifier.parse(JsonParser.parseReader(r).getAsJsonObject()
                             .getAsJsonObject("textures").get("particle").getAsString());
                 }
-                var baseId = Identifier.of("minecraft", "synapheia/erydon/" + finish + "/a_" + finish + "_base.properties");
+                var baseId = Identifier.fromNamespaceAndPath("minecraft", "synapheia/erydon/" + finish + "/a_" + finish + "_base.properties");
                 var props = new Properties();
-                try (var r = rm.getResourceOrThrow(baseId).getReader()) { props.load(r); }
+                try (var r = rm.getResourceOrThrow(baseId).openAsReader()) { props.load(r); }
                 var reference = SynapheiaManifest.parseRule(baseId, "material", props, Set.of(id));
                 var plan = snapshot.planFor(id);
                 assertNotNull(plan, path);
                 assertFalse(ErydonModelFamilyIndex.isColumnBlock(path), "Full column wrapper claimed " + path);
-                assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new ModelIdentifier(id, "")), path);
-                assertFalse(SynapheiaModelLoadingPlugin.ownsCtmModel(new ModelIdentifier(id, "inventory")), path);
+                assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(id, "")), path);
+                assertFalse(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(id, "inventory")), path);
                 for (var face : Direction.values()) {
                     var rule = plan.repeatRule(face, stone);
                     assertNotNull(rule, path);
                     assertEquals(Set.of(stone), rule.matchTiles(), path);
                     assertEquals(reference.tiles(), rule.tiles(), path);
-                    assertNull(plan.repeatRule(face, Identifier.of("minecraft", "block/dirt")), path);
+                    assertNull(plan.repeatRule(face, Identifier.fromNamespaceAndPath("minecraft", "block/dirt")), path);
                 }
                 for (var tile : reference.tiles()) {
                     assertTrue(rm.getResource(tile.withPath("textures/" + tile.getPath() + ".png")).isPresent(), tile::toString);
@@ -402,7 +404,7 @@ def wiring():
     anchor = '        if (isColumn(path)) {\n            addAll(terms, "pillar"'
     edit(p, anchor, '''        if (path.endsWith("_column_circular_pilaster")) {
             addAll(terms, "pilaster", "circular pilaster", "half-round column", "attached column", "engaged column");
-            terms.add(Text.translatable("search.erydon.column_circular_pilaster").getString());
+            terms.add(Component.translatable("search.erydon.column_circular_pilaster").getString());
         }
 ''' + anchor, SUFFIX)
     p = J / "item/ErydonItemOrdering.java"
@@ -416,7 +418,7 @@ def wiring():
         String base = leadingAge ? remainder.substring("aged_".length()) : ErydonIdNaming.withoutAged(remainder);''',
          "boolean leadingAge")
     p = J / "client/tooltip/ErydonTooltipRegistry.java"
-    a = '            family("column_circular", "_column_circular_double"),'
+    a = '            family("column_circular_double", "_column_circular_double"),'
     edit(p, a, '            family("column_circular_pilaster", "_column_circular_pilaster"),\n' + a, FORM)
     p = J / "client/PolishedStoneMaterials.java"
     a = '                || path.endsWith("_column_gothic")'
@@ -521,7 +523,7 @@ def generate(args):
         owned(CTM / finish / RULE, "".join(f"{k}={v}\n" for k, v in rule.items()))
         owned(loot / (target + ".json"), dump({"type": "minecraft:block", "pools": [{
             "rolls": 1, "entries": [{"type": "minecraft:item", "name": "erydon:" + target}],
-            "conditions": [{"condition": "minecraft:survives_explosion"}]}]}))
+            "condition": {"type": "minecraft:survives_explosion"}}]}))
 
     for l, add in entries.items():
         p = A / f"lang/{l}.json"

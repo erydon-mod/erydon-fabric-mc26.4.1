@@ -5,7 +5,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class RawNormalOffsetTest {
-    private static final Identifier SOURCE = Identifier.of("erydon", "authoring_models/normal_offset_test.json");
+    private static final Identifier SOURCE = Identifier.fromNamespaceAndPath("erydon", "authoring_models/normal_offset_test.json");
 
     @Test
     void decorationOffsetFollowsTheTransformedNormalAndKeepsDefaultTexturePhase() {

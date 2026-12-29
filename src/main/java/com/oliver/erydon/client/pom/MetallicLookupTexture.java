@@ -2,14 +2,13 @@ package com.oliver.erydon.client.pom;
 
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.client.MetallicMaterials;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteAtlasTexture;
-import net.minecraft.client.texture.SpriteLoader;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.SpriteLoader;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -18,24 +17,24 @@ import java.util.List;
 
 /** Rebuilt once per block-atlas upload. ResourceManager reads also honour virtual texture aliases. */
 public final class MetallicLookupTexture {
-    public static final Identifier TEXTURE_ID = Identifier.of(Erydon.MOD_ID, "metal_lookup");
+    public static final Identifier TEXTURE_ID = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "metal_lookup");
 
     private MetallicLookupTexture() { }
 
     public static void registerPlaceholder() {
-        install(createTexture(new byte[4], 1, 1));
+        LookupTexture.install(TEXTURE_ID, new byte[4], 1, 1);
     }
 
-    public static void rebuildAfterBlockAtlasUpload(SpriteAtlasTexture atlas, SpriteLoader.StitchResult result) {
-        if (!SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE.equals(atlas.getId())) return;
+    public static void rebuildAfterBlockAtlasUpload(TextureAtlas atlas, SpriteLoader.Preparations result) {
+        if (!TextureAtlas.LOCATION_BLOCKS.equals(atlas.location())) return;
         try {
-            ResourceManager resources = MinecraftClient.getInstance().getResourceManager();
+            ResourceManager resources = Minecraft.getInstance().getResourceManager();
             List<MetallicLookupLayout.SpriteData> records = new ArrayList<>();
             int skipped = 0;
-            List<Sprite> sprites = result.regions().values().stream().distinct()
-                    .sorted(Comparator.comparing(sprite -> sprite.getContents().getId().toString())).toList();
-            for (Sprite sprite : sprites) {
-                Identifier id = sprite.getContents().getId();
+            List<TextureAtlasSprite> sprites = result.regions().values().stream().distinct()
+                    .sorted(Comparator.comparing(sprite -> sprite.contents().name().toString())).toList();
+            for (TextureAtlasSprite sprite : sprites) {
+                Identifier id = sprite.contents().name();
                 var material = MetallicMaterials.classify(id.getNamespace(), id.getPath());
                 // Unknown alloys retain native PBR. Do not decode every ordinary stone
                 // sprite merely to discover that it is outside the supported alloy set.
@@ -54,7 +53,7 @@ public final class MetallicLookupTexture {
             }
             MetallicLookupLayout.Encoded encoded = MetallicLookupLayout.encode(result.width(), result.height(), records);
             byte[] rgba = encoded.rgba();
-            install(createTexture(rgba, encoded.width(), encoded.height()));
+            LookupTexture.install(TEXTURE_ID, rgba, encoded.width(), encoded.height());
             Erydon.LOGGER.info("[{}] Metal lookup ready: sprites={}, masks={}, skipped={}, runtimeBytes={}, atlas={}x{}.",
                     Erydon.MOD_ID, encoded.recordCount(), encoded.uniqueMasks(), skipped, rgba.length, result.width(), result.height());
         } catch (RuntimeException exception) {
@@ -63,10 +62,10 @@ public final class MetallicLookupTexture {
         }
     }
 
-    private static MetallicLookupLayout.SpriteData readSprite(ResourceManager resources, Sprite sprite,
+    private static MetallicLookupLayout.SpriteData readSprite(ResourceManager resources, TextureAtlasSprite sprite,
                                                                MetallicMaterials.Candidate material) throws IOException {
-        Identifier id = sprite.getContents().getId();
-        int width = sprite.getContents().getWidth(), height = sprite.getContents().getHeight();
+        Identifier id = sprite.contents().name();
+        int width = sprite.contents().width(), height = sprite.contents().height();
         // The saved finish enum selects these exact sprites. No colour/PBR
         // heuristic or texture decoding is needed to identify the inset.
         if (material.kind() == MetallicMaterials.GLOSS_COVER) {
@@ -101,7 +100,7 @@ public final class MetallicLookupTexture {
         }
         byte[] coverage = MetallicMaterials.coverage(albedo, specular, material.pureMetalFallback());
         if (nativePair) {
-            Identifier counterpart = Identifier.of(id.getNamespace(), MetallicMaterials.nativeBronzeCounterpart(id.getPath()));
+            Identifier counterpart = Identifier.fromNamespaceAndPath(id.getNamespace(), MetallicMaterials.nativeBronzeCounterpart(id.getPath()));
             Identifier groutId = resourceId(counterpart, "");
             try (NativeImage image = readImage(resources, groutId)) {
                 if (image == null) throw new IllegalArgumentException("Missing native bronze counterpart " + groutId);
@@ -119,14 +118,14 @@ public final class MetallicLookupTexture {
     }
 
     static Identifier resourceId(Identifier sprite, String suffix) {
-        return Identifier.of(sprite.getNamespace(), "textures/" + sprite.getPath() + suffix + ".png");
+        return Identifier.fromNamespaceAndPath(sprite.getNamespace(), "textures/" + sprite.getPath() + suffix + ".png");
     }
 
     private static NativeImage readImage(ResourceManager resources, Identifier id) throws IOException {
         var resource = resources.getResource(id);
         if (resource.isEmpty()) return null;
-        try (var stream = resource.get().getInputStream()) {
-            return NativeImage.read(NativeImage.Format.RGBA, stream);
+        try (var stream = resource.get().open()) {
+            return NativeImage.read(stream);
         }
     }
 
@@ -137,46 +136,6 @@ public final class MetallicLookupTexture {
     }
 
     private static int[] pixels(NativeImage image) {
-        int width = image.getWidth(), height = image.getHeight();
-        int[] result = new int[width * height];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) result[y * width + x] = image.getColor(x, y);
-        }
-        return result;
-    }
-
-    private static NativeImageBackedTexture createTexture(byte[] rgba, int width, int height) {
-        NativeImage image = new NativeImage(width, height, false);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int i = (y * width + x) * 4;
-                image.setColor(x, y, (rgba[i] & 255) | ((rgba[i + 1] & 255) << 8)
-                        | ((rgba[i + 2] & 255) << 16) | ((rgba[i + 3] & 255) << 24));
-            }
-        }
-        NativeImageBackedTexture texture = new ClampedNearestTexture(image);
-        texture.setFilter(false, false);
-        return texture;
-    }
-
-    private static void install(NativeImageBackedTexture texture) {
-        MinecraftClient.getInstance().getTextureManager().registerTexture(TEXTURE_ID, texture);
-    }
-
-    /** Identifies the texels the material shader can currently read, including same-object reuploads. */
-    public static long uploadRevision(NativeImageBackedTexture texture) {
-        return texture instanceof ClampedNearestTexture lookup ? lookup.uploadRevision : 0;
-    }
-
-    private static final class ClampedNearestTexture extends NativeImageBackedTexture {
-        private long uploadRevision;
-        private ClampedNearestTexture(NativeImage image) { super(image); }
-        @Override public void upload() {
-            NativeImage image = getImage();
-            if (image == null) return;
-            bindTexture();
-            image.upload(0, 0, 0, 0, 0, image.getWidth(), image.getHeight(), false, true, false, false);
-            uploadRevision++;
-        }
+        return image.getPixelsABGR();
     }
 }

@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -152,8 +152,8 @@ public final class SteepSlopeGeometryAudit {
                                     facingRotation + (right ? 90 : -90), 360);
                             Direction facing = facingForRotation(facingRotation);
                             Direction turnFacing = right
-                                    ? facing.rotateYClockwise()
-                                    : facing.rotateYCounterclockwise();
+                                    ? facing.getClockWise()
+                                    : facing.getCounterClockWise();
                             Direction throughOffset = outer
                                     ? turnFacing.getOpposite()
                                     : turnFacing;
@@ -203,9 +203,9 @@ public final class SteepSlopeGeometryAudit {
         int sharedVertices = sharedSlopedTopPhaseCount(
                 corner, cornerOrigin[0], cornerOrigin[1], cornerOrigin[2],
                 straight,
-                cornerOrigin[0] + straightOffset.getOffsetX(),
+                cornerOrigin[0] + straightOffset.getStepX(),
                 cornerOrigin[1],
-                cornerOrigin[2] + straightOffset.getOffsetZ(),
+                cornerOrigin[2] + straightOffset.getStepZ(),
                 upperVariant, outer, xDegrees, cornerRotation,
                 legName + " straight/corner");
         if (sharedVertices < 2) {
@@ -541,10 +541,10 @@ public final class SteepSlopeGeometryAudit {
                     upperVariant, false, xDegrees, yDegrees);
         }
 
-        float stretch = quadArea(quad) / textureArea;
+        float expandTowards = quadArea(quad) / textureArea;
         float expectedStretch = (float) Math.sqrt(1.25D);
-        if (!near(stretch, expectedStretch)) {
-            fail("straight sloped face stretch " + stretch + " != " + expectedStretch,
+        if (!near(expandTowards, expectedStretch)) {
+            fail("straight sloped face stretch " + expandTowards + " != " + expectedStretch,
                     upperVariant, false, xDegrees, yDegrees);
         }
     }
@@ -568,10 +568,10 @@ public final class SteepSlopeGeometryAudit {
             float textureArea = uvArea(quad);
             if (sourceHeightVaries(quad)) {
                 slopedCount++;
-                float stretch = physicalArea / textureArea;
+                float expandTowards = physicalArea / textureArea;
                 float expectedStretch = (float) Math.sqrt(1.25D);
-                if (!near(stretch, expectedStretch)) {
-                    fail("corner sloped face stretch " + stretch + " != " + expectedStretch,
+                if (!near(expandTowards, expectedStretch)) {
+                    fail("corner sloped face stretch " + expandTowards + " != " + expectedStretch,
                             upperVariant, outer, xDegrees, yDegrees);
                 }
                 if (quad.projectionFace().getAxis().isVertical()) {

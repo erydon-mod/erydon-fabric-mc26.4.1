@@ -1,28 +1,27 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.HorizontalFacingBlock;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.util.Locale;
 
@@ -35,12 +34,12 @@ import java.util.Locale;
  * Rendering and cached interaction shapes share SlopeOrientation.
  * The top half rotates 180 degrees around X before its Y orientation.
  */
-public class SlopeBlock extends Block implements Waterloggable {
+public class SlopeBlock extends Block implements SimpleWaterloggedBlock {
 
-    public static final DirectionProperty FACING = HorizontalFacingBlock.FACING;
-    public static final EnumProperty<SlopeShape> SHAPE = EnumProperty.of("shape", SlopeShape.class);
-    public static final EnumProperty<BlockHalf> HALF = Properties.BLOCK_HALF;
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
+    public static final EnumProperty<Direction> FACING = HorizontalDirectionalBlock.FACING;
+    public static final EnumProperty<SlopeShape> SHAPE = EnumProperty.create("shape", SlopeShape.class);
+    public static final EnumProperty<Half> HALF = BlockStateProperties.HALF;
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     private static final Direction[] HORIZONTALS = new Direction[]{
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
@@ -58,68 +57,63 @@ public class SlopeBlock extends Block implements Waterloggable {
      */
     private static final VoxelShape[][][] SHAPE_CACHE = buildShapeCache();
 
-    public SlopeBlock(Settings settings) {
-        super(settings);
-        this.setDefaultState(
-                this.stateManager.getDefaultState()
-                        .with(FACING, Direction.NORTH)
-                        .with(SHAPE, SlopeShape.STRAIGHT)
-                        .with(HALF, BlockHalf.BOTTOM)
-                        .with(WATERLOGGED, false)
+    public SlopeBlock(Properties properties) {
+        super(properties);
+        this.registerDefaultState(
+                this.stateDefinition.any()
+                        .setValue(FACING, Direction.NORTH)
+                        .setValue(SHAPE, SlopeShape.STRAIGHT)
+                        .setValue(HALF, Half.BOTTOM)
+                        .setValue(WATERLOGGED, false)
         );
     }
 
     // ----- Placement / neighbor updates ---------------------------------------
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        Direction facing = ctx.getHorizontalPlayerFacing().getOpposite();
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        Direction facing = ctx.getHorizontalDirection().getOpposite();
 
-        FluidState fluidState = ctx.getWorld().getFluidState(ctx.getBlockPos());
-        boolean waterlogged = fluidState.getFluid() == Fluids.WATER;
+        FluidState fluidState = ctx.getLevel().getFluidState(ctx.getClickedPos());
+        boolean waterlogged = fluidState.getType() == Fluids.WATER;
 
-        boolean top = ctx.getSide() == Direction.DOWN
-                || (ctx.getSide() != Direction.UP && ctx.getHitPos().y - (double) ctx.getBlockPos().getY() > 0.5D);
+        boolean top = ctx.getClickedFace() == Direction.DOWN
+                || (ctx.getClickedFace() != Direction.UP && ctx.getClickLocation().y - (double) ctx.getClickedPos().getY() > 0.5D);
 
-        BlockState placed = this.getDefaultState()
-                .with(FACING, facing)
-                .with(HALF, top ? BlockHalf.TOP : BlockHalf.BOTTOM)
-                .with(SHAPE, SlopeShape.STRAIGHT)
-                .with(WATERLOGGED, waterlogged);
+        BlockState placed = this.defaultBlockState()
+                .setValue(FACING, facing)
+                .setValue(HALF, top ? Half.TOP : Half.BOTTOM)
+                .setValue(SHAPE, SlopeShape.STRAIGHT)
+                .setValue(WATERLOGGED, waterlogged);
 
-        return getStateWithShape(placed, ctx.getWorld(), ctx.getBlockPos());
+        return getStateWithShape(placed, ctx.getLevel(), ctx.getClickedPos());
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(
-            BlockState state,
-            Direction direction,
-            BlockState neighborState,
-            WorldAccess world,
-            BlockPos pos,
-            BlockPos neighborPos
-    ) {
-        if (state.get(WATERLOGGED)) {
-            world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        if (state.getValue(WATERLOGGED)) {
+            ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
         }
         if (direction.getAxis().isHorizontal()) {
             return getStateWithShape(state, world, pos);
         }
-        return super.getStateForNeighborUpdate(state, direction, neighborState, world, pos, neighborPos);
+        return super.updateShape(state, world, ticks, pos, direction, neighborPos, neighborState, random);
     }
 
     @Override
     public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     @Override
-    public boolean hasSidedTransparency(BlockState state) {
+    public boolean useShapeForLightOcclusion(BlockState state) {
         return true;
     }
 
-    private BlockState getStateWithShape(BlockState state, BlockView world, BlockPos pos) {
-        return state.with(SHAPE, computeCornerShape(state, world, pos));
+    private BlockState getStateWithShape(BlockState state, BlockGetter world, BlockPos pos) {
+        return state.setValue(SHAPE, computeCornerShape(state, world, pos));
     }
 
     /**
@@ -127,28 +121,28 @@ public class SlopeBlock extends Block implements Waterloggable {
      * - front check produces INNER corners
      * - back check produces OUTER corners
      */
-    private SlopeShape computeCornerShape(BlockState state, BlockView world, BlockPos pos) {
-        Direction facing = state.get(FACING);
+    private SlopeShape computeCornerShape(BlockState state, BlockGetter world, BlockPos pos) {
+        Direction facing = state.getValue(FACING);
 
         // --- front => INNER ---
-        BlockState front = world.getBlockState(pos.offset(facing));
+        BlockState front = world.getBlockState(pos.relative(facing));
         if (isSameSlope(front, state)) {
-            Direction frontFacing = front.get(FACING);
+            Direction frontFacing = front.getValue(FACING);
             if (frontFacing.getAxis() != facing.getAxis()
                     && isDifferentOrientation(state, world, pos, frontFacing.getOpposite())) {
-                return (frontFacing == facing.rotateYCounterclockwise())
+                return (frontFacing == facing.getCounterClockWise())
                         ? SlopeShape.INNER_LEFT
                         : SlopeShape.INNER_RIGHT;
             }
         }
 
         // --- back => OUTER ---
-        BlockState back = world.getBlockState(pos.offset(facing.getOpposite()));
+        BlockState back = world.getBlockState(pos.relative(facing.getOpposite()));
         if (isSameSlope(back, state)) {
-            Direction backFacing = back.get(FACING);
+            Direction backFacing = back.getValue(FACING);
             if (backFacing.getAxis() != facing.getAxis()
                     && isDifferentOrientation(state, world, pos, backFacing)) {
-                return (backFacing == facing.rotateYCounterclockwise())
+                return (backFacing == facing.getCounterClockWise())
                         ? SlopeShape.OUTER_LEFT
                         : SlopeShape.OUTER_RIGHT;
             }
@@ -157,31 +151,31 @@ public class SlopeBlock extends Block implements Waterloggable {
         return SlopeShape.STRAIGHT;
     }
 
-    private boolean isDifferentOrientation(BlockState state, BlockView world, BlockPos pos, Direction dir) {
-        BlockState neighbor = world.getBlockState(pos.offset(dir));
-        return !(isSameSlope(neighbor, state) && neighbor.get(FACING) == state.get(FACING));
+    private boolean isDifferentOrientation(BlockState state, BlockGetter world, BlockPos pos, Direction dir) {
+        BlockState neighbor = world.getBlockState(pos.relative(dir));
+        return !(isSameSlope(neighbor, state) && neighbor.getValue(FACING) == state.getValue(FACING));
     }
 
     private boolean isSameSlope(BlockState other, BlockState self) {
-        return other.getBlock() instanceof SlopeBlock && other.get(HALF) == self.get(HALF);
+        return other.getBlock() instanceof SlopeBlock && other.getValue(HALF) == self.getValue(HALF);
     }
 
     // ----- Shapes (outline / collision) ---------------------------------------
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return getCachedShape(state);
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return getCachedShape(state);
     }
 
     private static VoxelShape getCachedShape(BlockState state) {
-        int halfIndex = (state.get(HALF) == BlockHalf.TOP) ? 1 : 0;
-        int shapeIndex = state.get(SHAPE).ordinal();
-        int facingIndex = horizontalIndex(state.get(FACING));
+        int halfIndex = (state.getValue(HALF) == Half.TOP) ? 1 : 0;
+        int shapeIndex = state.getValue(SHAPE).ordinal();
+        int facingIndex = horizontalIndex(state.getValue(FACING));
         return SHAPE_CACHE[halfIndex][shapeIndex][facingIndex];
     }
 
@@ -198,20 +192,20 @@ public class SlopeBlock extends Block implements Waterloggable {
     // ----- Rotation / mirroring ----------------------------------------------
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        Direction facing = state.get(FACING);
-        SlopeShape shape = state.get(SHAPE);
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        Direction facing = state.getValue(FACING);
+        SlopeShape shape = state.getValue(SHAPE);
 
-        if (mirror == BlockMirror.NONE) {
+        if (mirror == Mirror.NONE) {
             return state;
         }
         // A reflection reverses every corner's hand, even when its facing is unchanged.
-        return state.with(FACING, mirror.apply(facing)).with(SHAPE, swapLeftRight(shape));
+        return state.setValue(FACING, mirror.mirror(facing)).setValue(SHAPE, swapLeftRight(shape));
     }
 
     private static SlopeShape swapLeftRight(SlopeShape shape) {
@@ -226,7 +220,7 @@ public class SlopeBlock extends Block implements Waterloggable {
 
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, SHAPE, HALF, WATERLOGGED);
     }
 
@@ -236,8 +230,8 @@ public class SlopeBlock extends Block implements Waterloggable {
         VoxelShape[][][] cache = new VoxelShape[2][SlopeShape.values().length][4];
 
         for (int halfIndex = 0; halfIndex < 2; halfIndex++) {
-            BlockHalf half = (halfIndex == 1) ? BlockHalf.TOP : BlockHalf.BOTTOM;
-            int xRot = (half == BlockHalf.TOP) ? 180 : 0;
+            Half half = (halfIndex == 1) ? Half.TOP : Half.BOTTOM;
+            int xRot = (half == Half.TOP) ? 180 : 0;
 
             for (SlopeShape shape : SlopeShape.values()) {
                 for (Direction facing : HORIZONTALS) {
@@ -261,7 +255,7 @@ public class SlopeBlock extends Block implements Waterloggable {
 
     /** STRAIGHT: ramp (X shrinks with Y), Z full. */
     private static VoxelShape buildStraight(int xRot, int yRot) {
-        VoxelShape out = VoxelShapes.empty();
+        VoxelShape out = Shapes.empty();
 
         for (int y = 0; y < VOXEL_STEPS; y++) {
             double y0 = y * STEP;
@@ -271,12 +265,12 @@ public class SlopeBlock extends Block implements Waterloggable {
             out = unionTransformed(out, 0, y0, 0, x1, y1, 1, xRot, yRot);
         }
 
-        return out.simplify();
+        return out.optimize();
     }
 
     /** OUTER: corner pyramid (X and Z both shrink with Y). */
     private static VoxelShape buildOuter(int xRot, int yRot) {
-        VoxelShape out = VoxelShapes.empty();
+        VoxelShape out = Shapes.empty();
 
         for (int y = 0; y < VOXEL_STEPS; y++) {
             double y0 = y * STEP;
@@ -286,7 +280,7 @@ public class SlopeBlock extends Block implements Waterloggable {
             out = unionTransformed(out, 0, y0, 0, span, y1, span, xRot, yRot);
         }
 
-        return out.simplify();
+        return out.optimize();
     }
 
     /**
@@ -294,7 +288,7 @@ public class SlopeBlock extends Block implements Waterloggable {
      * Back-fill is: Z >= Y (layer-aligned), which matches “even interval slices”.
      */
     private static VoxelShape buildInner(int xRot, int yRot) {
-        VoxelShape out = VoxelShapes.empty();
+        VoxelShape out = Shapes.empty();
 
         for (int y = 0; y < VOXEL_STEPS; y++) {
             double y0 = y * STEP;
@@ -309,7 +303,7 @@ public class SlopeBlock extends Block implements Waterloggable {
             out = unionTransformed(out, 0, y0, z0, 1, y1, 1, xRot, yRot);
         }
 
-        return out.simplify();
+        return out.optimize();
     }
 
     /**
@@ -343,17 +337,17 @@ public class SlopeBlock extends Block implements Waterloggable {
             minZ = nMinZ; maxZ = nMaxZ;
         }
 
-        return VoxelShapes.union(out, VoxelShapes.cuboid(minX, minY, minZ, maxX, maxY, maxZ));
+        return Shapes.or(out, Shapes.create(minX, minY, minZ, maxX, maxY, maxZ));
     }
 
     /** The placed renderer, preview, outline and collision use the same mapping. */
-    public static int modelYRotationDegrees(Direction facing, BlockHalf half, SlopeShape shape) {
+    public static int modelYRotationDegrees(Direction facing, Half half, SlopeShape shape) {
         return SlopeOrientation.standard(facing,half,shape);
     }
 
-    private static int strikeExtraYDegrees(Direction facing, BlockHalf half, SlopeShape shape) {
+    private static int strikeExtraYDegrees(Direction facing, Half half, SlopeShape shape) {
         // 180° strike overrides
-        if (half == BlockHalf.BOTTOM) {
+        if (half == Half.BOTTOM) {
             if (facing == Direction.EAST && shape == SlopeShape.INNER_RIGHT) return 180;
             if (facing == Direction.NORTH && shape == SlopeShape.INNER_RIGHT) return 180;
             if (facing == Direction.WEST && shape == SlopeShape.OUTER_LEFT) return 180;
@@ -405,7 +399,7 @@ public class SlopeBlock extends Block implements Waterloggable {
 
     // ----- Enum ----------------------------------------------------------------
 
-    public enum SlopeShape implements StringIdentifiable {
+    public enum SlopeShape implements StringRepresentable {
         STRAIGHT,
         INNER_LEFT,
         INNER_RIGHT,
@@ -413,7 +407,7 @@ public class SlopeBlock extends Block implements Waterloggable {
         OUTER_RIGHT;
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return this.name().toLowerCase(Locale.ROOT);
         }
     }

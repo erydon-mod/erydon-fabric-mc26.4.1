@@ -4,24 +4,19 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.block.ArchGeorgianBlock;
 import com.oliver.erydon.block.ArchRomanesqueBlock;
 import com.oliver.erydon.block.GeorgianArchLayout;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,35 +28,35 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Pre-derived Georgian cells retain fixed detailing through every cluster width. */
-public final class ArchGeorgianBakedModel implements BakedModel, FabricBakedModel, ArchQuadSources.Complete {
+public final class ArchGeorgianBakedModel implements ErydonModel, ArchQuadSources.Complete {
     private static final int ARRANGEMENT_COUNT = ArchRomanesqueBlock.Arrangement.values().length;
-    private final BakedModel wrapped;
+    private final ErydonModel wrapped;
     // Each wrapper and its child references belong to one resource reload.
     private final Map<Block, ComponentModels> children = new ConcurrentHashMap<>();
 
-    public ArchGeorgianBakedModel(BakedModel wrapped) { this.wrapped = wrapped; }
+    public ArchGeorgianBakedModel(ErydonModel wrapped) { this.wrapped = wrapped; }
 
     public static List<String> modelSuffixes(String blockPath) { return GeorgianArchLayout.modelSuffixes(); }
 
     public static Identifier modelId(String blockPath, String suffix) {
-        return Identifier.of(Erydon.MOD_ID, "block/arch/georgian/" + blockPath + "_" + suffix);
+        return Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "block/arch/georgian/" + blockPath + "_" + suffix);
     }
 
     @Override public boolean isVanillaAdapter() { return false; }
 
     @Override @SuppressWarnings("removal")
-    public void emitBlockQuads(BlockRenderView view, BlockState state, BlockPos pos,
-                               Supplier<Random> randomSupplier, RenderContext context) {
+    public void emitBlockQuads(BlockAndTintGetter view, BlockState state, BlockPos pos,
+                               Supplier<RandomSource> randomSupplier, RenderContext context) {
         if (!supports(state)) { context.fallbackConsumer().accept(wrapped); return; }
         ComponentModels models = components(state.getBlock());
         if (models == null) return;
-        int rotation = rotation(state.get(ArchRomanesqueBlock.FACING));
-        for (BakedModel child : models.forState(state.get(ArchRomanesqueBlock.ARRANGEMENT),
-                state.get(ArchRomanesqueBlock.WIDTH))) WorldAlignedYRotation.emit(context, child, rotation);
+        int rotation = rotation(state.getValue(ArchRomanesqueBlock.FACING));
+        for (ErydonModel child : models.forState(state.getValue(ArchRomanesqueBlock.ARRANGEMENT),
+                state.getValue(ArchRomanesqueBlock.WIDTH))) WorldAlignedYRotation.emit(context, child, rotation);
     }
 
     @Override @SuppressWarnings("removal")
-    public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
+    public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
         if (stack.getItem() instanceof BlockItem item && item.getBlock() instanceof ArchGeorgianBlock) {
             var models = components(item.getBlock());
             if (models != null && models.icon != null) { SharedGeometryChildModel.emit(context, models.icon); return; }
@@ -69,15 +64,15 @@ public final class ArchGeorgianBakedModel implements BakedModel, FabricBakedMode
         context.fallbackConsumer().accept(wrapped);
     }
 
-    @Override public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
-        if (!supports(state)) return wrapped.getQuads(state, face, random);
-        var result = new ArrayList<BakedQuad>();
+    @Override public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
+        if (!supports(state)) return wrapped.getQuads(state, face, getRandom);
+        var result = new ArrayList<GeometryQuad>();
         var models = components(state.getBlock());
         if (models == null) return result;
-        int rotation = rotation(state.get(ArchRomanesqueBlock.FACING));
-        for (BakedModel child : models.forState(state.get(ArchRomanesqueBlock.ARRANGEMENT),
-                state.get(ArchRomanesqueBlock.WIDTH))) {
-            AxiomFallbackQuads.add(result, child, rotation, face, random, true);
+        int rotation = rotation(state.getValue(ArchRomanesqueBlock.FACING));
+        for (ErydonModel child : models.forState(state.getValue(ArchRomanesqueBlock.ARRANGEMENT),
+                state.getValue(ArchRomanesqueBlock.WIDTH))) {
+            AxiomFallbackQuads.add(result, child, rotation, face, getRandom, true);
         }
         return result;
     }
@@ -90,25 +85,25 @@ public final class ArchGeorgianBakedModel implements BakedModel, FabricBakedMode
 
     private ComponentModels components(Block block) {
         return children.computeIfAbsent(block, candidate -> {
-            Identifier id = Registries.BLOCK.getId(candidate);
+            Identifier id = BuiltInRegistries.BLOCK.getKey(candidate);
             if (id == null || !Erydon.MOD_ID.equals(id.getNamespace())) return null;
-            var manager = MinecraftClient.getInstance().getBakedModelManager();
-            return new ComponentModels(id.getPath(), manager::getModel);
+            var manager = Minecraft.getInstance().getModelManager();
+            return new ComponentModels(id.getPath(), ModelParts::get);
         });
     }
 
     static final class ComponentModels {
-        private final BakedModel icon;
-        private final List<List<BakedModel>> selections;
+        private final ErydonModel icon;
+        private final List<List<ErydonModel>> selections;
 
-        ComponentModels(String blockPath, Function<Identifier, BakedModel> resolver) {
-            var resolved = new HashMap<String, BakedModel>();
+        ComponentModels(String blockPath, Function<Identifier, ErydonModel> resolver) {
+            var resolved = new HashMap<String, ErydonModel>();
             for (String suffix : modelSuffixes(blockPath)) resolved.put(suffix, resolver.apply(modelId(blockPath, suffix)));
             var models = Collections.unmodifiableMap(resolved);
             icon = models.get("icon");
-            var states = new ArrayList<List<BakedModel>>();
+            var states = new ArrayList<List<ErydonModel>>();
             for (int width = 1; width <= 6; width++) for (var arrangement : ArchRomanesqueBlock.Arrangement.values()) {
-                var selection = new ArrayList<BakedModel>(2);
+                var selection = new ArrayList<ErydonModel>(2);
                 for (String suffix : GeorgianArchLayout.components(arrangement, width)) {
                     var child = models.get(suffix);
                     if (child != null) selection.add(child);
@@ -118,17 +113,17 @@ public final class ArchGeorgianBakedModel implements BakedModel, FabricBakedMode
             selections = List.copyOf(states);
         }
 
-        List<BakedModel> forState(ArchRomanesqueBlock.Arrangement arrangement, int width) {
+        List<ErydonModel> forState(ArchRomanesqueBlock.Arrangement arrangement, int width) {
             return selections.get((Math.max(1, Math.min(6, width)) - 1) * ARRANGEMENT_COUNT
                     + arrangement.ordinal());
         }
     }
 
     @Override public boolean useAmbientOcclusion() { return wrapped.useAmbientOcclusion(); }
-    @Override public boolean hasDepth() { return wrapped.hasDepth(); }
-    @Override public boolean isSideLit() { return wrapped.isSideLit(); }
-    @Override public boolean isBuiltin() { return wrapped.isBuiltin(); }
-    @Override public Sprite getParticleSprite() { return wrapped.getParticleSprite(); }
-    @Override public ModelTransformation getTransformation() { return wrapped.getTransformation(); }
-    @Override public ModelOverrideList getOverrides() { return wrapped.getOverrides(); }
+    @Override public boolean isGui3d() { return wrapped.isGui3d(); }
+    @Override public boolean usesBlockLight() { return wrapped.usesBlockLight(); }
+    @Override public boolean isCustomRenderer() { return wrapped.isCustomRenderer(); }
+    @Override public TextureAtlasSprite getParticleIcon() { return wrapped.getParticleIcon(); }
+    @Override public ItemTransforms getTransform() { return wrapped.getTransform(); }
+    @Override public ItemOverrides getOverrides() { return wrapped.getOverrides(); }
 }

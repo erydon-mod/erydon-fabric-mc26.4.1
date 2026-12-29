@@ -1,26 +1,27 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.oliver.erydon.util.ErydonBlockTags;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.TransparentBlock;
-import net.minecraft.block.SlabBlock;
-import net.minecraft.block.enums.SlabType;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.particle.ParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.registry.tag.TagKey;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.TransparentBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.core.Holder;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -35,46 +36,49 @@ public final class ImpermeableDripLaunchChecks {
     private ImpermeableDripLaunchChecks() { }
 
     public static void run() throws Exception {
-        Block stone = fixture("stone", new Block(Block.Settings.copy(Blocks.STONE)));
-        Block glass = fixture("glass", new TransparentBlock(Block.Settings.copy(Blocks.GLASS)));
-        LayerBlock layer = fixture("layer", new LayerBlock(Block.Settings.copy(Blocks.STONE)));
-        SlabBlock slab = fixture("slab", new SlabBlock(Block.Settings.copy(Blocks.STONE)));
-        CoverBlock cover = fixture("cover", new CoverBlock(Block.Settings.copy(Blocks.STONE).nonOpaque()));
+        Block stone = fixture("stone", new Block(FixtureProperties.copy(Blocks.STONE)));
+        Block glass = fixture("glass", new TransparentBlock(FixtureProperties.copy(Blocks.GLASS)) {});
+        LayerBlock layer = fixture("layer", new LayerBlock(FixtureProperties.copy(Blocks.STONE)));
+        SlabBlock slab = fixture("slab", new SlabBlock(FixtureProperties.copy(Blocks.STONE)));
+        CoverBlock cover = fixture("cover", new CoverBlock(FixtureProperties.copy(Blocks.STONE).noOcclusion()));
         LayerVerticalTranslucentBlock glazing = fixture("glazing",
-                new LayerVerticalTranslucentBlock(Block.Settings.copy(Blocks.GLASS)));
-        Block rock = fixture("rock", new Block(Block.Settings.copy(Blocks.STONE)));
-        SlabBlock rockSlab = fixture("rock_slab", new SlabBlock(Block.Settings.copy(Blocks.STONE)));
-        SlabBlock foreign = fixture("foreign_slab", new SlabBlock(Block.Settings.copy(Blocks.STONE)));
+                new LayerVerticalTranslucentBlock(FixtureProperties.copy(Blocks.GLASS)));
+        Block rock = fixture("rock", new Block(FixtureProperties.copy(Blocks.STONE)));
+        SlabBlock rockSlab = fixture("rock_slab", new SlabBlock(FixtureProperties.copy(Blocks.STONE)));
+        SlabBlock foreign = fixture("foreign_slab", new SlabBlock(FixtureProperties.copy(Blocks.STONE)));
 
         List<DripCase> cases = List.of(
-                new DripCase("full stone", stone.getDefaultState(), 1, 1),
-                new DripCase("full glazing", glass.getDefaultState(), 1, 1),
-                new DripCase("bottom layer", layer.getDefaultState(), 0, 1),
-                new DripCase("top layer", layer.getDefaultState().with(LayerBlock.TOP, true), 1, 1),
-                new DripCase("bottom slab", slab.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM), 0, 1),
-                new DripCase("top slab", slab.getDefaultState().with(SlabBlock.TYPE, SlabType.TOP), 1, 1),
-                new DripCase("empty-collision cover", cover.getDefaultState(), 0, 1),
-                new DripCase("thin glazing", glazing.getDefaultState(), 1, 1));
-        for (DripCase test : cases) test.state().initShapeCache();
-        rock.getDefaultState().initShapeCache();
-        foreign.getStateManager().getStates().forEach(BlockState::initShapeCache);
-        rockSlab.getStateManager().getStates().forEach(BlockState::initShapeCache);
+                new DripCase("full stone", stone.defaultBlockState(), 1, 1),
+                new DripCase("full glazing", glass.defaultBlockState(), 1, 1),
+                new DripCase("bottom layer", layer.defaultBlockState(), 0, 1),
+                new DripCase("top layer", layer.defaultBlockState().setValue(LayerBlock.TOP, true), 1, 1),
+                new DripCase("bottom slab", slab.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM), 0, 1),
+                new DripCase("top slab", slab.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP), 1, 1),
+                new DripCase("empty-collision cover", cover.defaultBlockState(), 0, 1),
+                new DripCase("thin glazing", glazing.defaultBlockState(), 1, 1));
+        for (DripCase test : cases) test.state().initCache();
+        rock.defaultBlockState().initCache();
+        foreign.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
+        rockSlab.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
 
         TestClientWorld world = DoubleColumnRepairLaunchProbe.allocate(TestClientWorld.class);
         world.particles = new ArrayList<>();
-        Field random = World.class.getDeclaredField("random");
+        Field random = Level.class.getDeclaredField("random");
         random.setAccessible(true);
-        random.set(world, Random.create(0));
-        Method drip = ClientWorld.class.getDeclaredMethod("addParticle", BlockPos.class,
-                BlockState.class, ParticleEffect.class, boolean.class);
+        random.set(world, RandomSource.create(0));
+        Method drip = ClientLevel.class.getDeclaredMethod("trySpawnDripParticles", BlockPos.class,
+                BlockState.class, ParticleOptions.class, boolean.class);
         drip.setAccessible(true);
-        Method bindTags = RegistryEntry.Reference.class.getDeclaredMethod("setTags", Collection.class);
+        Method bindTags = Holder.Reference.class.getDeclaredMethod("bindTags", Collection.class);
         bindTags.setAccessible(true);
-        Map<RegistryEntry.Reference<Block>, List<TagKey<Block>>> originalTags = new IdentityHashMap<>();
+        // Pre-launch precedes registry freeze. Establish the untagged baseline used below.
+        for (Block block : BuiltInRegistries.BLOCK) bindTags.invoke(block.builtInRegistryHolder(), List.of());
+        for (var fluid : BuiltInRegistries.FLUID) bindTags.invoke(fluid.builtInRegistryHolder(), List.of());
+        Map<Holder.Reference<Block>, List<TagKey<Block>>> originalTags = new IdentityHashMap<>();
 
         int checks = 0;
         try {
-            for (ParticleEffect effect : List.of(ParticleTypes.DRIPPING_WATER, ParticleTypes.DRIPPING_LAVA)) {
+            for (ParticleOptions effect : List.of(ParticleTypes.DRIPPING_WATER, ParticleTypes.DRIPPING_LAVA)) {
                 for (DripCase test : cases) for (boolean solidUnderside : new boolean[]{false, true}) {
                     check(world, drip, test.state(), effect, solidUnderside,
                             solidUnderside ? test.solidBaseline() : test.openBaseline(),
@@ -88,20 +92,20 @@ public final class ImpermeableDripLaunchChecks {
             // The vanilla tag alone does not suppress an air-gap drip above a bottom slab.
             // A foreign tagged partial block must retain that native behaviour.
             setTags(bindTags, originalTags, foreign, List.of(BlockTags.IMPERMEABLE));
-            for (ParticleEffect effect : List.of(ParticleTypes.DRIPPING_WATER, ParticleTypes.DRIPPING_LAVA)) {
+            for (ParticleOptions effect : List.of(ParticleTypes.DRIPPING_WATER, ParticleTypes.DRIPPING_LAVA)) {
                 for (boolean solidUnderside : new boolean[]{false, true}) {
                     for (DripCase test : cases) {
                         check(world, drip, test.state(), effect, solidUnderside, 0, "impermeable " + test.name());
                         checks++;
                     }
-                    check(world, drip, rock.getDefaultState(), effect, solidUnderside, 1, "permeable Rock");
-                    check(world, drip, foreign.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM),
+                    check(world, drip, rock.defaultBlockState(), effect, solidUnderside, 1, "permeable Rock");
+                    check(world, drip, foreign.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM),
                             effect, solidUnderside, solidUnderside ? 1 : 0, "foreign bottom slab");
-                    check(world, drip, foreign.getDefaultState().with(SlabBlock.TYPE, SlabType.TOP),
+                    check(world, drip, foreign.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP),
                             effect, solidUnderside, 0, "foreign impermeable top slab");
-                    check(world, drip, foreign.getDefaultState().with(SlabBlock.WATERLOGGED, true),
+                    check(world, drip, foreign.defaultBlockState().setValue(SlabBlock.WATERLOGGED, true),
                             effect, solidUnderside, 0, "foreign waterlogged slab");
-                    check(world, drip, slab.getDefaultState().with(SlabBlock.WATERLOGGED, true),
+                    check(world, drip, slab.defaultBlockState().setValue(SlabBlock.WATERLOGGED, true),
                             effect, solidUnderside, 0, "impermeable waterlogged slab");
                     checks += 5;
                 }
@@ -109,29 +113,29 @@ public final class ImpermeableDripLaunchChecks {
             // The fluid lives IN the upper slab; the helper receives AIR below
             // it. This is the path missed by tests that pass a wet slab as state.
             List<BlockState> wetSources = List.of(
-                    slab.getDefaultState().with(SlabBlock.WATERLOGGED, true),
-                    slab.getDefaultState().with(SlabBlock.TYPE, SlabType.TOP).with(SlabBlock.WATERLOGGED, true),
-                    layer.getDefaultState().with(LayerBlock.WATERLOGGED, true),
-                    layer.getDefaultState().with(LayerBlock.TOP, true).with(LayerBlock.WATERLOGGED, true),
-                    cover.getDefaultState().with(CoverBlock.WATERLOGGED, true),
-                    glazing.getDefaultState().with(LayerVerticalTranslucentBlock.WATERLOGGED, true));
-            for (ParticleEffect effect : List.of(ParticleTypes.DRIPPING_WATER, ParticleTypes.DRIPPING_LAVA)) {
+                    slab.defaultBlockState().setValue(SlabBlock.WATERLOGGED, true),
+                    slab.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP).setValue(SlabBlock.WATERLOGGED, true),
+                    layer.defaultBlockState().setValue(LayerBlock.WATERLOGGED, true),
+                    layer.defaultBlockState().setValue(LayerBlock.TOP, true).setValue(LayerBlock.WATERLOGGED, true),
+                    cover.defaultBlockState().setValue(CoverBlock.WATERLOGGED, true),
+                    glazing.defaultBlockState().setValue(LayerVerticalTranslucentBlock.WATERLOGGED, true));
+            for (ParticleOptions effect : List.of(ParticleTypes.DRIPPING_WATER, ParticleTypes.DRIPPING_LAVA)) {
                 for (BlockState source : wetSources) {
-                    source.initShapeCache();
-                    for (BlockState below : List.of(Blocks.AIR.getDefaultState(),
-                            rock.getDefaultState(), foreign.getDefaultState())) {
+                    source.initCache();
+                    for (BlockState below : List.of(Blocks.AIR.defaultBlockState(),
+                            rock.defaultBlockState(), foreign.defaultBlockState())) {
                         checkFromSource(world, drip, source, below, effect,
-                                source.isSideSolidFullSquare(world, BlockPos.ORIGIN.up(), Direction.DOWN),
+                                source.isFaceSturdy(world, BlockPos.ZERO.above(), Direction.DOWN),
                                 0, "impermeable wet source over " + below);
                         checks++;
                     }
                 }
                 for (SlabBlock sourceBlock : List.of(foreign, rockSlab)) {
                     for (SlabType type : List.of(SlabType.BOTTOM, SlabType.TOP)) {
-                        BlockState source = sourceBlock.getDefaultState().with(SlabBlock.TYPE, type)
-                                .with(SlabBlock.WATERLOGGED, true);
-                        checkFromSource(world, drip, source, Blocks.AIR.getDefaultState(), effect,
-                                source.isSideSolidFullSquare(world, BlockPos.ORIGIN.up(), Direction.DOWN),
+                        BlockState source = sourceBlock.defaultBlockState().setValue(SlabBlock.TYPE, type)
+                                .setValue(SlabBlock.WATERLOGGED, true);
+                        checkFromSource(world, drip, source, Blocks.AIR.defaultBlockState(), effect,
+                                source.isFaceSturdy(world, BlockPos.ZERO.above(), Direction.DOWN),
                                 type == SlabType.BOTTOM ? 1 : 0, "permeable wet " + source);
                         checks++;
                     }
@@ -148,26 +152,26 @@ public final class ImpermeableDripLaunchChecks {
     }
 
     private static void setTags(Method method,
-            Map<RegistryEntry.Reference<Block>, List<TagKey<Block>>> originals,
+            Map<Holder.Reference<Block>, List<TagKey<Block>>> originals,
             Block block, List<TagKey<Block>> tags) throws Exception {
-        RegistryEntry.Reference<Block> entry = block.getRegistryEntry();
-        originals.putIfAbsent(entry, entry.streamTags().toList());
+        Holder.Reference<Block> entry = block.builtInRegistryHolder();
+        originals.putIfAbsent(entry, entry.tags().toList());
         method.invoke(entry, tags);
     }
 
     private static void check(TestClientWorld world, Method drip, BlockState state,
-            ParticleEffect effect, boolean solidUnderside, int expected, String label) throws Exception {
-        checkFromSource(world, drip, Blocks.WATER.getDefaultState(), state, effect,
+            ParticleOptions effect, boolean solidUnderside, int expected, String label) throws Exception {
+        checkFromSource(world, drip, Blocks.WATER.defaultBlockState(), state, effect,
                 solidUnderside, expected, label);
     }
 
     private static void checkFromSource(TestClientWorld world, Method drip, BlockState source, BlockState state,
-            ParticleEffect effect, boolean solidUnderside, int expected, String label) throws Exception {
+            ParticleOptions effect, boolean solidUnderside, int expected, String label) throws Exception {
         world.particles.clear();
         world.source = source;
         FluidState fluid = state.getFluidState();
         FluidState sourceFluid = source.getFluidState();
-        drip.invoke(world, BlockPos.ORIGIN, state, effect, solidUnderside);
+        drip.invoke(world, BlockPos.ZERO, state, effect, solidUnderside);
         require(world.particles.size() == expected, label + " solidUnderside=" + solidUnderside
                 + " expected=" + expected + " actual=" + world.particles.size());
         require(state.getFluidState().equals(fluid), "Drip suppression changed waterlogging: " + label);
@@ -176,7 +180,7 @@ public final class ImpermeableDripLaunchChecks {
     }
 
     private static <T extends Block> T fixture(String name, T block) {
-        return Registry.register(Registries.BLOCK, Identifier.of("erydon_drip_probe", name), block);
+        return Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon_drip_probe", name), block);
     }
 
     private static void require(boolean condition, String message) {
@@ -186,17 +190,17 @@ public final class ImpermeableDripLaunchChecks {
     private record DripCase(String name, BlockState state, int openBaseline, int solidBaseline) { }
 
     /** Unsafe bypasses construction; only these non-rendering operations are used. */
-    private static final class TestClientWorld extends ClientWorld {
-        List<ParticleEffect> particles;
+    private static final class TestClientWorld extends ClientLevel {
+        List<ParticleOptions> particles;
         BlockState source;
-        private TestClientWorld() { super(null, null, null, null, 0, 0, null, null, false, 0); }
+        private TestClientWorld() { super(null, null, null, null, 0, 0, null, 0); }
         @Override public BlockState getBlockState(BlockPos pos) {
-            return BlockPos.ORIGIN.up().equals(pos) ? source : Blocks.AIR.getDefaultState();
+            return BlockPos.ZERO.above().equals(pos) ? source : Blocks.AIR.defaultBlockState();
         }
-        @Override public FluidState getFluidState(BlockPos pos) { return Blocks.AIR.getDefaultState().getFluidState(); }
-        @Override public void addParticle(ParticleEffect particle, double x, double y, double z,
+        @Override public FluidState getFluidState(BlockPos pos) { return Blocks.AIR.defaultBlockState().getFluidState(); }
+        @Override public void addParticle(ParticleOptions particle, double x, double y, double z,
                 double velocityX, double velocityY, double velocityZ) { particles.add(particle); }
-        @Override public void addParticle(ParticleEffect particle, boolean force, double x, double y, double z,
+        @Override public void addParticle(ParticleOptions particle, boolean force, boolean alwaysVisible, double x, double y, double z,
                 double velocityX, double velocityY, double velocityZ) { particles.add(particle); }
     }
 }

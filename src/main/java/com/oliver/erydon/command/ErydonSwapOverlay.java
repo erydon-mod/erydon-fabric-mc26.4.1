@@ -1,7 +1,7 @@
 package com.oliver.erydon.command;
 
 import com.oliver.erydon.Erydon;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 import java.util.List;
 import java.util.Locale;
@@ -29,7 +29,7 @@ enum ErydonSwapOverlay {
 
     Optional<Identifier> targetId(Identifier sourceId, ErydonSwapOverlay target) {
         if (Erydon.MOD_ID.equals(sourceId.getNamespace()) && ("cover_" + key()).equals(sourceId.getPath())) {
-            return Optional.of(Identifier.of(Erydon.MOD_ID, "cover_" + target.key()));
+            return Optional.of(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "cover_" + target.key()));
         }
         return ErydonSwapFamilyDatabase.match(sourceId).flatMap(match -> {
             String sourceKey = match.family().canonicalKey();

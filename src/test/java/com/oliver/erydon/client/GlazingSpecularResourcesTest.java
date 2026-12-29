@@ -11,7 +11,10 @@ class GlazingSpecularResourcesTest {
     void everyGlazingTextureHasAnExactOpaqueRedSpecularMapInTheOptionalPack() throws Exception {
         Path textures = Path.of("src/main/resources/assets/erydon/textures/block");
         Path pack = Path.of("src/main/resources/resourcepacks/high_polish_glazing");
-        assertTrue(Files.readString(pack.resolve("pack.mcmeta")).contains("\"pack_format\": 34"));
+        var formats = com.google.gson.JsonParser.parseString(Files.readString(pack.resolve("pack.mcmeta")))
+                .getAsJsonObject().getAsJsonObject("pack");
+        assertEquals(104, formats.get("min_format").getAsInt());
+        assertEquals(104, formats.get("max_format").getAsInt());
         int checked = 0;
         try (var sources = Files.list(textures)) {
             for (Path source : sources.filter(p -> p.getFileName().toString().matches("glazing.*\\.png")).toList()) {

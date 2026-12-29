@@ -3,33 +3,29 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.EktabronBlock;
 import com.oliver.erydon.block.EktabronLayout;
 import com.oliver.erydon.client.pom.ColumnMeshNormalTransport;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
-import net.fabricmc.fabric.api.renderer.v1.model.SpriteFinder;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.sprite.SpriteFinder;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.fabricmc.fabric.impl.client.indigo.renderer.mesh.EncodingFormat;
 import net.fabricmc.fabric.impl.client.indigo.renderer.mesh.MutableQuadViewImpl;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.util.Identifier;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import com.oliver.erydon.FixtureProperties;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.server.packs.resources.ResourceMetadata;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -48,14 +44,18 @@ public final class EktabronMeshLaunchChecks {
     private EktabronMeshLaunchChecks() { }
 
     public static void run() throws Exception {
-        if (RendererAccess.INSTANCE.getRenderer() == null) RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
+        try {
+            Renderer.get();
+        } catch (UnsupportedOperationException missingRenderer) {
+            Renderer.register(IndigoRenderer.INSTANCE);
+        }
         long started = System.nanoTime();
         EktabronMeshGeometry geometry = new EktabronMeshGeometry();
-        EktabronBlock block = new EktabronBlock(AbstractBlock.Settings.create());
+        EktabronBlock block = new EktabronBlock(FixtureProperties.block());
         int states = 0, quads = 0;
-        try (var contents = new SpriteContents(Identifier.of("erydon", "ektabron_probe"),
-                new SpriteDimensions(32, 32), new NativeImage(32, 32, false), ResourceMetadata.NONE)) {
-            Sprite sprite = new TestSprite(contents);
+        try (var contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "ektabron_probe"),
+                new FrameSize(32, 32), new NativeImage(32, 32, false))) {
+            TextureAtlasSprite sprite = new TestSprite(contents);
             EktabronBakedModel model = new EktabronBakedModel(metadata(sprite), geometry);
             EktabronBakedModel otherMaterial = new EktabronBakedModel(metadata(sprite), geometry);
             var meshes = EktabronBakedModel.class.getDeclaredField("meshes"); meshes.setAccessible(true);
@@ -63,25 +63,25 @@ public final class EktabronMeshLaunchChecks {
                     "Materials did not share the prepared, untextured geometry");
             require(!model.useAmbientOcclusion(), "Carved mesh lost the scoped smooth-light policy");
             for (int part = 0; part < EktabronLayout.PART_COUNT; part++) for (var section : EktabronBlock.Section.values()) {
-                BlockState state = block.getDefaultState().with(EktabronBlock.PART, part).with(EktabronBlock.SECTION, section);
-                List<BakedQuad> baked = model.getQuads(state, null, Random.create(0));
-                require(baked == model.getQuads(state, null, Random.create(1)), "Axiom fallback geometry was rebuilt during a query");
+                BlockState state = block.defaultBlockState().setValue(EktabronBlock.PART, part).setValue(EktabronBlock.SECTION, section);
+                List<GeometryQuad> baked = model.getQuads(state, null, RandomSource.create(0));
+                require(baked == model.getQuads(state, null, RandomSource.create(1)), "Axiom fallback geometry was rebuilt during a query");
                 require(!baked.isEmpty(), "A saved Ektabron corner became invisible");
                 Mesh emitted = emit(model, state, false);
                 int[] index = {0};
                 emitted.forEach(quad -> {
                     require(index[0] < baked.size(), "Native mesh had more records than the cached Axiom view");
-                    BakedQuad counterpart = baked.get(index[0]++);
+                    GeometryQuad counterpart = baked.get(index[0]++);
                     require(ColumnMeshNormalTransport.isColumn(quad.tag()), "Carved corner normal tag was lost");
                     var plane = ColumnMeshNormalTransport.projectionFace(quad.tag());
-                    require(plane == counterpart.getFace(), "Native and Axiom texture projection differs");
-                    require(plane == SynapheiaRepeatBakedModel.repeatProjectionFace(Identifier.of("erydon", "aganite_ektabron"),
+                    require(plane == counterpart.direction(), "Native and Axiom texture projection differs");
+                    require(plane == SynapheiaRepeatBakedModel.repeatProjectionFace(Identifier.fromNamespaceAndPath("erydon", "aganite_ektabron"),
                             quad.lightFace(), quad.nominalFace(), quad.tag()), "Synapheia ignored the carved source texture plane");
-                    require(plane == SynapheiaRepeatBakedModel.repeatProjectionFace(Identifier.of("erydon", "aganite_aged_ektabron"),
+                    require(plane == SynapheiaRepeatBakedModel.repeatProjectionFace(Identifier.fromNamespaceAndPath("erydon", "aganite_aged_ektabron"),
                             quad.lightFace(), quad.nominalFace(), quad.tag()), "Aged Ektabron lost source texture projection");
                     require(triangleArea(quad, 0, 1, 2) > 0, "Native NORMAL first triangle collapsed");
                     require(triangleArea(quad, 1, 2, 3) > 0, "Native FLIP first triangle collapsed");
-                    int[] data = counterpart.getVertexData();
+                    int[] data = counterpart.getVertices();
                     for (int vertex = 0; vertex < 4; vertex++) {
                         require(quad.hasNormal(vertex), "Scooped geometry lost its smooth corner normals");
                         require(quad.x(vertex) >= 0 && quad.x(vertex) <= 1 && quad.y(vertex) >= 0 && quad.y(vertex) <= 1
@@ -101,8 +101,8 @@ public final class EktabronMeshLaunchChecks {
                 require(index[0] == baked.size(), "Native and Axiom mesh counts differ");
                 quads += baked.size(); states++;
             }
-            List<BakedQuad> item = model.getQuads(null, null, Random.create(0));
-            require(item == model.getQuads(block.getDefaultState(), null, Random.create(0)), "Item icon is not the actual D1 carved model");
+            List<GeometryQuad> item = model.getQuads(null, null, RandomSource.create(0));
+            require(item == model.getQuads(block.defaultBlockState(), null, RandomSource.create(0)), "Item icon is not the actual D1 carved model");
             int[] itemCount = {0}; emit(model, null, true).forEach(quad -> itemCount[0]++);
             require(itemCount[0] == item.size(), "Item and placed preview geometry differ");
         }
@@ -124,9 +124,9 @@ public final class EktabronMeshLaunchChecks {
         try {
             for (boolean aged : new boolean[]{false, true}) {
                 String material = aged ? "aganite_aged" : "aganite";
-                Identifier id = Identifier.of("erydon", material + "_ektabron");
+                Identifier id = Identifier.fromNamespaceAndPath("erydon", material + "_ektabron");
                 EktabronBlock block = registered(id);
-                Identifier resource = Identifier.of("minecraft", "synapheia/erydon/" + material + "/a_ektabron.properties");
+                Identifier resource = Identifier.fromNamespaceAndPath("minecraft", "synapheia/erydon/" + material + "/a_ektabron.properties");
                 Properties properties = new Properties();
                 try (InputStream input = EktabronMeshLaunchChecks.class.getResourceAsStream("/assets/" + resource.getNamespace() + "/" + resource.getPath())) {
                     require(input != null, "Real Ektabron material rule missing from the prepared classpath: " + resource);
@@ -136,10 +136,10 @@ public final class EktabronMeshLaunchChecks {
                         SynapheiaManifest.parseBlocks(properties.getProperty("matchBlocks")));
                 require(rule.blocks().contains(id) && rule.method() == SynapheiaManifest.Method.REPEAT && rule.tiles().size() == 36,
                         "New Ektabron rule does not cover its exact registered material/finish");
-                Sprite source = sprite(Identifier.of("erydon", "block/" + (aged ? "aganite_block_aged" : "aganite_block")), 40, contents);
-                List<Sprite> tiles = new ArrayList<>();
+                TextureAtlasSprite source = sprite(Identifier.fromNamespaceAndPath("erydon", "block/" + (aged ? "aganite_block_aged" : "aganite_block")), 40, contents);
+                List<TextureAtlasSprite> tiles = new ArrayList<>();
                 for (int tile = 0; tile < 36; tile++) tiles.add(sprite(rule.tiles().get(tile), tile, contents));
-                var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<Sprite>>()
+                var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<TextureAtlasSprite>>()
                         .bind(rule, rule.tiles(), () -> List.copyOf(tiles)).build();
                 var plan = SynapheiaBlockPlan.compile(id, List.of(rule));
                 var snapshot = new SynapheiaService.Snapshot(SynapheiaService.current().generation(), Map.of(id, List.of(rule)),
@@ -148,14 +148,14 @@ public final class EktabronMeshLaunchChecks {
                 finder.set(null, (SpriteFinder) Proxy.newProxyInstance(SpriteFinder.class.getClassLoader(), new Class<?>[]{SpriteFinder.class},
                         (proxy, method, args) -> source));
                 var wrapped = new SynapheiaRepeatBakedModel(new EktabronBakedModel(metadata(source), geometry),
-                        new ModelIdentifier(id, ""), plan, snapshot);
-                for (int diameter : new int[]{1, 4, 6, 8}) for (BlockPos origin : new BlockPos[]{BlockPos.ORIGIN, new BlockPos(-17, -7, -19)}) {
+                        new BlockModelId(id, ""), plan, snapshot);
+                for (int diameter : new int[]{1, 4, 6, 8}) for (BlockPos origin : new BlockPos[]{BlockPos.ZERO, new BlockPos(-17, -7, -19)}) {
                     Map<BlockPos, BlockState> world = new HashMap<>();
                     for (int y = 0; y < 3; y++) for (var part : EktabronLayout.parts(diameter)) {
-                        BlockPos position = origin.add(part.x(), y, part.z());
-                        world.put(position, block.getDefaultState().with(EktabronBlock.PART,
+                        BlockPos position = origin.offset(part.x(), y, part.z());
+                        world.put(position, block.defaultBlockState().setValue(EktabronBlock.PART,
                                         EktabronLayout.partIndex(diameter, part.x(), part.z()))
-                                .with(EktabronBlock.SECTION, y == 0 ? EktabronBlock.Section.BOTTOM
+                                .setValue(EktabronBlock.SECTION, y == 0 ? EktabronBlock.Section.BOTTOM
                                         : y == 2 ? EktabronBlock.Section.TOP : EktabronBlock.Section.MIDDLE));
                     }
                     Map<String, PhaseSample> sharedVertices = new HashMap<>();
@@ -166,10 +166,10 @@ public final class EktabronMeshLaunchChecks {
                             Direction plane = ColumnMeshNormalTransport.projectionFace(quad.tag());
                             require(plane != null, "Real CTM repeat lost the corner-frame/source-plane tag");
                             int selected = expectedTile(textureCell(position, plane, quad), plane);
-                            Sprite tile = tiles.get(selected);
+                            TextureAtlasSprite tile = tiles.get(selected);
                             for (int vertex = 0; vertex < 4; vertex++) {
-                                double u = (quad.u(vertex) - tile.getMinU()) / (tile.getMaxU() - tile.getMinU());
-                                double v = (quad.v(vertex) - tile.getMinV()) / (tile.getMaxV() - tile.getMinV());
+                                double u = (quad.u(vertex) - tile.getU0()) / (tile.getU1() - tile.getU0());
+                                double v = (quad.v(vertex) - tile.getV0()) / (tile.getV1() - tile.getV0());
                                 require(u >= -.00001 && u <= 1.00001 && v >= -.00001 && v <= 1.00001,
                                         "Actual repeat did not select its world tile's atlas rectangle: " + id + "/" + position + "/" + plane);
                                 double phaseU = selected % 6 + u, phaseV = selected / 6 + v;
@@ -226,7 +226,7 @@ public final class EktabronMeshLaunchChecks {
             minT = Math.min(minT, Math.abs(t - Math.rint(t)) <= .001 ? Math.rint(t) : t);
         }
         int s = (int) Math.floor(minS), t = (int) Math.floor(minT);
-        return pos.add(face.getAxis() == Direction.Axis.X ? 0 : s,
+        return pos.offset(face.getAxis() == Direction.Axis.X ? 0 : s,
                 face.getAxis() == Direction.Axis.Y ? 0 : t,
                 face.getAxis() == Direction.Axis.Y ? t : face.getAxis() == Direction.Axis.X ? s : 0);
     }
@@ -239,22 +239,22 @@ public final class EktabronMeshLaunchChecks {
             default -> 1 - pos.getY() - quad.y(vertex); };
     }
     private static EktabronBlock registered(Identifier id) {
-        var existing = Registries.BLOCK.get(id);
+        var existing = BuiltInRegistries.BLOCK.getValue(id);
         if (existing instanceof EktabronBlock ektabron) return ektabron;
         require(existing == Blocks.AIR, "Probe must not replace an unrelated registered block");
-        return Registry.register(Registries.BLOCK, id, new EktabronBlock(AbstractBlock.Settings.copy(Blocks.STONE)));
+        return Registry.register(BuiltInRegistries.BLOCK, id, new EktabronBlock(FixtureProperties.copy(Blocks.STONE)));
     }
-    private static Sprite sprite(Identifier id, int atlasIndex, List<SpriteContents> opened) {
-        SpriteContents contents = new SpriteContents(id, new SpriteDimensions(16, 16),
-                new NativeImage(16, 16, false), ResourceMetadata.NONE);
+    private static TextureAtlasSprite sprite(Identifier id, int atlasIndex, List<SpriteContents> opened) {
+        SpriteContents contents = new SpriteContents(id, new FrameSize(16, 16),
+                new NativeImage(16, 16, false));
         opened.add(contents);
-        return new Sprite(Identifier.of("erydon", "ektabron_ctm_probe_atlas"), contents, 1024, 64, atlasIndex * 16, 16) { };
+        return new TextureAtlasSprite(Identifier.fromNamespaceAndPath("erydon", "ektabron_ctm_probe_atlas"), contents, 1024, 64, atlasIndex * 16, 16, 0) { };
     }
 
-    private static Mesh emit(BakedModel model, BlockState state, BlockPos pos, Map<BlockPos, BlockState> blocks) {
-        var builder = RendererAccess.INSTANCE.getRenderer().meshBuilder();
+    private static Mesh emit(ErydonModel model, BlockState state, BlockPos pos, Map<BlockPos, BlockState> blocks) {
+        var builder = Renderer.get().mutableMesh();
         List<RenderContext.QuadTransform> transforms = new ArrayList<>();
-        QuadEmitter emitter = new CaptureEmitter(builder.getEmitter(), transforms);
+        QuadEmitter emitter = new CaptureEmitter(builder.emitter(), transforms);
         RenderContext context = (RenderContext) Proxy.newProxyInstance(RenderContext.class.getClassLoader(), new Class<?>[]{RenderContext.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getEmitter" -> emitter;
@@ -264,33 +264,33 @@ public final class EktabronMeshLaunchChecks {
                     case "isFaceCulled" -> false;
                     default -> throw new AssertionError("Unexpected repeat-emission context query " + method.getName());
                 });
-        BlockRenderView view = (BlockRenderView) Proxy.newProxyInstance(BlockRenderView.class.getClassLoader(), new Class<?>[]{BlockRenderView.class},
+        BlockAndTintGetter view = (BlockAndTintGetter) Proxy.newProxyInstance(BlockAndTintGetter.class.getClassLoader(), new Class<?>[]{BlockAndTintGetter.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "getBlockState" -> blocks.getOrDefault(args[0], Blocks.AIR.getDefaultState());
-                    case "getFluidState" -> blocks.getOrDefault(args[0], Blocks.AIR.getDefaultState()).getFluidState();
+                    case "getBlockState" -> blocks.getOrDefault(args[0], Blocks.AIR.defaultBlockState());
+                    case "getFluidState" -> blocks.getOrDefault(args[0], Blocks.AIR.defaultBlockState()).getFluidState();
                     case "getBlockEntity" -> null;
                     default -> throw new AssertionError("Unexpected repeat-emission world query " + method.getName());
                 });
-        model.emitBlockQuads(view, state, pos, () -> Random.create(0), context);
+        model.emitBlockQuads(view, state, pos, () -> RandomSource.create(0), context);
         require(transforms.isEmpty(), "Actual Synapheia wrapper leaked an Ektabron transform");
-        return builder.build();
+        return builder.immutableCopy();
     }
 
-    private static BakedModel metadata(Sprite sprite) {
-        return (BakedModel) Proxy.newProxyInstance(BakedModel.class.getClassLoader(), new Class<?>[]{BakedModel.class},
+    private static ErydonModel metadata(TextureAtlasSprite sprite) {
+        return (ErydonModel) Proxy.newProxyInstance(ErydonModel.class.getClassLoader(), new Class<?>[]{ErydonModel.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "getParticleSprite" -> sprite;
+                    case "getParticleIcon" -> sprite;
                     case "getQuads" -> List.of();
-                    case "hasDepth", "isSideLit" -> true;
-                    case "useAmbientOcclusion", "isBuiltin", "isVanillaAdapter" -> false;
+                    case "isGui3d", "usesBlockLight" -> true;
+                    case "useAmbientOcclusion", "isCustomRenderer", "isVanillaAdapter" -> false;
                     default -> null;
                 });
     }
 
     private static Mesh emit(EktabronBakedModel model, BlockState state, boolean item) {
-        var builder = RendererAccess.INSTANCE.getRenderer().meshBuilder();
+        var builder = Renderer.get().mutableMesh();
         List<RenderContext.QuadTransform> transforms = new ArrayList<>();
-        QuadEmitter emitter = new CaptureEmitter(builder.getEmitter(), transforms);
+        QuadEmitter emitter = new CaptureEmitter(builder.emitter(), transforms);
         RenderContext context = (RenderContext) Proxy.newProxyInstance(RenderContext.class.getClassLoader(), new Class<?>[]{RenderContext.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getEmitter" -> emitter;
@@ -299,10 +299,10 @@ public final class EktabronMeshLaunchChecks {
                     case "hasTransform" -> !transforms.isEmpty();
                     default -> throw new AssertionError("Unexpected Ektabron renderer fallback: " + method.getName());
                 });
-        if (item) model.emitItemQuads(null, () -> Random.create(0), context);
-        else model.emitBlockQuads(null, state, BlockPos.ORIGIN, () -> Random.create(0), context);
+        if (item) model.emitItemQuads(null, () -> RandomSource.create(0), context);
+        else model.emitBlockQuads(null, state, BlockPos.ZERO, () -> RandomSource.create(0), context);
         require(transforms.isEmpty(), "Ektabron material transform leaked into another model");
-        return builder.build();
+        return builder.immutableCopy();
     }
 
     private static final class CaptureEmitter extends MutableQuadViewImpl {
@@ -317,8 +317,8 @@ public final class EktabronMeshLaunchChecks {
             output.copyFrom(this).emit();
         }
     }
-    private static final class TestSprite extends Sprite {
-        TestSprite(SpriteContents contents) { super(Identifier.of("erydon", "ektabron_atlas"), contents, 256, 256, 64, 96); }
+    private static final class TestSprite extends TextureAtlasSprite {
+        TestSprite(SpriteContents contents) { super(Identifier.fromNamespaceAndPath("erydon", "ektabron_atlas"), contents, 256, 256, 64, 96, 0); }
     }
     private static float triangleArea(QuadView quad, int a, int b, int c) {
         float x1 = quad.x(b) - quad.x(a), y1 = quad.y(b) - quad.y(a), z1 = quad.z(b) - quad.z(a);

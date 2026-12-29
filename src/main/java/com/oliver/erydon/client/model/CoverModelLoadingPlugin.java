@@ -1,16 +1,17 @@
 package com.oliver.erydon.client.model;
 
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 public final class CoverModelLoadingPlugin implements ModelLoadingPlugin {
 
     @Override
-    public void onInitializeModelLoader(Context pluginContext) {
-        pluginContext.modifyModelAfterBake().register((model, context) -> {
-            ModelIdentifier mid = context.topLevelId();
-            Identifier id = mid == null ? context.resourceId() : mid.id();
+    public void initialize(Context pluginContext) {
+        pluginContext.modifyBlockModelAfterBake().register((nativeModel, context) -> {
+            if (!BlockModelId.owned(context.state())) return nativeModel;
+            ErydonModel model = ErydonModel.of(nativeModel);
+            BlockModelId mid = BlockModelId.of(context.state());
+            Identifier id = mid == null ? BlockModelId.of(context.state()).id() : mid.id();
             if (id == null) return model;
 
             // Blockstate models: erydon:cover_*#facing=...,size=...,finish=...

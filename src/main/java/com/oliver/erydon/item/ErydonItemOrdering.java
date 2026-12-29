@@ -3,13 +3,13 @@ package com.oliver.erydon.item;
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.util.ErydonIdNaming;
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.block.Block;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -126,7 +126,7 @@ public final class ErydonItemOrdering {
     }
 
     public static List<Item> orderedBlockItems() {
-        return StreamSupport.stream(Registries.BLOCK.spliterator(), false)
+        return StreamSupport.stream(BuiltInRegistries.BLOCK.spliterator(), false)
                 .filter(ErydonItemOrdering::isErydonBlock)
                 .map(Block::asItem)
                 .filter(item -> item != Items.AIR)
@@ -138,13 +138,13 @@ public final class ErydonItemOrdering {
 
     public static List<ItemStack> orderedBlockStacks() {
         return orderedBlockItems().stream()
-                .map(Item::getDefaultStack)
+                .map(Item::getDefaultInstance)
                 .toList();
     }
 
     public static List<ItemStack> orderedBlockStacksMatching(Predicate<String> pathPredicate) {
         return orderedBlockItems().stream()
-                .map(Item::getDefaultStack)
+                .map(Item::getDefaultInstance)
                 .filter(stack -> pathPredicate.test(path(stack)))
                 .toList();
     }
@@ -158,22 +158,22 @@ public final class ErydonItemOrdering {
     }
 
     public static String path(Item item) {
-        Identifier id = Registries.ITEM.getId(item);
+        Identifier id = BuiltInRegistries.ITEM.getKey(item);
         return id == null ? "" : id.getPath();
     }
 
     public static boolean isErydonItem(Item item) {
-        Identifier id = Registries.ITEM.getId(item);
+        Identifier id = BuiltInRegistries.ITEM.getKey(item);
         return id != null && Erydon.MOD_ID.equals(id.getNamespace());
     }
 
     private static boolean isErydonBlock(Block block) {
-        Identifier id = Registries.BLOCK.getId(block);
+        Identifier id = BuiltInRegistries.BLOCK.getKey(block);
         return id != null && Erydon.MOD_ID.equals(id.getNamespace());
     }
 
     static SortKey sortKey(Item item) {
-        Identifier id = Registries.ITEM.getId(item);
+        Identifier id = BuiltInRegistries.ITEM.getKey(item);
         if (id == null) {
             return SortKey.fallback("unknown", Integer.MAX_VALUE);
         }
@@ -373,11 +373,11 @@ public final class ErydonItemOrdering {
     }
 
     private static int rawItemId(Item item) {
-        return Registries.ITEM.getRawId(item);
+        return BuiltInRegistries.ITEM.getId(item);
     }
 
     private static int rawPathOrder(String path) {
-        Item item = Registries.ITEM.get(Identifier.of(Erydon.MOD_ID, path));
+        Item item = BuiltInRegistries.ITEM.getValue(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, path));
         return item == Items.AIR ? Integer.MAX_VALUE : rawItemId(item);
     }
 

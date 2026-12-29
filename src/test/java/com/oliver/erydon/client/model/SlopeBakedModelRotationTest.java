@@ -4,8 +4,8 @@ import com.oliver.erydon.block.SlopeBlock;
 import com.oliver.erydon.block.ShallowSlopeBlock;
 import com.oliver.erydon.block.SlopeSteepBlock;
 import com.oliver.erydon.block.SlopeOrientation;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,8 +16,8 @@ class SlopeBakedModelRotationTest {
         // Inner corners union two perpendicular straight solids; outer corners
         // intersect them. Top-half solids reverse the required min/max boundary.
         for (int profile = 0; profile < 5; profile++)
-            for (BlockHalf half : BlockHalf.values())
-                for (Direction facing : Direction.Type.HORIZONTAL)
+            for (Half half : Half.values())
+                for (Direction facing : Direction.Plane.HORIZONTAL)
                     for (SlopeBlock.SlopeShape shape : SlopeBlock.SlopeShape.values()) {
                         int degrees = profile == 0 ? SlopeOrientation.standard(facing, half, shape)
                                 : profile < 3 ? SlopeOrientation.shallow(facing, half,
@@ -25,11 +25,11 @@ class SlopeBakedModelRotationTest {
                                 : SlopeOrientation.steep(facing, half,
                                         SlopeSteepBlock.SlopeShape.valueOf(shape.name()));
                         FixedSlopeRotation transform = FixedSlopeRotation.of(
-                                half == BlockHalf.TOP ? 180 : 0, degrees);
+                                half == Half.TOP ? 180 : 0, degrees);
                         boolean inner = shape.name().startsWith("INNER");
                         boolean corner = shape != SlopeBlock.SlopeShape.STRAIGHT;
                         Direction other = shape.name().endsWith("LEFT")
-                                ? facing.rotateYCounterclockwise() : facing.rotateYClockwise();
+                                ? facing.getCounterClockWise() : facing.getClockWise();
                         for (int ix = 0; ix <= 8; ix++) for (int iz = 0; iz <= 8; iz++) {
                             float x = ix / 8F, z = iz / 8F;
                             float height = height(profile, 1 - x);
@@ -43,7 +43,7 @@ class SlopeBakedModelRotationTest {
                             float expected = boundary(profile, half, facing, worldX, worldZ);
                             if (corner) {
                                 float across = boundary(profile, half, other, worldX, worldZ);
-                                boolean maximum = inner == (half == BlockHalf.BOTTOM);
+                                boolean maximum = inner == (half == Half.BOTTOM);
                                 expected = maximum ? Math.max(expected, across) : Math.min(expected, across);
                             }
                             assertEquals(expected, worldY, 0.00001,
@@ -56,12 +56,12 @@ class SlopeBakedModelRotationTest {
     @Test
     void northBottomInnerRightMeetsItsEastFacingNeighbour() {
         int rotation = SlopeBakedModel.normalRotationForState(
-                Direction.NORTH, BlockHalf.BOTTOM, SlopeBlock.SlopeShape.INNER_RIGHT);
+                Direction.NORTH, Half.BOTTOM, SlopeBlock.SlopeShape.INNER_RIGHT);
 
         assertEquals(0, Math.floorMod(rotation, 360));
     }
 
-    private static float boundary(int profile, BlockHalf half, Direction facing, float x, float z) {
+    private static float boundary(int profile, Half half, Direction facing, float x, float z) {
         float rise = switch (facing) {
             case EAST -> 1 - x;
             case WEST -> x;
@@ -70,7 +70,7 @@ class SlopeBakedModelRotationTest {
             default -> throw new AssertionError(facing);
         };
         float result = height(profile, rise);
-        return half == BlockHalf.TOP ? 1 - result : result;
+        return half == Half.TOP ? 1 - result : result;
     }
 
     private static float height(int profile, float rise) {

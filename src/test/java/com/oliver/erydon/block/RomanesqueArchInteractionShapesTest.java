@@ -1,7 +1,7 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.Shapes;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -16,12 +16,12 @@ class RomanesqueArchInteractionShapesTest {
             if (arrangement.isWide()) continue;
             var shape = RomanesqueArchInteractionShapes.north(arrangement);
             var boxes = new ArrayList<double[]>();
-            for (var box : shape.getBoundingBoxes()) {
+            for (var box : shape.toAabbs()) {
                 boxes.add(new double[]{1-box.maxX, box.minY, box.minZ, 1-box.minX, box.maxY, box.maxZ});
             }
             var expected = AlcoveVoxelShapes.fromBoxes(boxes);
             var actual = RomanesqueArchInteractionShapes.north(arrangement.mirrored());
-            assertFalse(VoxelShapes.matchesAnywhere(expected, actual, BooleanBiFunction.NOT_SAME),
+            assertFalse(Shapes.joinIsNotEmpty(expected, actual, BooleanOp.NOT_SAME),
                     "Authored shape is not a width mirror: " + arrangement);
             checked++;
         }
@@ -33,11 +33,11 @@ class RomanesqueArchInteractionShapesTest {
         var lower = RomanesqueArchInteractionShapes.north(ArchRomanesqueBlock.Arrangement.TRIPLE_ROW2_L);
         assertFalse(lower.isEmpty());
         var columnLower = RomanesqueArchInteractionShapes.north(ArchRomanesqueBlock.Arrangement.TRIPLE_ROW2_L_COLUMN);
-        assertTrue(columnLower.getBoundingBox().minY < 0, "Column detailing crosses the row below");
+        assertTrue(columnLower.bounds().minY < 0, "Column detailing crosses the row below");
         assertTrue(RomanesqueArchInteractionShapes.north(ArchRomanesqueBlock.Arrangement.TRIPLE_VOID).isEmpty());
         var upper = RomanesqueArchInteractionShapes.north(ArchRomanesqueBlock.Arrangement.TRIPLE_COLUMN_UPPER_L);
         assertFalse(upper.isEmpty());
-        assertTrue(upper.getBoundingBoxes().stream().anyMatch(box -> box.minZ < 0 || box.maxZ > 1),
+        assertTrue(upper.toAabbs().stream().anyMatch(box -> box.minZ < 0 || box.maxZ > 1),
                 "Authored profile projections must be included");
     }
 }

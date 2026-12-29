@@ -4,28 +4,23 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.block.SurroundBlock;
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.oliver.erydon.util.ErydonIdNaming;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-public final class SurroundBakedModel implements BakedModel, FabricBakedModel {
+public final class SurroundBakedModel implements ErydonModel {
     private static final String MODEL_ROOT = "block/surround/";
 
     private static final String[] GEORGIAN_MODEL_SUFFIXES = {
@@ -68,12 +63,12 @@ public final class SurroundBakedModel implements BakedModel, FabricBakedModel {
             "hearth_stub_rh"
     };
 
-    private final BakedModel wrapped;
-    private final Sprite particle;
+    private final ErydonModel wrapped;
+    private final TextureAtlasSprite particle;
 
-    public SurroundBakedModel(BakedModel wrapped) {
+    public SurroundBakedModel(ErydonModel wrapped) {
         this.wrapped = wrapped;
-        this.particle = wrapped.getParticleSprite();
+        this.particle = wrapped.getParticleIcon();
     }
 
     @Override
@@ -83,38 +78,38 @@ public final class SurroundBakedModel implements BakedModel, FabricBakedModel {
 
     @Override
     @SuppressWarnings("removal")
-    public void emitBlockQuads(BlockRenderView view,
+    public void emitBlockQuads(BlockAndTintGetter view,
                                BlockState state,
                                BlockPos pos,
-                               Supplier<Random> randomSupplier,
+                               Supplier<RandomSource> randomSupplier,
                                RenderContext context) {
         if (!(state.getBlock() instanceof SurroundBlock)
-                || !state.contains(SurroundBlock.SECTION)
-                || !state.contains(SurroundBlock.FACING)) {
+                || !state.hasProperty(SurroundBlock.SECTION)
+                || !state.hasProperty(SurroundBlock.FACING)) {
             context.fallbackConsumer().accept(wrapped);
             return;
         }
 
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         Style style = styleForBlockPath(blockId.getPath());
         if (style == null) {
             context.fallbackConsumer().accept(wrapped);
             return;
         }
 
-        SurroundBlock.Section section = state.get(SurroundBlock.SECTION);
+        SurroundBlock.Section section = state.getValue(SurroundBlock.SECTION);
         if (style == Style.GEORGIAN && isHanded(section.outerPiece)) {
             return;
         }
 
-        int rotation = rotationForFacing(state.get(SurroundBlock.FACING));
+        int rotation = rotationForFacing(state.getValue(SurroundBlock.FACING));
         emitPiece(state, context, style, section.outerPiece, rotation);
         emitPiece(state, context, style, section.innerPiece, rotation);
     }
 
     @Override
     @SuppressWarnings("removal")
-    public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
+    public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
         context.fallbackConsumer().accept(wrapped);
     }
 
@@ -138,7 +133,7 @@ public final class SurroundBakedModel implements BakedModel, FabricBakedModel {
             return null;
         }
         if (style != Style.GEORGIAN) {
-            return piece.asString();
+            return piece.getSerializedName();
         }
 
         return switch (piece) {
@@ -169,9 +164,9 @@ public final class SurroundBakedModel implements BakedModel, FabricBakedModel {
         };
     }
 
-    private static BakedModel getModel(BlockState state, String suffix) {
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
-        return MinecraftClient.getInstance().getBakedModelManager().getModel(modelId(blockId.getPath(), suffix));
+    private static ErydonModel getModel(BlockState state, String suffix) {
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return ModelParts.get(modelId(blockId.getPath(), suffix));
     }
 
     public static String[] modelSuffixes(String blockPath) {
@@ -188,10 +183,10 @@ public final class SurroundBakedModel implements BakedModel, FabricBakedModel {
         String basePath = ErydonIdNaming.withoutAged(resourcePath);
         Style style = styleForBlockPath(basePath);
         if (style == null) {
-            return Identifier.of(Erydon.MOD_ID, MODEL_ROOT + basePath + "_" + suffix + (aged ? "_aged" : ""));
+            return Identifier.fromNamespaceAndPath(Erydon.MOD_ID, MODEL_ROOT + basePath + "_" + suffix + (aged ? "_aged" : ""));
         }
 
-        return Identifier.of(Erydon.MOD_ID,
+        return Identifier.fromNamespaceAndPath(Erydon.MOD_ID,
                 MODEL_ROOT + style.path + "/" + basePath + "_" + suffix + (aged ? "_aged" : ""));
     }
 
@@ -237,46 +232,46 @@ public final class SurroundBakedModel implements BakedModel, FabricBakedModel {
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
         if (!(state != null
                 && state.getBlock() instanceof SurroundBlock
-                && state.contains(SurroundBlock.SECTION)
-                && state.contains(SurroundBlock.FACING))) {
-            return wrapped.getQuads(state, face, random);
+                && state.hasProperty(SurroundBlock.SECTION)
+                && state.hasProperty(SurroundBlock.FACING))) {
+            return wrapped.getQuads(state, face, getRandom);
         }
 
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (blockId == null || !Erydon.MOD_ID.equals(blockId.getNamespace())) {
-            return wrapped.getQuads(state, face, random);
+            return wrapped.getQuads(state, face, getRandom);
         }
 
         Style style = styleForBlockPath(blockId.getPath());
         if (style == null) {
-            return wrapped.getQuads(state, face, random);
+            return wrapped.getQuads(state, face, getRandom);
         }
 
-        SurroundBlock.Section section = state.get(SurroundBlock.SECTION);
+        SurroundBlock.Section section = state.getValue(SurroundBlock.SECTION);
         if (style == Style.GEORGIAN && isHanded(section.outerPiece)) {
             return List.of();
         }
 
-        int rotation = rotationForFacing(state.get(SurroundBlock.FACING));
-        List<BakedQuad> quads = new ArrayList<>();
-        addPieceQuads(quads, state, style, section.outerPiece, rotation, face, random);
-        addPieceQuads(quads, state, style, section.innerPiece, rotation, face, random);
+        int rotation = rotationForFacing(state.getValue(SurroundBlock.FACING));
+        List<GeometryQuad> quads = new ArrayList<>();
+        addPieceQuads(quads, state, style, section.outerPiece, rotation, face, getRandom);
+        addPieceQuads(quads, state, style, section.innerPiece, rotation, face, getRandom);
         return quads;
     }
 
-    private static void addPieceQuads(List<BakedQuad> quads,
+    private static void addPieceQuads(List<GeometryQuad> quads,
                                       BlockState state,
                                       Style style,
                                       SurroundBlock.PieceType piece,
                                       int rotation,
                                       Direction face,
-                                      Random random) {
+                                      RandomSource getRandom) {
         String suffix = suffixForPiece(style, piece);
         if (suffix != null) {
-            AxiomFallbackQuads.add(quads, getModel(state, suffix), rotation, face, random,
+            AxiomFallbackQuads.add(quads, getModel(state, suffix), rotation, face, getRandom,
                     locksHorizontalUv(piece));
         }
     }
@@ -287,32 +282,32 @@ public final class SurroundBakedModel implements BakedModel, FabricBakedModel {
     }
 
     @Override
-    public boolean hasDepth() {
-        return wrapped.hasDepth();
+    public boolean isGui3d() {
+        return wrapped.isGui3d();
     }
 
     @Override
-    public boolean isSideLit() {
-        return wrapped.isSideLit();
+    public boolean usesBlockLight() {
+        return wrapped.usesBlockLight();
     }
 
     @Override
-    public boolean isBuiltin() {
-        return wrapped.isBuiltin();
+    public boolean isCustomRenderer() {
+        return wrapped.isCustomRenderer();
     }
 
     @Override
-    public Sprite getParticleSprite() {
+    public TextureAtlasSprite getParticleIcon() {
         return particle;
     }
 
     @Override
-    public ModelTransformation getTransformation() {
-        return wrapped.getTransformation();
+    public ItemTransforms getTransform() {
+        return wrapped.getTransform();
     }
 
     @Override
-    public ModelOverrideList getOverrides() {
+    public ItemOverrides getOverrides() {
         return wrapped.getOverrides();
     }
 }

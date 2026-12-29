@@ -1,10 +1,10 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.SlabType;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.block.enums.WallShape;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.level.block.state.properties.WallSide;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -24,23 +24,23 @@ class GeorgianWallSlopeResolverTest {
     @Test
     void erydonShallowStairsMustFaceAlongTheIncline() {
         assertTrue(GeorgianWallSlopeResolver.isAlignedShallowStair(
-                StairShape.STRAIGHT,
+                StairsShape.STRAIGHT,
                 Direction.EAST,
                 Direction.EAST
         ));
         assertFalse(GeorgianWallSlopeResolver.isAlignedShallowStair(
-                StairShape.STRAIGHT,
+                StairsShape.STRAIGHT,
                 Direction.NORTH,
                 Direction.EAST
         ));
-        for (Direction facing : Direction.Type.HORIZONTAL) {
-            for (StairShape shape : StairShape.values()) {
-                for (Direction uphill : Direction.Type.HORIZONTAL) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            for (StairsShape shape : StairsShape.values()) {
+                for (Direction uphill : Direction.Plane.HORIZONTAL) {
                     boolean aligned = facing == uphill
-                            || (shape == StairShape.INNER_LEFT || shape == StairShape.OUTER_LEFT)
-                            && facing.rotateYCounterclockwise() == uphill
-                            || (shape == StairShape.INNER_RIGHT || shape == StairShape.OUTER_RIGHT)
-                            && facing.rotateYClockwise() == uphill;
+                            || (shape == StairsShape.INNER_LEFT || shape == StairsShape.OUTER_LEFT)
+                            && facing.getCounterClockWise() == uphill
+                            || (shape == StairsShape.INNER_RIGHT || shape == StairsShape.OUTER_RIGHT)
+                            && facing.getClockWise() == uphill;
                     assertEquals(aligned, GeorgianWallSlopeResolver.isAlignedShallowStair(shape, facing, uphill));
                 }
             }
@@ -51,8 +51,8 @@ class GeorgianWallSlopeResolverTest {
     void solidWedgesPreserveTheirPitchAndOnlyUprightSurfacesEstablishAFlight() {
         for (var pitch : List.of(GeorgianWallSupport.STEEP, GeorgianWallSupport.SHALLOW_LOWER,
                 GeorgianWallSupport.SHALLOW_UPPER)) {
-            assertEquals(pitch, GeorgianWallSupport.solid(BlockHalf.BOTTOM, pitch));
-            assertEquals(GeorgianWallSupport.INVERTED, GeorgianWallSupport.solid(BlockHalf.TOP, pitch));
+            assertEquals(pitch, GeorgianWallSupport.solid(Half.BOTTOM, pitch));
+            assertEquals(GeorgianWallSupport.INVERTED, GeorgianWallSupport.solid(Half.TOP, pitch));
         }
     }
 
@@ -129,10 +129,10 @@ class GeorgianWallSlopeResolverTest {
 
     @Test
     void columnEndsRespectDiagonalRunsAndTheSlopeAtBothEnds() {
-        for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
             int ahead = GeorgianWallJunction.bit(facing);
             int behind = GeorgianWallJunction.bit(facing.getOpposite());
-            int right = GeorgianWallJunction.bit(facing.rotateYClockwise());
+            int right = GeorgianWallJunction.bit(facing.getClockWise());
             int diagonal = GeorgianWallJunction.diagonalBit(facing);
             var crossing = GeorgianWallJunction.withColumnEnds(diagonal, ahead | right | behind);
             assertEquals(behind, crossing.columns());
@@ -293,20 +293,20 @@ class GeorgianWallSlopeResolverTest {
                 List.of(Direction.EAST),
                 GeorgianWallSlopeResolver.flatCornerDirections(
                         Direction.NORTH,
-                        WallShape.LOW,
-                        WallShape.LOW,
-                        WallShape.NONE,
-                        WallShape.NONE
+                        WallSide.LOW,
+                        WallSide.LOW,
+                        WallSide.NONE,
+                        WallSide.NONE
                 )
         );
         assertEquals(
                 List.of(Direction.NORTH),
                 GeorgianWallSlopeResolver.flatCornerDirections(
                         Direction.EAST,
-                        WallShape.LOW,
-                        WallShape.LOW,
-                        WallShape.NONE,
-                        WallShape.NONE
+                        WallSide.LOW,
+                        WallSide.LOW,
+                        WallSide.NONE,
+                        WallSide.NONE
                 )
         );
     }
@@ -425,7 +425,7 @@ class GeorgianWallSlopeResolverTest {
 
     @Test
     void sameHeightNeighbourAlongAShallowFlightOnlyCountsWhenTheRailLevelsOut() {
-        for (Direction uphill : Direction.Type.HORIZONTAL) {
+        for (Direction uphill : Direction.Plane.HORIZONTAL) {
             int ahead = GeorgianWallJunction.bit(uphill);
             int behind = GeorgianWallJunction.bit(uphill.getOpposite());
             for (var part : List.of(GeorgianWallSlopeResolver.Part.UPPER, GeorgianWallSlopeResolver.Part.LOWER)) {

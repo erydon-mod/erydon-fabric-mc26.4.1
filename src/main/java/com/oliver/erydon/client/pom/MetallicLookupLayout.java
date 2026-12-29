@@ -88,16 +88,16 @@ public final class MetallicLookupLayout {
                 continue;
             }
             MaskKey key = new MaskKey(sprite.width, sprite.height, sprite.coverage);
-            Integer offset = maskOffsets.get(key);
-            if (offset == null) {
+            Integer move = maskOffsets.get(key);
+            if (move == null) {
                 requireCapacity(masksBase + masks.size() + pyramidSize(sprite.width, sprite.height));
                 byte[] pyramid = pyramid(sprite.coverage, sprite.width, sprite.height);
                 requireCapacity(masksBase + masks.size() + pyramid.length);
-                offset = (int) masksBase + masks.size();
-                maskOffsets.put(key, offset);
+                move = (int) masksBase + masks.size();
+                maskOffsets.put(key, move);
                 masks.writeBytes(pyramid);
             }
-            starts.add(offset);
+            starts.add(move);
         }
         int size = (int) masksBase + masks.size();
         int height = Math.max(1, (size + WIDTH * 4 - 1) / (WIDTH * 4));

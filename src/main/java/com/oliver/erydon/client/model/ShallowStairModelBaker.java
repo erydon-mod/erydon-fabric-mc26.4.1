@@ -4,20 +4,17 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.client.model.SynapheiaSlopeConnections.Point;
 import com.oliver.erydon.client.model.SynapheiaSlopeConnections.Surface;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.Baker;
-import net.minecraft.client.render.model.BasicBakedModel;
-import net.minecraft.client.render.model.ModelBakeSettings;
-import net.minecraft.client.render.model.UnbakedModel;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.client.util.SpriteIdentifier;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.client.resources.model.ModelBaker;
+import net.minecraft.client.renderer.block.dispatch.ModelState;
+import net.minecraft.client.resources.model.UnbakedModel;
+import net.minecraft.client.resources.model.cuboid.CuboidModel;
+import net.minecraft.client.resources.model.geometry.UnbakedGeometry;
+import net.minecraft.client.resources.model.geometry.QuadCollection;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -34,47 +31,44 @@ final class ShallowStairModelBaker {
 
     // A resource reload owns the sprites and all quads referring to them. Equivalent left/right
     // rotations, water states, saved halves and the straight inventory model reuse these lists.
-    private final Map<Sprite, Map<List<Surface>, Faces>> materials = new IdentityHashMap<>();
+    private final Map<TextureAtlasSprite, Map<List<Surface>, Faces>> materials = new IdentityHashMap<>();
 
     void register(ModelLoadingPlugin.Context context) {
-        context.modifyModelBeforeBake().register((model, bake) -> {
-            ModelIdentifier mid = bake.topLevelId();
-            Identifier id = mid == null ? bake.resourceId() : mid.id();
-            if (!Erydon.MOD_ID.equals(id.getNamespace()) || !(model instanceof JsonUnbakedModel json)
-                    || !id.getPath().contains("_stairs_shallow_") || !json.getOverrides().isEmpty()) return model;
-            boolean inventory = mid != null && "inventory".equals(mid.variant());
-            if (!inventory && !id.getPath().startsWith(DIRECTORY)) return model;
-
-            // Keep an explicitly remodelled child or item on its pack's ordinary loader.
-            JsonUnbakedModel child = json;
-            if (inventory) {
-                Identifier parent = parentOf(json);
-                if (parent == null || !parent.getPath().startsWith(DIRECTORY)
-                        || !(bake.baker().getOrLoadModel(parent) instanceof JsonUnbakedModel block)) return model;
-                child = block;
-            }
-            Identifier master = parentOf(child);
-            if (master == null || !master.getPath().startsWith(MASTER)
-                    || !(bake.baker().getOrLoadModel(master) instanceof JsonUnbakedModel template)
-                    || json.getElements() != template.getElements()) return model;
-            Profile profile = profile(master.getPath());
-            if (profile == null || !json.textureExists("all")
-                    || (json.textureExists("underside")
-                    && !json.resolveSprite("underside").equals(json.resolveSprite("all")))) return model;
-            return new StairModel(this, json, profile);
+        context.modifyModelOnLoad().register((model, load) -> {
+            var id = load.id();
+            if (!Erydon.MOD_ID.equals(id.getNamespace()) || !(model instanceof CuboidModel child)
+                    || child.geometry() != null || child.parent() == null
+                    || !Erydon.MOD_ID.equals(child.parent().getNamespace())
+                    || !id.getPath().startsWith(DIRECTORY)) return model;
+            var profile = profile(child.parent().getPath());
+            if (profile == null) return model;
+            UnbakedGeometry geometry = (slots, baker, state, debugName) -> {
+                var parent = baker.getModel(child.parent());
+                var matrix = state.transformation().getMatrix();
+                var stone = slots.getMaterial("all");
+                var underside = slots.getMaterial("underside");
+                if (Direction.rotate(matrix, Direction.UP) != Direction.UP || stone == null
+                        || (underside != null && !stone.equals(underside))) {
+                    return parent.bakeTopGeometry(slots, baker, state);
+                }
+                var sprite = baker.materials().get(stone, debugName).sprite();
+                Direction facing = Direction.rotate(matrix, profile.facing);
+                var mesh = faces(sprite, ShallowStairGeometry.surfaces(profile.upper, facing, profile.shape));
+                var result = new QuadCollection.Builder();
+                for (var face : mesh.general) result.addUnculledFace(face.baked());
+                mesh.sides.forEach((side, faces) -> {
+                    for (var face : faces) result.addCulledFace(side, face.baked());
+                });
+                return result.build();
+            };
+            return new CuboidModel(geometry, child.guiLight(), child.ambientOcclusion(),
+                    child.transforms(), child.textureSlots(), child.parent());
         });
-    }
-
-    private static Identifier parentOf(JsonUnbakedModel model) {
-        var ids = model.getModelDependencies();
-        if (ids.size() != 1) return null;
-        Identifier id = ids.iterator().next();
-        return Erydon.MOD_ID.equals(id.getNamespace()) ? id : null;
     }
 
     // The authored templates are not all south-facing. Follow their actual rotation so that
     // world models, held items and tools all go through the same path.
-    record Profile(boolean upper, Direction facing, StairShape shape) { }
+    record Profile(boolean upper, Direction facing, StairsShape shape) { }
 
     static Profile profile(String path) {
         if (!path.startsWith(MASTER)) return null;
@@ -83,52 +77,31 @@ final class ShallowStairModelBaker {
         String corner = path.substring(MASTER.length(), path.length() - (upper ? 3 : 6));
         Direction right = upper ? Direction.EAST : Direction.SOUTH;
         return switch (corner) {
-            case "" -> new Profile(upper, Direction.SOUTH, StairShape.STRAIGHT);
-            case "inner_" -> new Profile(upper, Direction.WEST, StairShape.INNER_LEFT);
-            case "outer_" -> new Profile(upper, Direction.WEST, StairShape.OUTER_LEFT);
-            case "inner_right_" -> new Profile(upper, right, StairShape.INNER_RIGHT);
-            case "outer_right_" -> new Profile(upper, right, StairShape.OUTER_RIGHT);
+            case "" -> new Profile(upper, Direction.SOUTH, StairsShape.STRAIGHT);
+            case "inner_" -> new Profile(upper, Direction.WEST, StairsShape.INNER_LEFT);
+            case "outer_" -> new Profile(upper, Direction.WEST, StairsShape.OUTER_LEFT);
+            case "inner_right_" -> new Profile(upper, right, StairsShape.INNER_RIGHT);
+            case "outer_right_" -> new Profile(upper, right, StairsShape.OUTER_RIGHT);
             default -> null;
         };
     }
 
-    private record StairModel(ShallowStairModelBaker owner, JsonUnbakedModel source, Profile profile)
-            implements UnbakedModel {
-        @Override public Collection<Identifier> getModelDependencies() { return source.getModelDependencies(); }
-        @Override public void setParents(Function<Identifier, UnbakedModel> models) { source.setParents(models); }
-
-        @Override
-        public BakedModel bake(Baker baker, Function<SpriteIdentifier, Sprite> textures,
-                                ModelBakeSettings settings) {
-            var matrix = settings.getRotation().getMatrix();
-            if (Direction.transform(matrix, Direction.UP) != Direction.UP) {
-                return source.bake(baker, textures, settings);
-            }
-            Direction facing = Direction.transform(matrix, profile.facing);
-            var surfaces = ShallowStairGeometry.surfaces(profile.upper, facing, profile.shape);
-            var faces = owner.faces(textures.apply(source.resolveSprite("all")), surfaces);
-            return new BasicBakedModel(faces.general, faces.modelSides(), source.useAmbientOcclusion(), true,
-                    source.getGuiLight().isSide(), textures.apply(source.resolveSprite("particle")),
-                    source.getTransformations(), ModelOverrideList.EMPTY);
-        }
-    }
-
-    record Faces(List<BakedQuad> general, Map<Direction, List<BakedQuad>> sides) {
+    record Faces(List<GeometryQuad> general, Map<Direction, List<GeometryQuad>> sides) {
         // FerriteCore replaces entries in the constructor. Give each model its own
         // writable map while sharing the immutable quad lists across equivalent bakes.
-        Map<Direction, List<BakedQuad>> modelSides() {
+        Map<Direction, List<GeometryQuad>> modelSides() {
             return new EnumMap<>(sides);
         }
     }
 
-    synchronized Faces faces(Sprite sprite, List<Surface> surfaces) {
+    synchronized Faces faces(TextureAtlasSprite sprite, List<Surface> surfaces) {
         return materials.computeIfAbsent(sprite, unused -> new IdentityHashMap<>())
                 .computeIfAbsent(surfaces, geometry -> bakeFaces(sprite, geometry));
     }
 
-    private static Faces bakeFaces(Sprite sprite, List<Surface> surfaces) {
-        var general = new ArrayList<BakedQuad>();
-        Map<Direction, List<BakedQuad>> sides = new EnumMap<>(Direction.class);
+    private static Faces bakeFaces(TextureAtlasSprite sprite, List<Surface> surfaces) {
+        var general = new ArrayList<GeometryQuad>();
+        Map<Direction, List<GeometryQuad>> sides = new EnumMap<>(Direction.class);
         for (Direction face : Direction.values()) sides.put(face, new ArrayList<>());
         for (Surface surface : surfaces) {
             Direction face = surface.face;
@@ -150,16 +123,16 @@ final class ShallowStairModelBaker {
                 Point p = surface.points[i % surface.points.length];
                 float s = SpiralStairCtmGeometry.textureS(face, p.x(), p.y(), p.z());
                 float t = SpiralStairCtmGeometry.textureT(face, p.x(), p.y(), p.z()) - cellT;
-                int offset = i * 8;
-                data[offset] = Float.floatToRawIntBits(p.x());
-                data[offset + 1] = Float.floatToRawIntBits(p.y());
-                data[offset + 2] = Float.floatToRawIntBits(p.z());
-                data[offset + 3] = -1;
-                data[offset + 4] = Float.floatToRawIntBits(sprite.getFrameU(SpiralStairCtmGeometry.u(face, s)));
-                data[offset + 5] = Float.floatToRawIntBits(sprite.getFrameV(SpiralStairCtmGeometry.v(face, t)));
-                data[offset + 7] = packed;
+                int move = i * 8;
+                data[move] = Float.floatToRawIntBits(p.x());
+                data[move + 1] = Float.floatToRawIntBits(p.y());
+                data[move + 2] = Float.floatToRawIntBits(p.z());
+                data[move + 3] = -1;
+                data[move + 4] = Float.floatToRawIntBits(sprite.getU(SpiralStairCtmGeometry.u(face, s)));
+                data[move + 5] = Float.floatToRawIntBits(sprite.getV(SpiralStairCtmGeometry.v(face, t)));
+                data[move + 7] = packed;
             }
-            (cull ? sides.get(face) : general).add(new BakedQuad(data, -1, face, sprite, true));
+            (cull ? sides.get(face) : general).add(new GeometryQuad(data, -1, face, sprite, true));
         }
         sides.replaceAll((face, quads) -> List.copyOf(quads));
         return new Faces(List.copyOf(general), Map.copyOf(sides));

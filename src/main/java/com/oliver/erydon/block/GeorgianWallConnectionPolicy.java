@@ -57,8 +57,8 @@ final class GeorgianWallConnectionPolicy {
         int bestStart = preferred;
         int bestCount = -1;
         int bestEnds = -1;
-        for (int offset = 0; offset < interval; offset++) {
-            int first = (preferred + offset) % interval;
+        for (int move = 0; move < interval; move++) {
+            int first = (preferred + move) % interval;
             int count = 0;
             int ends = 0;
             for (int index = first; index < blocked.length; index += interval) {

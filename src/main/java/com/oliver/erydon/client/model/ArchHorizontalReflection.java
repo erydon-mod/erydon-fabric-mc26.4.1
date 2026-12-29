@@ -1,13 +1,11 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.model.SpriteFinder;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.sprite.SpriteFinder;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.core.Direction;
 
 /** Reflects an assembled arch quad, including winding, normals, and face metadata. */
 final class ArchHorizontalReflection implements RenderContext.QuadTransform {
@@ -51,7 +49,7 @@ final class ArchHorizontalReflection implements RenderContext.QuadTransform {
         Direction cullFace = quad.cullFace();
         Direction nominalFace = quad.nominalFace();
         Direction lightFace = quad.lightFace();
-        Sprite sprite = worldUv ? findSprite(quad) : null;
+        TextureAtlasSprite sprite = worldUv ? findSprite(quad) : null;
 
         for (int i = 0; i < 4; i++) {
             scratch.x[i] = quad.x(i);
@@ -94,8 +92,8 @@ final class ArchHorizontalReflection implements RenderContext.QuadTransform {
         return true;
     }
 
-    BakedQuad reflect(BakedQuad quad) {
-        int[] old = quad.getVertexData();
+    GeometryQuad reflect(GeometryQuad quad) {
+        int[] old = quad.getVertices();
         int[] data = old.clone();
         for (int i = 0; i < 4; i++) {
             int from = ((4 - i) & 3) * 8;
@@ -109,34 +107,33 @@ final class ArchHorizontalReflection implements RenderContext.QuadTransform {
             data[to + 7] = (normal & ~(0xFF << normalShift))
                     | ((-component & 0xFF) << normalShift);
             if (worldUv && quad.getSprite() != null) {
-                int uvIndex = to + (flipU(quad.getFace()) ? 4 : 5);
+                int uvIndex = to + (flipU(quad.direction()) ? 4 : 5);
                 float value = Float.intBitsToFloat(data[uvIndex]);
-                data[uvIndex] = Float.floatToRawIntBits(flipU(quad.getFace())
+                data[uvIndex] = Float.floatToRawIntBits(flipU(quad.direction())
                         ? reflectedU(quad.getSprite(), value) : reflectedV(quad.getSprite(), value));
             }
         }
-        return new BakedQuad(data, quad.getColorIndex(), face(quad.getFace()),
-                quad.getSprite(), quad.hasShade());
+        return new GeometryQuad(data, quad.getTintIndex(), face(quad.direction()),
+                quad.getSprite(), quad.isShade());
     }
 
     private boolean flipU(Direction face) {
         return face == null || face.getAxis() != Direction.Axis.Y || axis == Direction.Axis.X;
     }
 
-    private Sprite findSprite(MutableQuadView quad) {
+    private TextureAtlasSprite findSprite(MutableQuadView quad) {
         if (spriteFinder == null) {
-            spriteFinder = SpriteFinder.get(MinecraftClient.getInstance().getBakedModelManager()
-                    .getAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE));
+            spriteFinder = ModelParts.spriteFinder();
         }
         return spriteFinder.find(quad);
     }
 
-    private static float reflectedU(Sprite sprite, float value) {
-        return sprite.getMinU() + sprite.getMaxU() - value;
+    private static float reflectedU(TextureAtlasSprite sprite, float value) {
+        return sprite.getU0() + sprite.getU1() - value;
     }
 
-    private static float reflectedV(Sprite sprite, float value) {
-        return sprite.getMinV() + sprite.getMaxV() - value;
+    private static float reflectedV(TextureAtlasSprite sprite, float value) {
+        return sprite.getV0() + sprite.getV1() - value;
     }
 
     private static final class Scratch {

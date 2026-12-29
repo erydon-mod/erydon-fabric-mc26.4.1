@@ -1,25 +1,25 @@
 package com.oliver.erydon.item;
 
 import com.oliver.erydon.Erydon;
-import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
-import net.minecraft.item.ItemGroup;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 
 public final class ModItemGroups {
 
-    public static final ItemGroup ERYDON = Registry.register(
-            Registries.ITEM_GROUP,
-            Identifier.of(Erydon.MOD_ID, "erydon"),
-            FabricItemGroup.builder()
+    public static final CreativeModeTab ERYDON = Registry.register(
+            BuiltInRegistries.CREATIVE_MODE_TAB,
+            Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "erydon"),
+            FabricCreativeModeTab.builder()
                     .icon(() -> new ItemStack(ModItems.EMBLEM))
-                    .displayName(Text.translatable("itemGroup.erydon"))
-                    .entries((context, entries) -> {
-                        ErydonItemOrdering.orderedBlockItems().forEach(entries::add);
+                    .title(Component.translatable("itemGroup.erydon"))
+                    .displayItems((context, entries) -> {
+                        ErydonItemOrdering.orderedBlockItems().forEach(entries::accept);
                     })
                     .build()
     );

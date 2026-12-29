@@ -6,10 +6,10 @@ import me.shedaniel.rei.api.client.registry.entry.CollapsibleEntryRegistry;
 import me.shedaniel.rei.api.client.registry.entry.EntryRegistry;
 import me.shedaniel.rei.api.client.subsets.SubsetsRegistry;
 import me.shedaniel.rei.api.common.entry.EntryStack;
-import net.minecraft.block.Blocks;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -51,8 +51,8 @@ public final class ReiRegistrationLaunchChecks {
     /** Independent catalogue oracle: inspect actual registered IDs and captured production group calls. */
     private static void verifyFramedGlazingGroups(List<List<Object>> events) {
         Set<String> registered = new java.util.HashSet<>();
-        for (var block : net.minecraft.registry.Registries.BLOCK) {
-            var id = net.minecraft.registry.Registries.BLOCK.getId(block);
+        for (var block : net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
+            var id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block);
             if ("erydon".equals(id.getNamespace()) && id.getPath().startsWith("glazing_framed_")) registered.add(id.getPath());
         }
         // The small coping/search fixture intentionally contains no glazing; the full
@@ -64,7 +64,7 @@ public final class ReiRegistrationLaunchChecks {
                 expected.add("glazing_framed_" + finish + form);
         require(registered.equals(expected), "Framed glazing registration no longer has all four finishes/five forms: " + registered);
         List<Item> ordered = ErydonItemOrdering.orderedBlockItems().stream()
-                .filter(item -> expected.contains(net.minecraft.registry.Registries.ITEM.getId(item).getPath())).toList();
+                .filter(item -> expected.contains(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).getPath())).toList();
         require(ordered.size() == 20 && Set.copyOf(ordered).size() == 20, "Framed glazing catalogue contains missing/duplicate items");
         List<Item> grouped = new ArrayList<>();
         java.util.Map<Item, Integer> membership = new IdentityHashMap<>();
@@ -78,7 +78,7 @@ public final class ReiRegistrationLaunchChecks {
             if (framed) dedicated++;
             for (Object raw : (List<?>) event.get(3)) {
                 Item item = (Item) ((List<?>) raw).get(0);
-                boolean isFramed = expected.contains(net.minecraft.registry.Registries.ITEM.getId(item).getPath());
+                boolean isFramed = expected.contains(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).getPath());
                 if (isFramed) {
                     membership.merge(item, 1, Integer::sum);
                     require(framed, "Framed glazing also belongs to another collapsible group: " + id);
@@ -108,15 +108,15 @@ public final class ReiRegistrationLaunchChecks {
                         ItemStack stack = (ItemStack) ((EntryStack<?>) value).getValue();
                         require(seen.add(stack), "REI categories share a mutable default ItemStack");
                         values.add(List.of(stack.getItem(), stack.getCount(),
-                                stack.getComponentChanges().toString()));
+                                stack.getComponentsPatch().toString()));
                     }
                     event.add(values);
                 } else if (argument instanceof Predicate<?> predicate) {
                     @SuppressWarnings("unchecked") Predicate<EntryStack<?>> remove = (Predicate<EntryStack<?>>) predicate;
-                    event.add(List.of(remove.test(entry(Blocks.STONE.asItem().getDefaultStack())),
-                            remove.test(entry(ErydonItemOrdering.orderedBlockItems().get(0).getDefaultStack()))));
+                    event.add(List.of(remove.test(entry(Blocks.STONE.asItem().getDefaultInstance())),
+                            remove.test(entry(ErydonItemOrdering.orderedBlockItems().get(0).getDefaultInstance()))));
                 } else {
-                    event.add(argument instanceof Text text ? text.getString() : argument.toString());
+                    event.add(argument instanceof Component text ? text.getString() : argument.toString());
                 }
             }
             events.add(event);

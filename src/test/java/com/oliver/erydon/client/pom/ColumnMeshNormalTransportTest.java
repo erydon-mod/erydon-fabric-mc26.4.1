@@ -1,8 +1,8 @@
 package com.oliver.erydon.client.pom;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
 import net.irisshaders.iris.vertices.NormI8;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import com.oliver.erydon.mixin.client.compat.iris.InlaySubstrateVertexMixin;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.Material;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder;
@@ -93,14 +93,14 @@ class ColumnMeshNormalTransportTest {
                 assertFalse(write(memory + 160, vertices), "A scope may encode only its one push");
                 for (int index = 0; index < 192; index++) {
                     int local = index - 16;
-                    boolean normalByte = local >= 0 && local < 144 && local % 36 >= 24 && local % 36 < 26;
+                    boolean normalByte = local >= 0 && local < 144 && local % 36 >= 24 && local % 36 < 27;
                     if (!normalByte) assertEquals((byte) 0x5A, MemoryUtil.memGetByte(memory + index),
                             "Position/UV/tangent/entity/luminance or guard byte changed at " + index);
                 }
                 for (int vertex = 0; vertex < 4; vertex++) {
                     float[] expected = NORMALS[(vertex + 1) % 4];
                     assertEquals(IrisTerrainFixture.normal(expected[0], expected[1], expected[2]),
-                            MemoryUtil.memGetInt(memory + 16 + vertex * 36L + 24) & 65535);
+                            MemoryUtil.memGetInt(memory + 16 + vertex * 36L + 24) & 0x00ffffff);
                 }
             } finally { ColumnMeshNormalTransport.restore(previous); }
             assertFalse(write(memory + 160, vertices));
@@ -182,14 +182,14 @@ class ColumnMeshNormalTransportTest {
                 int previous = begin(quad(tag, NORMALS, true), vertices, true, 0, 1, 2, 3);
                 try { assertEquals(memory + 144, hook.invoke(writer, memory + 144, memory + 144, 0, vertices, 0)); }
                 finally { ColumnMeshNormalTransport.restore(previous); }
-                for (int vertex = 0; vertex < 4; vertex++) for (int offset = 0; offset < 36; offset++) {
-                    if (ColumnMeshNormalTransport.isColumn(tag) && offset >= 24 && offset < 26) continue;
-                    assertEquals((byte) 0x36, MemoryUtil.memGetByte(memory + vertex * 36L + offset),
-                            "Actual return hook changed an unrelated field/tag at " + offset);
+                for (int vertex = 0; vertex < 4; vertex++) for (int move = 0; move < 36; move++) {
+                    if (ColumnMeshNormalTransport.isColumn(tag) && move >= 24 && move < 27) continue;
+                    assertEquals((byte) 0x36, MemoryUtil.memGetByte(memory + vertex * 36L + move),
+                            "Actual return hook changed an unrelated field/tag at " + move);
                 }
                 if (ColumnMeshNormalTransport.isColumn(tag)) for (int vertex = 0; vertex < 4; vertex++) {
                     float[] normal = NORMALS[vertex];
-                    assertEquals(IrisTerrainFixture.normal(normal[0], normal[1], normal[2]), MemoryUtil.memGetInt(memory + vertex * 36L + 24) & 65535);
+                    assertEquals(IrisTerrainFixture.normal(normal[0], normal[1], normal[2]), MemoryUtil.memGetInt(memory + vertex * 36L + 24) & 0x00ffffff);
                 }
             }
         } finally { MemoryUtil.nmemFree(memory); }
@@ -211,7 +211,7 @@ class ColumnMeshNormalTransportTest {
         try {
             for(Direction face:Direction.values())for(boolean tangentSupported:new boolean[]{false,true}) {
                 float[][] normals=new float[4][3];
-                for(float[] normal:normals){normal[0]=face.getOffsetX();normal[1]=face.getOffsetY();normal[2]=face.getOffsetZ();}
+                for(float[] normal:normals){normal[0]=face.getStepX();normal[1]=face.getStepY();normal[2]=face.getStepZ();}
                 MemoryUtil.memSet(memory,0xA7,144);
                 int previous=ColumnMeshNormalTransport.push(quad(ColumnMeshNormalTransport.tag(face),normals,true),vertices,0,1,2,3,true,tangentSupported);
                 try {assertTrue(write(memory+144,vertices));}
@@ -219,12 +219,12 @@ class ColumnMeshNormalTransportTest {
                 int packed=NormI8.pack(normals[0][0],normals[0][1],normals[0][2],0);
                 for(int i=0;i<4;i++) {
                     int encoded = MemoryUtil.memGetInt(memory+i*36L+24);
-                    assertEquals(IrisTerrainFixture.normal(normals[0][0],normals[0][1],normals[0][2]), encoded & 65535);
-                    assertEquals(tangentSupported ? IrisTerrainFixture.tangent(ColumnMeshTangentFrame.pack(face,packed)) : 0xA7A70000, encoded & 0xffff0000);
+                    assertEquals(IrisTerrainFixture.normal(normals[0][0],normals[0][1],normals[0][2]), encoded & 0x00ffffff);
+                    assertEquals(tangentSupported ? IrisTerrainFixture.tangent(packed, ColumnMeshTangentFrame.pack(face,packed)) : 0xA7000000, encoded & 0xff000000);
                 }
-                for(int offset=0;offset<144;offset++) {
-                    int field=offset%36;if(field>=24&&field<26||tangentSupported&&field>=26&&field<28)continue;
-                    assertEquals((byte)0xA7,MemoryUtil.memGetByte(memory+offset),"Projection frame overwrote unrelated payload byte "+offset);
+                for(int move=0;move<144;move++) {
+                    int field=move%36;if(field>=24&&field<27||tangentSupported&&field>=27&&field<28)continue;
+                    assertEquals((byte)0xA7,MemoryUtil.memGetByte(memory+move),"Projection frame overwrote unrelated payload byte "+move);
                 }
             }
         } finally {MemoryUtil.nmemFree(memory);}
@@ -239,7 +239,7 @@ class ColumnMeshNormalTransportTest {
                 int previous=ColumnMeshNormalTransport.push(quad(tag,north,true),vertices,0,1,2,3,true,true);
                 try {assertEquals(ColumnMeshNormalTransport.isColumn(tag),write(memory+144,vertices));}
                 finally {ColumnMeshNormalTransport.restore(previous);}
-                for(int i=0;i<4;i++)assertEquals(0xA7A70000,MemoryUtil.memGetInt(memory+i*36L+24) & 0xffff0000);
+                for(int i=0;i<4;i++)assertEquals(0xA7000000,MemoryUtil.memGetInt(memory+i*36L+24) & 0xff000000);
             }
             // One invalid corner rejects the entire tangent update while valid normal transport remains available.
             float[][] singular={{0,0,-1},{0,0,-1},{1,0,0},{0,0,-1}};
@@ -247,7 +247,7 @@ class ColumnMeshNormalTransportTest {
             int previous=ColumnMeshNormalTransport.push(quad(ColumnMeshNormalTransport.tag(Direction.NORTH),singular,true),vertices,0,1,2,3,true,true);
             try {assertTrue(write(memory+144,vertices));}
             finally {ColumnMeshNormalTransport.restore(previous);}
-            for(int i=0;i<4;i++)assertEquals(0xA7A70000,MemoryUtil.memGetInt(memory+i*36L+24) & 0xffff0000);
+            for(int i=0;i<4;i++)assertEquals(0xA7000000,MemoryUtil.memGetInt(memory+i*36L+24) & 0xff000000);
         } finally {MemoryUtil.nmemFree(memory);}
     }
 

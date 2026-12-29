@@ -2,18 +2,13 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.WindowArchBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.render.model.json.ModelElementFace;
-import net.minecraft.client.render.model.json.ModelElementTexture;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import net.minecraft.client.resources.model.cuboid.CuboidFace;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -27,10 +22,10 @@ import java.util.Set;
 final class WindowBottomCapsLaunchChecks {
     private static final double AREA_TOLERANCE = .00002 / 256;
     private record Point(double x, double z) { }
-    private record Surface(List<Point> points, double y, BakedQuad quad) { }
+    private record Surface(List<Point> points, double y, GeometryQuad quad) { }
     private record Case(String family, String suffix, int[] candidates, double[] areas) { }
 
-    static void run(WindowArchBlock arch, WindowFrenchGeorgianBlock french, Sprite sprite) throws Exception {
+    static void run(WindowArchBlock arch, WindowFrenchGeorgianBlock french, TextureAtlasSprite sprite) throws Exception {
         // Reference areas were independently computed from raw JSON with Shapely,
         // preserving authored DOWN faces and including every sibling-wall flute.
         Case[] cases = {
@@ -45,37 +40,37 @@ final class WindowBottomCapsLaunchChecks {
         };
         int checked = 0, quads = 0;
         for (Case fixture : cases) {
-            BakedModel model = GeorgianWindowRenderingLaunchChecks.component(fixture.family, fixture.suffix, sprite, false);
-            JsonUnbakedModel source = source(fixture.family, fixture.suffix);
+            ErydonModel model = GeorgianWindowRenderingLaunchChecks.component(fixture.family, fixture.suffix, sprite, false);
+            ArchitecturalModel source = source(fixture.family, fixture.suffix);
             List<Surface> candidates = candidates(source, fixture.candidates, sprite);
             List<Surface> authored = downFaces(source, sprite);
             for (int variant = 0; variant < fixture.areas.length; variant++) {
                 boolean isArch = fixture.family.equals("arch");
-                BlockState state = isArch ? arch.getDefaultState().with(WindowArchBlock.SILL, true)
-                        .with(WindowArchBlock.SILL_ENABLED, false)
-                        .with(WindowArchBlock.PIECE, switch (variant) {
+                BlockState state = isArch ? arch.defaultBlockState().setValue(WindowArchBlock.SILL, true)
+                        .setValue(WindowArchBlock.SILL_ENABLED, false)
+                        .setValue(WindowArchBlock.PIECE, switch (variant) {
                             case 1 -> WindowArchBlock.Piece.LOWER_LEFT;
                             case 2 -> WindowArchBlock.Piece.LOWER_RIGHT;
                             case 3 -> WindowArchBlock.Piece.LOWER_SINGLE;
                             default -> WindowArchBlock.Piece.LOWER_GLASS;
-                        }) : french.getDefaultState()
-                        .with(WindowFrenchGeorgianBlock.SILL_SIDE, WindowFrenchGeorgianBlock.SillSide.NONE);
-                BlockState defaultSill = isArch ? state.with(WindowArchBlock.SILL_ENABLED, true)
-                        : state.with(WindowFrenchGeorgianBlock.SILL_SIDE, WindowFrenchGeorgianBlock.SillSide.OUTWARD);
-                require(model.getQuads(null, null, Random.create(0))
-                                == model.getQuads(defaultSill, null, Random.create(0)),
+                        }) : french.defaultBlockState()
+                        .setValue(WindowFrenchGeorgianBlock.SILL_SIDE, WindowFrenchGeorgianBlock.SillSide.NONE);
+                BlockState defaultSill = isArch ? state.setValue(WindowArchBlock.SILL_ENABLED, true)
+                        : state.setValue(WindowFrenchGeorgianBlock.SILL_SIDE, WindowFrenchGeorgianBlock.SillSide.OUTWARD);
+                require(model.getQuads(null, null, RandomSource.create(0))
+                                == model.getQuads(defaultSill, null, RandomSource.create(0)),
                         "Capping changed the original default/item quad list");
-                Set<BakedQuad> originals = Collections.newSetFromMap(new IdentityHashMap<>());
-                originals.addAll(model.getQuads(null, null, Random.create(0)));
+                Set<GeometryQuad> originals = Collections.newSetFromMap(new IdentityHashMap<>());
+                originals.addAll(model.getQuads(null, null, RandomSource.create(0)));
                 for (Direction face : Direction.values()) {
-                    List<BakedQuad> before = model.getQuads(null, face, Random.create(0));
+                    List<GeometryQuad> before = model.getQuads(null, face, RandomSource.create(0));
                     originals.addAll(before);
-                    require(before == model.getQuads(state, face, Random.create(0)),
+                    require(before == model.getQuads(state, face, RandomSource.create(0)),
                             "No-sill caps changed an existing culled face bucket");
                 }
-                List<BakedQuad> caps = model.getQuads(state, null, Random.create(0)).stream()
+                List<GeometryQuad> caps = model.getQuads(state, null, RandomSource.create(0)).stream()
                         .filter(quad -> !originals.contains(quad)).toList();
-                List<BakedQuad> repeated = model.getQuads(state, null, Random.create(0)).stream()
+                List<GeometryQuad> repeated = model.getQuads(state, null, RandomSource.create(0)).stream()
                         .filter(quad -> !originals.contains(quad)).toList();
                 require(caps.size() == repeated.size(), "Cached cap count changed between queries");
                 for (int i = 0; i < caps.size(); i++) require(caps.get(i) == repeated.get(i),
@@ -90,14 +85,14 @@ final class WindowBottomCapsLaunchChecks {
                 }
                 List<Surface> added = new ArrayList<>();
                 double area = 0;
-                for (BakedQuad cap : caps) {
+                for (GeometryQuad cap : caps) {
                     Surface face = surface(cap);
-                    require(face != null && cap.getFace() == Direction.DOWN, "A cap is tilted or faces upward");
+                    require(face != null && cap.direction() == Direction.DOWN, "A cap is tilted or faces upward");
                     require(candidates.stream().anyMatch(candidate -> contains(candidate, face)
                                     && Math.signum(signedArea(candidate.points)) == Math.signum(signedArea(face.points))
-                                    && candidate.quad.getColorIndex() == cap.getColorIndex()
+                                    && candidate.quad.getTintIndex() == cap.getTintIndex()
                                     && candidate.quad.getSprite() == cap.getSprite()
-                                    && candidate.quad.hasShade() == cap.hasShade()),
+                                    && candidate.quad.isShade() == cap.isShade()),
                             "A cap escaped its authored footprint, winding or material");
                     for (Surface existing : covers) if (samePlane(face, existing))
                         require(intersectionArea(face.points, existing.points) <= AREA_TOLERANCE,
@@ -105,12 +100,12 @@ final class WindowBottomCapsLaunchChecks {
                     for (Surface previous : added) if (samePlane(face, previous))
                         require(intersectionArea(face.points, previous.points) <= AREA_TOLERANCE,
                                 "Two cap materials overlap on the same plane");
-                    int[] data = cap.getVertexData();
+                    int[] data = cap.getVertices();
                     for (int vertex = 0; vertex < 4; vertex++) {
                         float u = Float.intBitsToFloat(data[vertex * 8 + 4]);
                         float v = Float.intBitsToFloat(data[vertex * 8 + 5]);
-                        require(u >= sprite.getMinU() - .000001 && u <= sprite.getMaxU() + .000001
-                                        && v >= sprite.getMinV() - .000001 && v <= sprite.getMaxV() + .000001,
+                        require(u >= sprite.getU0() - .000001 && u <= sprite.getU1() + .000001
+                                        && v >= sprite.getV0() - .000001 && v <= sprite.getV1() + .000001,
                                 "A new bottom cap samples beyond its sprite atlas bounds");
                     }
                     area += Math.abs(signedArea(face.points));
@@ -126,49 +121,49 @@ final class WindowBottomCapsLaunchChecks {
                 + " independentCoverage=exact originalDefaults=identical overlaps=zero UVs=atlasSafe cache=reused");
     }
 
-    private static JsonUnbakedModel source(String family, String suffix) throws Exception {
+    private static ArchitecturalModel source(String family, String suffix) throws Exception {
         String path = "/assets/erydon/models/block/window/" + family + "/window_" + family + "_" + suffix + ".json";
         try (var input = WindowBottomCapsLaunchChecks.class.getResourceAsStream(path)) {
             require(input != null, "Missing authored cap fixture " + path);
-            return JsonUnbakedModel.deserialize(new InputStreamReader(input, StandardCharsets.UTF_8));
+            return TestModelBaker.read(new InputStreamReader(input, StandardCharsets.UTF_8));
         }
     }
 
-    private static List<Surface> candidates(JsonUnbakedModel model, int[] indices, Sprite sprite) {
+    private static List<Surface> candidates(ArchitecturalModel model, int[] indices, TextureAtlasSprite sprite) {
         List<Surface> result = new ArrayList<>();
-        var factory = new BakedQuadFactory();
+
         for (int index : indices) {
             var element = model.getElements().get(index);
-            ModelElementFace material = element.faces.values().iterator().next();
-            ModelElementFace cap = new ModelElementFace(null, material.tintIndex(), material.textureId(),
-                    new ModelElementTexture(new float[]{element.from.x, 16 - element.to.z,
-                            element.to.x, 16 - element.from.z}, 0));
-            result.add(surface(factory.bake(element.from, element.to, cap, sprite, Direction.DOWN,
-                    ModelRotation.X0_Y0, element.rotation, element.shade)));
+            CuboidFace material = element.faces().values().iterator().next();
+            CuboidFace cap = new CuboidFace(null, material.tintIndex(), material.texture(),
+                    new CuboidFace.UVs(element.from().x(), 16 - element.to().z(),
+                            element.to().x(), 16 - element.from().z()), com.mojang.math.Quadrant.R0);
+            result.add(surface(model.bake(element.from(), element.to(), cap, sprite, Direction.DOWN,
+                    BlockModelRotation.IDENTITY, element.rotation(), element.shadeDirectionOverride())));
         }
         return result;
     }
 
-    private static List<Surface> downFaces(JsonUnbakedModel model, Sprite sprite) {
+    private static List<Surface> downFaces(ArchitecturalModel model, TextureAtlasSprite sprite) {
         List<Surface> result = new ArrayList<>();
-        var factory = new BakedQuadFactory();
+
         for (var element : model.getElements()) {
-            var face = element.faces.get(Direction.DOWN);
+            var face = element.faces().get(Direction.DOWN);
             if (face == null) continue;
-            Surface surface = surface(factory.bake(element.from, element.to, face, sprite, Direction.DOWN,
-                    ModelRotation.X0_Y0, element.rotation, element.shade));
+            Surface surface = surface(model.bake(element.from(), element.to(), face, sprite, Direction.DOWN,
+                    BlockModelRotation.IDENTITY, element.rotation(), element.shadeDirectionOverride()));
             if (surface != null) result.add(surface);
         }
         return result;
     }
 
-    private static Surface surface(BakedQuad quad) {
-        int[] data = quad.getVertexData(); List<Point> points = new ArrayList<>();
+    private static Surface surface(GeometryQuad quad) {
+        int[] data = quad.getVertices(); List<Point> points = new ArrayList<>();
         double y = Float.intBitsToFloat(data[1]);
         for (int vertex = 0; vertex < 4; vertex++) {
-            int offset = vertex * 8;
-            if (Math.abs(Float.intBitsToFloat(data[offset + 1]) - y) > .000001) return null;
-            points.add(new Point(Float.intBitsToFloat(data[offset]), Float.intBitsToFloat(data[offset + 2])));
+            int move = vertex * 8;
+            if (Math.abs(Float.intBitsToFloat(data[move + 1]) - y) > .000001) return null;
+            points.add(new Point(Float.intBitsToFloat(data[move]), Float.intBitsToFloat(data[move + 2])));
         }
         return new Surface(points, y, quad);
     }

@@ -1,17 +1,17 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.enums.SlabType;
-import net.minecraft.block.enums.WallShape;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.registry.Registries;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.block.state.properties.WallSide;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
 
 import java.util.HashMap;
 import java.util.List;
@@ -31,7 +31,7 @@ final class GeorgianWallConnectionMatrix {
     static int verify(DiagonalWallBlock wall) {
         int layouts = 0;
         for (Support support : Support.values()) {
-            for (Direction facing : Direction.Type.HORIZONTAL) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
                 for (int low = 0; low < 128; low++) {
                     if (!distinctMask(low)) continue;
                     for (int high = 0; high < 128; high++) {
@@ -53,9 +53,9 @@ final class GeorgianWallConnectionMatrix {
             BlockState slab = registered(finish + "_slab");
             BlockState wall = registered(finish + "_wall_georgian");
             View surface = new View();
-            surface.origin = BlockPos.ORIGIN;
+            surface.origin = BlockPos.ZERO;
             for (SlabType type : SlabType.values()) {
-                surface.states.put(surface.origin, slab.with(Properties.SLAB_TYPE, type));
+                surface.states.put(surface.origin, slab.setValue(BlockStateProperties.SLAB_TYPE, type));
                 Part expected = switch (type) {
                     case BOTTOM -> Part.UPPER;
                     case DOUBLE -> Part.LOWER;
@@ -63,16 +63,16 @@ final class GeorgianWallConnectionMatrix {
                 };
                 if (partForSupport(surface, surface.origin) != expected) throw new AssertionError(finish + " " + type);
             }
-            for (Direction uphill : Direction.Type.HORIZONTAL) {
+            for (Direction uphill : Direction.Plane.HORIZONTAL) {
                 for (boolean steep : List.of(false, true)) {
                     View view = new View();
                     var run = new BlockPos[4];
                     for (int i = 0; i < run.length; i++) {
-                        run[i] = BlockPos.ORIGIN.offset(uphill, i).up(steep ? i : (i + 1) / 2);
+                        run[i] = BlockPos.ZERO.relative(uphill, i).above(steep ? i : (i + 1) / 2);
                         view.states.put(run[i], wall);
                         BlockState support = steep && i > 0 ? supportState(Support.STEEP_STAIRS, uphill, i)
-                                : slab.with(Properties.SLAB_TYPE, (i & 1) == 0 ? SlabType.DOUBLE : SlabType.BOTTOM);
-                        view.states.put(run[i].down(), support);
+                                : slab.setValue(BlockStateProperties.SLAB_TYPE, (i & 1) == 0 ? SlabType.DOUBLE : SlabType.BOTTOM);
+                        view.states.put(run[i].below(), support);
                     }
                     for (int end : new int[]{0, 3}) {
                         BlockPos pos = view.origin = run[end];
@@ -80,9 +80,9 @@ final class GeorgianWallConnectionMatrix {
                         Direction straight = low ? uphill.getOpposite() : uphill;
                         Mode expected = new Mode(steep || low ? Part.LOWER : Part.UPPER, uphill,
                                 steep ? Profile.STEEP_45 : Profile.SHALLOW_27, low ? Variant.ONRAMP : Variant.OFFRAMP);
-                        for (Direction side : List.of(straight, straight.rotateYClockwise(), straight.rotateYCounterclockwise())) {
+                        for (Direction side : List.of(straight, straight.getClockWise(), straight.getCounterClockWise())) {
                             for (String family : List.of("square", "circular", "gothic")) {
-                                view.states.put(pos.offset(side), registered(finish + "_column_" + family));
+                                view.states.put(pos.relative(side), registered(finish + "_column_" + family));
                                 Mode mode = resolve(view, wall, pos);
                                 var arms = GeorgianWallJunction.slopeArms(view, pos, wall, mode);
                                 if (!mode.equals(expected) || arms.rails() != GeorgianWallJunction.bit(side)
@@ -90,7 +90,7 @@ final class GeorgianWallConnectionMatrix {
                                     throw new AssertionError(finish + " " + family + " " + expected + " to " + side
                                             + " got " + mode + " " + arms);
                                 }
-                                view.states.remove(pos.offset(side));
+                                view.states.remove(pos.relative(side));
                                 if (GeorgianWallJunction.railConnections(view, pos) != 0) {
                                     throw new AssertionError("Stale column arm at " + pos);
                                 }
@@ -103,7 +103,7 @@ final class GeorgianWallConnectionMatrix {
     }
 
     private static BlockState registered(String id) {
-        return Registries.BLOCK.getOrEmpty(Identifier.of("erydon", id)).orElseThrow().getDefaultState();
+        return BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("erydon", id)).orElseThrow().defaultBlockState();
     }
 
     private static void verifyLayout(DiagonalWallBlock wall, Support support, Direction facing, int low, int high) {
@@ -111,33 +111,33 @@ final class GeorgianWallConnectionMatrix {
         Map<BlockPos, BlockState> supports = new HashMap<>();
         BlockPos[] run = new BlockPos[4];
         for (int i = 0; i < run.length; i++) {
-            run[i] = BlockPos.ORIGIN.offset(facing, i).up(steep ? i : (i + 1) / 2);
+            run[i] = BlockPos.ZERO.relative(facing, i).above(steep ? i : (i + 1) / 2);
             supports.put(run[i], supportState(support, facing, i));
         }
         GeorgianWallGallery.addBranches(supports, run[0], facing, true, low);
         GeorgianWallGallery.addBranches(supports, run[3], facing, false, high);
         View view = new View();
         supports.forEach((pos, base) -> {
-            BlockState state = wall.getDefaultState();
-            for (Direction side : Direction.Type.HORIZONTAL) {
-                Direction next = side.rotateYClockwise();
-                boolean cardinal = supports.containsKey(pos.offset(side));
-                boolean diagonal = !cardinal && !supports.containsKey(pos.offset(next))
-                        && supports.containsKey(pos.offset(side).offset(next));
+            BlockState state = wall.defaultBlockState();
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                Direction next = side.getClockWise();
+                boolean cardinal = supports.containsKey(pos.relative(side));
+                boolean diagonal = !cardinal && !supports.containsKey(pos.relative(next))
+                        && supports.containsKey(pos.relative(side).relative(next));
                 state = switch (side) {
-                    case NORTH -> state.with(Properties.NORTH_WALL_SHAPE, cardinal ? WallShape.LOW : WallShape.NONE)
-                            .with(DiagonalWallBlock.NORTH_EAST, diagonal);
-                    case EAST -> state.with(Properties.EAST_WALL_SHAPE, cardinal ? WallShape.LOW : WallShape.NONE)
-                            .with(DiagonalWallBlock.SOUTH_EAST, diagonal);
-                    case SOUTH -> state.with(Properties.SOUTH_WALL_SHAPE, cardinal ? WallShape.LOW : WallShape.NONE)
-                            .with(DiagonalWallBlock.SOUTH_WEST, diagonal);
-                    case WEST -> state.with(Properties.WEST_WALL_SHAPE, cardinal ? WallShape.LOW : WallShape.NONE)
-                            .with(DiagonalWallBlock.NORTH_WEST, diagonal);
+                    case NORTH -> state.setValue(BlockStateProperties.NORTH_WALL, cardinal ? WallSide.LOW : WallSide.NONE)
+                            .setValue(DiagonalWallBlock.NORTH_EAST, diagonal);
+                    case EAST -> state.setValue(BlockStateProperties.EAST_WALL, cardinal ? WallSide.LOW : WallSide.NONE)
+                            .setValue(DiagonalWallBlock.SOUTH_EAST, diagonal);
+                    case SOUTH -> state.setValue(BlockStateProperties.SOUTH_WALL, cardinal ? WallSide.LOW : WallSide.NONE)
+                            .setValue(DiagonalWallBlock.SOUTH_WEST, diagonal);
+                    case WEST -> state.setValue(BlockStateProperties.WEST_WALL, cardinal ? WallSide.LOW : WallSide.NONE)
+                            .setValue(DiagonalWallBlock.NORTH_WEST, diagonal);
                     default -> throw new AssertionError(side);
                 };
             }
             view.states.put(pos, state);
-            view.states.put(pos.down(), base);
+            view.states.put(pos.below(), base);
         });
         List<BlockPos> flight = List.of(run);
         for (BlockPos pos : supports.keySet()) {
@@ -159,22 +159,22 @@ final class GeorgianWallConnectionMatrix {
     }
 
     private static BlockState supportState(Support support, Direction facing, int i) {
-        if (i == 0) return Blocks.SMOOTH_STONE.getDefaultState();
+        if (i == 0) return Blocks.SMOOTH_STONE.defaultBlockState();
         if (support == Support.SHALLOW_SLOPES || support == Support.STANDARD_SLOPES) {
             return GeorgianWallSmoothSlopeChecks.ramp(support == Support.SHALLOW_SLOPES, i, facing);
         }
         if (support == Support.SLABS) {
-            return ((i & 1) == 1 ? Blocks.SMOOTH_STONE_SLAB : Blocks.SMOOTH_STONE).getDefaultState();
+            return ((i & 1) == 1 ? Blocks.SMOOTH_STONE_SLAB : Blocks.SMOOTH_STONE).defaultBlockState();
         }
         if (support == Support.STEEP_STAIRS) {
-            return Blocks.STONE_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, facing);
+            return Blocks.STONE_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
         }
         String id = (i & 1) == 1 ? "aganite_stairs_shallow_bottom" : "aganite_stairs_shallow_top";
-        return Registries.BLOCK.getOrEmpty(Identifier.of("erydon", id)).orElseThrow()
-                .getDefaultState().with(Properties.HORIZONTAL_FACING, facing);
+        return BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("erydon", id)).orElseThrow()
+                .defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
     }
 
-    static final class View implements BlockView {
+    static final class View implements BlockGetter {
         final Map<BlockPos, BlockState> states = new HashMap<>();
         BlockPos origin;
 
@@ -183,11 +183,11 @@ final class GeorgianWallConnectionMatrix {
                     || Math.abs(pos.getZ() - origin.getZ()) > 2) {
                 throw new AssertionError("Resolver read outside the Sodium 0.5.13 slice: " + pos + " from " + origin);
             }
-            return states.getOrDefault(pos, Blocks.AIR.getDefaultState());
+            return states.getOrDefault(pos, Blocks.AIR.defaultBlockState());
         }
         @Override public BlockEntity getBlockEntity(BlockPos pos) { return null; }
         @Override public FluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
         @Override public int getHeight() { return 384; }
-        @Override public int getBottomY() { return -64; }
+        @Override public int getMinY() { return -64; }
     }
 }

@@ -4,40 +4,32 @@ import static com.oliver.erydon.client.TestResourcePacks.info;
 
 import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
-import net.fabricmc.fabric.api.client.model.loading.v1.ModelResolver;
-import net.fabricmc.fabric.api.event.Event;
-import net.fabricmc.fabric.api.event.EventFactory;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MeshBuilder;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.model.SpriteFinder;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableMesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.sprite.SpriteFinder;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.fabricmc.fabric.impl.client.indigo.renderer.mesh.EncodingFormat;
 import net.fabricmc.fabric.impl.client.indigo.renderer.mesh.MutableQuadViewImpl;
 import net.fabricmc.fabric.api.resource.ModResourcePack;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.metadata.ModMetadata;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.UnbakedModel;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.resource.DirectoryResourcePack;
-import net.minecraft.resource.LifecycledResourceManagerImpl;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.resource.Resource;
-import net.minecraft.resource.ResourcePack;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.resource.ZipResourcePack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.server.packs.PathPackResources;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.FilePackResources;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -55,10 +47,10 @@ import java.util.function.Function;
 
 /** Goes through the production resource scan, resolver, raw bake and Fabric emission. */
 final class RawArchModelLoadingLaunchChecks {
-    private static final BlockRenderView VIEW = (BlockRenderView) Proxy.newProxyInstance(BlockRenderView.class.getClassLoader(),
-            new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> switch (method.getName()) {
-                case "getBlockState" -> Blocks.AIR.getDefaultState();
-                case "getFluidState" -> Blocks.AIR.getDefaultState().getFluidState();
+    private static final BlockAndTintGetter VIEW = (BlockAndTintGetter) Proxy.newProxyInstance(BlockAndTintGetter.class.getClassLoader(),
+            new Class<?>[]{BlockAndTintGetter.class}, (proxy, method, args) -> switch (method.getName()) {
+                case "getBlockState" -> Blocks.AIR.defaultBlockState();
+                case "getFluidState" -> Blocks.AIR.defaultBlockState().getFluidState();
                 case "getBlockEntity" -> null;
                 case "getBrightness" -> 1.0F;
                 case "getColor" -> -1;
@@ -68,43 +60,47 @@ final class RawArchModelLoadingLaunchChecks {
             });
     private RawArchModelLoadingLaunchChecks() { }
 
-    static void run(Sprite sprite) throws Exception {
-        if (RendererAccess.INSTANCE.getRenderer() == null) RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
+    static void run(TextureAtlasSprite sprite) throws Exception {
+        try {
+            Renderer.get();
+        } catch (UnsupportedOperationException missingRenderer) {
+            Renderer.register(IndigoRenderer.INSTANCE);
+        }
         String property = ErydonRawModelLoadingPlugin.SHARED_GEOMETRY_MODE_PROPERTY;
         String previousMode = System.getProperty(property);
         String anchor = "assets/erydon/authoring_models/block/arch/romanesque/arch_romanesque_icon.json";
         Path root = Path.of(RawArchModelLoadingLaunchChecks.class.getClassLoader().getResource(anchor).toURI());
         for (int i = 0; i < Path.of(anchor).getNameCount(); i++) root = root.getParent();
-        try (var resources = new LifecycledResourceManagerImpl(ResourceType.CLIENT_RESOURCES, packStack(root))) {
-            Identifier nativeParent = Identifier.of("erydon", "models/block/arch/romanesque/arch_romanesque_side_small.json");
-            String highest = resources.getResource(nativeParent).orElseThrow().getPackId();
-            String underlying = resources.getAllResources(nativeParent).get(0).getPackId();
+        try (var resources = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, packStack(root))) {
+            Identifier nativeParent = Identifier.fromNamespaceAndPath("erydon", "models/block/arch/romanesque/arch_romanesque_side_small.json");
+            String highest = resources.getResource(nativeParent).orElseThrow().sourcePackId();
+            String underlying = resources.getResourceStack(nativeParent).get(0).sourcePackId();
             require(highest.equals("erydon") && underlying.equals("erydon"),
                     "Native fixture did not reproduce Fabric's mod resource provenance: " + highest + "/" + underlying);
             System.out.println("ERYDON_RAW_ARCH_FABRIC_PROVENANCE_OK getResource=" + highest + " getAllResources=" + underlying
                     + " directModPack=true");
             System.clearProperty(property);
             var plans = SurfaceMeshes.read("raw");
-            ModelResolver baseline = load(resources, "baseline");
+            ModelParts.Modifier baseline = load(resources, "baseline");
             // Compare the two renderers on identical geometry. The original
             // authored bake is also checked separately for omissions and cost.
-            ModelResolver unshared = load(compiledSources(resources, plans), "baseline");
+            ModelParts.Modifier unshared = load(compiledSources(resources, plans), "baseline");
             // This reproduces the old omission without changing production code: the strict
             // index sees neither new arch family and silently returns their empty JSON anchors.
             ResourceManager missingRoots = (ResourceManager) Proxy.newProxyInstance(ResourceManager.class.getClassLoader(),
                     new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> {
-                        if (method.getName().equals("findResources") &&
+                        if (method.getName().equals("listResources") &&
                                 (args[0].equals("models/block/arch/romanesque") || args[0].equals("models/block/arch/georgian")))
                             return java.util.Map.of();
                         return method.invoke(resources, args);
                     });
-            ModelResolver omitted = load(missingRoots, "shared_geometry");
+            ModelParts.Modifier omitted = load(missingRoots, "shared_geometry");
             for (String style : List.of("romanesque", "georgian")) {
                 Identifier id = modelId("aganite_arch_" + style, style.equals("romanesque") ? "side_small" : "base_left", style);
-                require(resolve(omitted, id) == null, "Negative control no longer reproduces omitted-family fallback");
+                require(resolve(omitted, id, sprite) == null, "Negative control no longer reproduces omitted-family fallback");
             }
             // Clear the property to cover the actual new default, rather than forcing it on.
-            ModelResolver shared = load(resources, null);
+            ModelParts.Modifier shared = load(resources, null);
             externalOverrideProof(resources, shared, sprite);
             int components = 0, emptyCells = 0, emitted = 0, authored = 0, wrapped = 0;
             try (ContinuityFixture continuity = new ContinuityFixture(sprite)) {
@@ -115,18 +111,18 @@ final class RawArchModelLoadingLaunchChecks {
                                 ? List.of(ArchRomanesqueBakedModel.modelSuffixes(block)) : ArchGeorgianBakedModel.modelSuffixes(block);
                         for (String suffix : suffixes) {
                             Identifier id = modelId(block, suffix, style);
-                            Identifier source = Identifier.of("erydon", "authoring_models/block/arch/" + style
+                            Identifier source = Identifier.fromNamespaceAndPath("erydon", "authoring_models/block/arch/" + style
                                     + "/arch_" + style + "_" + suffix + ".json");
-                            try (var reader = resources.getResource(source).orElseThrow().getReader()) {
+                            try (var reader = resources.getResource(source).orElseThrow().openAsReader()) {
                                 if (JsonParser.parseReader(reader).getAsJsonObject().getAsJsonArray("elements").isEmpty()) {
-                                    require(resolve(baseline, id) == null && resolve(shared, id) == null,
+                                    require(resolve(baseline, id, sprite) == null && resolve(shared, id, sprite) == null,
                                             "An authored empty crown cell acquired raw geometry: " + id);
                                     emptyCells++;
                                     continue;
                                 }
                             }
-                            BakedModel before = bake(baseline, id, sprite);
-                            BakedModel after = bake(shared, id, sprite);
+                            ErydonModel before = bake(baseline, id, sprite);
+                            ErydonModel after = bake(shared, id, sprite);
                             require(after instanceof SharedGeometryChildModel, "Default mode bypassed shared raw geometry: " + id);
                             List<float[]> original = emit(before, sprite);
                             require(!original.isEmpty(), "Baseline omitted " + id);
@@ -137,7 +133,7 @@ final class RawArchModelLoadingLaunchChecks {
                             require(!actual.isEmpty(), "Actual Fabric emission is empty: " + id);
                             same(expected, actual, id.toString());
                             if (continuity.present) {
-                                BakedModel child = continuity.wrap(after);
+                                ErydonModel child = continuity.wrap(after);
                                 same(actual, emit(child, sprite), "Continuity child " + id);
                                 wrapped++;
                             }
@@ -156,15 +152,15 @@ final class RawArchModelLoadingLaunchChecks {
         }
     }
 
-    private static List<ResourcePack> packStack(Path nativeRoot) throws Exception {
-        class NativePack extends DirectoryResourcePack implements ModResourcePack {
+    private static List<PackResources> packStack(Path nativeRoot) throws Exception {
+        class NativePack extends PathPackResources implements ModResourcePack {
             NativePack() { super(info("erydon"), nativeRoot); }
             @Override public ModResourcePack createOverlay(String overlay) { return null; }
             @Override public ModMetadata getFabricModMetadata() {
                 return FabricLoader.getInstance().getModContainer("erydon").orElseThrow().getMetadata();
             }
         }
-        List<ResourcePack> packs = new ArrayList<>();
+        List<PackResources> packs = new ArrayList<>();
         packs.add(new NativePack());
         String configured = System.getProperty("erydon.raw_arch.devPackRoot");
         if (configured != null && !configured.isBlank()) {
@@ -179,8 +175,15 @@ final class RawArchModelLoadingLaunchChecks {
                     Path packRoot = dev.resolve("resourcepacks").normalize();
                     Path pack = packRoot.resolve(name.substring("file/".length())).normalize();
                     require(pack.startsWith(packRoot) && Files.exists(pack), "Missing or invalid active test pack " + name);
-                    packs.add(Files.isDirectory(pack) ? new DirectoryResourcePack(info(name), pack)
-                            : new ZipResourcePack.ZipBackedFactory(pack).open(info(name)));
+                    if (Files.isDirectory(pack)) packs.add(new PathPackResources(info(name), pack));
+                    else {
+                        var profile = net.minecraft.server.packs.repository.Pack.readMetaAndCreate(info(name),
+                                new FilePackResources.FileResourcesSupplier(pack), PackType.CLIENT_RESOURCES,
+                                new net.minecraft.server.packs.PackSelectionConfig(false,
+                                        net.minecraft.server.packs.repository.Pack.Position.TOP, false));
+                        require(profile != null, "Cannot parse active pack " + name);
+                        try (var opened = profile.open()) { opened.forEachOrdered(packs::add); }
+                    }
                 } else if (name.equals("erydon:high_polish_glazing")) {
                     // Retired profile may remain in saved options. Production no longer registers it;
                     // supported shaders now supply glazing smoothness without a global resource pack.
@@ -188,66 +191,65 @@ final class RawArchModelLoadingLaunchChecks {
                 } else throw new AssertionError("Unsupported active pack in the raw arch regression: " + name);
             }
         }
-        System.out.println("ERYDON_RAW_ARCH_PACK_STACK " + packs.stream().map(ResourcePack::getId).toList()
+        System.out.println("ERYDON_RAW_ARCH_PACK_STACK " + packs.stream().map(PackResources::packId).toList()
                 + " vanillaScope=erydon-resource-queries-only");
         return packs;
     }
 
-    private static void externalOverrideProof(ResourceManager resources, ModelResolver nativeShared, Sprite sprite) throws Exception {
-        Identifier model = Identifier.of("erydon", "block/arch/romanesque/aganite_arch_romanesque_side_small");
-        Identifier child = Identifier.of("erydon", "models/" + model.getPath() + ".json");
-        Identifier parent = Identifier.of("erydon", "models/block/arch/romanesque/arch_romanesque_side_small.json");
+    private static void externalOverrideProof(ResourceManager resources, ModelParts.Modifier nativeShared, TextureAtlasSprite sprite) throws Exception {
+        Identifier model = Identifier.fromNamespaceAndPath("erydon", "block/arch/romanesque/aganite_arch_romanesque_side_small");
+        Identifier child = Identifier.fromNamespaceAndPath("erydon", "models/" + model.getPath() + ".json");
+        Identifier parent = Identifier.fromNamespaceAndPath("erydon", "models/block/arch/romanesque/arch_romanesque_side_small.json");
         String texture = """
                 {"parent":"erydon:block/arch/romanesque/arch_romanesque_side_small",
                  "textures":{"stone":"external:block/stone","particle":"external:block/particle"}}
                 """;
-        Sprite surfaceSprite = new Sprite(Identifier.of("erydon", "raw_arch_override_atlas"),
-                sprite.getContents(), 64, 64, 32, 16) {};
-        Sprite particleSprite = new Sprite(Identifier.of("erydon", "raw_arch_override_particle_atlas"),
-                sprite.getContents(), 64, 64, 48, 48) {};
+        TextureAtlasSprite surfaceSprite = new TextureAtlasSprite(Identifier.fromNamespaceAndPath("erydon", "raw_arch_override_atlas"),
+                sprite.contents(), 64, 64, 32, 16, 0) {};
+        TextureAtlasSprite particleSprite = new TextureAtlasSprite(Identifier.fromNamespaceAndPath("erydon", "raw_arch_override_particle_atlas"),
+                sprite.contents(), 64, 64, 48, 48, 0) {};
         int textureCases = 0;
         for (boolean retainLower : new boolean[]{false, true}) {
-            ModelResolver changed = load(overridden(resources, child, texture, retainLower), null);
-            UnbakedModel raw = resolve(changed, model);
-            require(raw != null, "A safe external texture-only override fell back to an empty parent");
-            BakedModel baked = raw.bake(null, id -> switch (id.getTextureId().toString()) {
+            ModelParts.Modifier changed = load(overridden(resources, child, texture, retainLower), null);
+            ErydonModel baked = changed.bake(model, null, new TestModelBaker(null, id -> switch (id.sprite().toString()) {
                 case "external:block/stone" -> surfaceSprite;
                 case "external:block/particle" -> particleSprite;
                 default -> sprite;
-            }, ModelRotation.X0_Y0);
-            require(baked instanceof SharedGeometryChildModel && baked.getParticleSprite() == particleSprite,
+            }));
+            require(baked != null, "A safe external texture-only override fell back to an empty parent");
+            require(baked instanceof SharedGeometryChildModel && baked.getParticleIcon() == particleSprite,
                     "External single-provider/stacked override lost sharing or its exact particle binding");
             List<float[]> emitted = emit(baked, surfaceSprite);
             require(!emitted.isEmpty() && emitted.size() == emit(bake(nativeShared, model, sprite), sprite).size(),
                     "Texture-only override changed the number of rendered faces");
             for (float[] quad : emitted) for (int vertex = 0; vertex < 4; vertex++) {
                 float u = quad[3 + vertex * 5 + 3], v = quad[3 + vertex * 5 + 4];
-                require(u >= surfaceSprite.getMinU() - 1e-6 && u <= surfaceSprite.getMaxU() + 1e-6
-                        && v >= surfaceSprite.getMinV() - 1e-6 && v <= surfaceSprite.getMaxV() + 1e-6,
+                require(u >= surfaceSprite.getU0() - 1e-6 && u <= surfaceSprite.getU1() + 1e-6
+                        && v >= surfaceSprite.getV0() - 1e-6 && v <= surfaceSprite.getV1() + 1e-6,
                         "External stone texture escaped its requested atlas sprite");
             }
             textureCases++;
         }
         String structuralChild = texture.replace("\"textures\":", "\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],"
                 + "\"faces\":{\"north\":{\"texture\":\"#stone\"}}}],\"textures\":");
-        require(resolve(load(overridden(resources, child, structuralChild, false), null), model) == null,
+        require(resolve(load(overridden(resources, child, structuralChild, false), null), model, sprite) == null,
                 "A single external provider's authored child geometry was ignored");
         String structuralParent = """
                 {"parent":"minecraft:block/block","textures":{"particle":"#stone"},
                  "elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#stone"}}}]}
                 """;
-        ModelResolver parentChanged = load(overridden(resources, parent, structuralParent, false), null);
-        require(resolve(parentChanged, model) == null, "An authored parent override was overwritten by shared geometry");
-        require(resolve(parentChanged, modelId("aganite_arch_romanesque", "non_column_side_small", "romanesque")) != null,
+        ModelParts.Modifier parentChanged = load(overridden(resources, parent, structuralParent, false), null);
+        require(resolve(parentChanged, model, sprite) == null, "An authored parent override was overwritten by shared geometry");
+        require(resolve(parentChanged, modelId("aganite_arch_romanesque", "non_column_side_small", "romanesque"), sprite) != null,
                 "One structural parent override disabled unrelated shared components");
         System.out.println("ERYDON_RAW_ARCH_OVERRIDES_OK textureCases=" + textureCases
                 + " singleExternalProvider=preserved stackedTexture=preserved structuralChild=vanilla structuralParent=vanilla unrelatedComponent=shared");
     }
 
     private static ResourceManager overridden(ResourceManager resources, Identifier id, String json, boolean retainLower) {
-        ResourcePack provider = (ResourcePack) Proxy.newProxyInstance(ResourcePack.class.getClassLoader(),
-                new Class<?>[]{ResourcePack.class}, (proxy, method, args) -> {
-                    require(method.getName().equals("getId"), "Unexpected override provider query " + method);
+        PackResources provider = (PackResources) Proxy.newProxyInstance(PackResources.class.getClassLoader(),
+                new Class<?>[]{PackResources.class}, (proxy, method, args) -> {
+                    require(method.getName().equals("packId"), "Unexpected override provider query " + method);
                     return "external-arch-models";
                 });
         Resource changed = new Resource(provider, () -> new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
@@ -255,8 +257,8 @@ final class RawArchModelLoadingLaunchChecks {
                 (proxy, method, args) -> {
                     if (args != null && args.length > 0 && id.equals(args[0])) {
                         if (method.getName().equals("getResource")) return Optional.of(changed);
-                        if (method.getName().equals("getAllResources")) {
-                            List<Resource> stack = new ArrayList<>(retainLower ? resources.getAllResources(id) : List.of());
+                        if (method.getName().equals("getResourceStack")) {
+                            List<Resource> stack = new ArrayList<>(retainLower ? resources.getResourceStack(id) : List.of());
                             stack.add(changed); return List.copyOf(stack);
                         }
                     }
@@ -275,55 +277,46 @@ final class RawArchModelLoadingLaunchChecks {
                     if (method.getName().equals("getResource") && args[0] instanceof Identifier id
                             && "erydon".equals(id.getNamespace()) && plans.has(id.getPath())) {
                         var source = resources.getResource(id).orElseThrow();
-                        try (var input = source.getInputStream()) {
+                        try (var input = source.open()) {
                             byte[] json = SurfaceMeshes.raw(plans, id.getPath(), input.readAllBytes())
                                     .toString().getBytes(StandardCharsets.UTF_8);
-                            return Optional.of(new Resource(source.getPack(), () -> new ByteArrayInputStream(json)));
+                            return Optional.of(new Resource(source.source(), () -> new ByteArrayInputStream(json)));
                         }
                     }
                     return method.invoke(resources, args);
                 });
     }
 
-    private static ModelResolver load(ResourceManager resources, String mode) {
+    private static ModelParts.Modifier load(ResourceManager resources, String mode) {
         if (mode == null) System.clearProperty(ErydonRawModelLoadingPlugin.SHARED_GEOMETRY_MODE_PROPERTY);
         else System.setProperty(ErydonRawModelLoadingPlugin.SHARED_GEOMETRY_MODE_PROPERTY, mode);
         var prepared = ErydonRawModelLoadingPlugin.load(resources, Runnable::run).join();
-        Event<ModelResolver> event = EventFactory.createArrayBacked(ModelResolver.class, callbacks -> context -> {
-            for (ModelResolver callback : callbacks) {
-                UnbakedModel model = callback.resolveModel(context);
-                if (model != null) return model;
-            }
-            return null;
-        });
         ModelLoadingPlugin.Context context = (ModelLoadingPlugin.Context) Proxy.newProxyInstance(
                 ModelLoadingPlugin.Context.class.getClassLoader(), new Class<?>[]{ModelLoadingPlugin.Context.class},
-                (proxy, method, args) -> {
-                    require(method.getName().equals("resolveModel"), "Unexpected raw loader registration " + method);
-                    return event;
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    default -> throw new AssertionError("Unexpected raw loader registration " + method);
                 });
-        new ErydonRawModelLoadingPlugin().onInitializeModelLoader(prepared, context);
-        return event.invoker();
+        new ErydonRawModelLoadingPlugin().initialize(prepared, context);
+        var pipeline = ModelParts.modifiers(context);
+        require(pipeline.size() == 1, "Expected one production raw geometry modifier");
+        return pipeline.getFirst();
     }
 
-    private static UnbakedModel resolve(ModelResolver resolver, Identifier id) {
-        ModelResolver.Context context = (ModelResolver.Context) Proxy.newProxyInstance(ModelResolver.Context.class.getClassLoader(),
-                new Class<?>[]{ModelResolver.Context.class}, (proxy, method, args) -> {
-                    require(method.getName().equals("id"), "Unexpected resolver query " + method);
-                    return id;
-                });
-        return resolver.resolveModel(context);
+    private static ErydonModel resolve(ModelParts.Modifier resolver, Identifier id, TextureAtlasSprite sprite) {
+        return resolver.bake(id, null, new TestModelBaker(null, ignored -> sprite));
     }
 
-    private static BakedModel bake(ModelResolver resolver, Identifier id, Sprite sprite) {
-        UnbakedModel model = resolve(resolver, id);
+    private static ErydonModel bake(ModelParts.Modifier resolver, Identifier id, TextureAtlasSprite sprite) {
+        ErydonModel model = resolve(resolver, id, sprite);
         require(model != null, "Raw family silently fell through to its empty vanilla anchor: " + id);
-        return model.bake(null, ignored -> sprite, ModelRotation.X0_Y0);
+        return model;
     }
 
-    private static List<float[]> emit(BakedModel model, Sprite sprite) throws Exception {
-        MeshBuilder builder = IndigoRenderer.INSTANCE.meshBuilder();
-        QuadEmitter delegate = builder.getEmitter();
+    private static List<float[]> emit(ErydonModel model, TextureAtlasSprite sprite) throws Exception {
+        MutableMesh builder = IndigoRenderer.INSTANCE.mutableMesh();
+        QuadEmitter delegate = builder.emitter();
         var transforms = new ArrayDeque<RenderContext.QuadTransform>();
         // Indigo's Mesh.outputTo uses its native emitter directly. Preserve that
         // real path while applying the render context's transform stack.
@@ -342,21 +335,21 @@ final class RawArchModelLoadingLaunchChecks {
                     case "popTransform" -> { transforms.pop(); yield null; }
                     case "hasTransform" -> !transforms.isEmpty();
                     case "isFaceCulled" -> false;
-                    case "fallbackConsumer" -> (Consumer<BakedModel>) child -> output(child, holder[0]);
+                    case "fallbackConsumer" -> TestModelBaker.consumer(child -> output(child, holder[0]));
                     default -> throw new AssertionError("Unexpected context query " + method);
                 });
         output(model, holder[0]);
         require(transforms.isEmpty(), "Child render leaked a transform");
         List<float[]> result = new ArrayList<>();
-        builder.build().forEach(quad -> {
+        TestModelBaker.drain(builder).forEach(quad -> {
             float[] values = new float[23];
             values[0] = quad.cullFace() == null ? -1 : quad.cullFace().ordinal();
             values[1] = quad.nominalFace() == null ? -1 : quad.nominalFace().ordinal();
-            values[2] = quad.colorIndex();
+            values[2] = quad.tintIndex();
             for (int vertex = 0; vertex < 4; vertex++) {
-                int offset = 3 + vertex * 5;
-                values[offset] = quad.x(vertex); values[offset + 1] = quad.y(vertex); values[offset + 2] = quad.z(vertex);
-                values[offset + 3] = quad.u(vertex); values[offset + 4] = quad.v(vertex);
+                int relative = 3 + vertex * 5;
+                values[relative] = quad.x(vertex); values[relative + 1] = quad.y(vertex); values[relative + 2] = quad.z(vertex);
+                values[relative + 3] = quad.u(vertex); values[relative + 4] = quad.v(vertex);
             }
             result.add(values);
         });
@@ -373,16 +366,16 @@ final class RawArchModelLoadingLaunchChecks {
     }
 
     @SuppressWarnings("removal")
-    private static void output(BakedModel model, RenderContext context) {
-        if (!model.isVanillaAdapter()) {
-            ((FabricBakedModel) model).emitBlockQuads(VIEW, Blocks.STONE.getDefaultState(), BlockPos.ORIGIN,
-                    () -> Random.create(0), context);
+    private static void output(ErydonModel model, RenderContext context) {
+        if (!model.isVanillaAdapter() || model instanceof ErydonModel.Native) {
+            ((ErydonModel) model).emitBlockQuads(VIEW, Blocks.STONE.defaultBlockState(), BlockPos.ZERO,
+                    () -> RandomSource.create(0), context);
             return;
         }
         for (int face = -1; face < 6; face++) {
             Direction direction = face < 0 ? null : Direction.values()[face];
-            for (var quad : model.getQuads(null, direction, Random.create(0)))
-                context.getEmitter().fromVanilla(quad, IndigoRenderer.INSTANCE.materialFinder().find(), direction).emit();
+            for (var quad : model.getQuads(null, direction, RandomSource.create(0)))
+                context.getEmitter().cullFace(direction).fromBakedQuad(quad.baked()).emit();
         }
     }
 
@@ -404,10 +397,10 @@ final class RawArchModelLoadingLaunchChecks {
         Object previousClient, previousFinder, slice;
         Class<?> ctm;
 
-        ContinuityFixture(Sprite sprite) throws Exception {
+        ContinuityFixture(TextureAtlasSprite sprite) throws Exception {
             if (!present) return;
-            singleton = field(MinecraftClient.class, "instance"); previousClient = singleton.get(null);
-            if (previousClient == null) singleton.set(null, allocate(MinecraftClient.class));
+            singleton = field(Minecraft.class, "instance"); previousClient = singleton.get(null);
+            if (previousClient == null) singleton.set(null, allocate(Minecraft.class));
             Class<?> util = Class.forName("me.pepperbell.continuity.client.util.RenderUtil");
             finder = field(util, "blockAtlasSpriteFinder"); previousFinder = finder.get(null);
             finder.set(null, (SpriteFinder) Proxy.newProxyInstance(SpriteFinder.class.getClassLoader(),
@@ -421,14 +414,15 @@ final class RawArchModelLoadingLaunchChecks {
             Object none = Array.newInstance(processor, 0);
             Class<?> sliceType = Class.forName("me.pepperbell.continuity.client.model.QuadProcessors$Slice");
             slice = sliceType.getConstructor(processors.getClass(), processors.getClass()).newInstance(processors, none);
-            ctm = Class.forName("me.pepperbell.continuity.client.model.CtmBakedModel");
+            ctm = Class.forName("me.pepperbell.continuity.client.model.CtmBlockStateModel");
         }
 
-        BakedModel wrap(BakedModel source) throws Exception {
-            BakedModel model = (BakedModel) ctm.getConstructor(BakedModel.class, BlockState.class)
-                    .newInstance(source, Blocks.STONE.getDefaultState());
-            field(ctm, "defaultSliceFunc").set(model, (Function<Sprite, Object>) ignored -> slice);
-            return model;
+        ErydonModel wrap(ErydonModel source) throws Exception {
+            var model = (net.minecraft.client.renderer.block.dispatch.BlockStateModel) ctm.getConstructor(
+                    net.minecraft.client.renderer.block.dispatch.BlockStateModel.class, BlockState.class)
+                    .newInstance(source, Blocks.STONE.defaultBlockState());
+            field(ctm, "defaultSliceFunc").set(model, (Function<TextureAtlasSprite, Object>) ignored -> slice);
+            return ErydonModel.of(model);
         }
 
         @Override public void close() throws Exception {

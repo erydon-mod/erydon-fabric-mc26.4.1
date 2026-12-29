@@ -1,29 +1,29 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.ErydonConfig;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
 
 public final class LightPendantHaloBlock extends Block implements ConfigurableLuminance {
-    public static final BooleanProperty LIT = Properties.LIT;
+    public static final BooleanProperty LIT = BlockStateProperties.LIT;
 
-    public LightPendantHaloBlock(Settings settings) {
+    public LightPendantHaloBlock(Properties properties) {
         // Vanilla LIGHT now reads WATERLOGGED for map color. This invisible helper only has LIT.
-        super(settings.mapColor(net.minecraft.block.MapColor.CLEAR));
-        this.setDefaultState(this.getStateManager().getDefaultState().with(LIT, true));
+        super(properties.mapColor(net.minecraft.world.level.material.MapColor.NONE));
+        this.registerDefaultState(this.getStateDefinition().any().setValue(LIT, true));
     }
 
     public static int luminance(BlockState state) {
-        return state.get(LIT) ? ErydonConfig.pendantLightLevel() : 0;
+        return state.getValue(LIT) ? ErydonConfig.pendantLightLevel() : 0;
     }
 
     @Override
@@ -32,32 +32,32 @@ public final class LightPendantHaloBlock extends Block implements ConfigurableLu
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(LIT);
     }
 
     @Override
-    public BlockRenderType getRenderType(BlockState state) {
-        return BlockRenderType.INVISIBLE;
+    public RenderShape getRenderShape(BlockState state) {
+        return RenderShape.INVISIBLE;
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, net.minecraft.util.math.BlockPos pos, ShapeContext context) {
-        return VoxelShapes.empty();
+    public VoxelShape getShape(BlockState state, BlockGetter world, net.minecraft.core.BlockPos pos, CollisionContext context) {
+        return Shapes.empty();
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, net.minecraft.util.math.BlockPos pos, ShapeContext context) {
-        return VoxelShapes.empty();
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, net.minecraft.core.BlockPos pos, CollisionContext context) {
+        return Shapes.empty();
     }
 
     @Override
-    public VoxelShape getRaycastShape(BlockState state, BlockView world, net.minecraft.util.math.BlockPos pos) {
-        return VoxelShapes.empty();
+    public VoxelShape getInteractionShape(BlockState state, BlockGetter world, net.minecraft.core.BlockPos pos) {
+        return Shapes.empty();
     }
 
     @Override
-    public boolean canReplace(BlockState state, ItemPlacementContext context) {
+    public boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
         return true;
     }
 }

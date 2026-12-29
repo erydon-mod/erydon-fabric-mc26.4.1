@@ -2,8 +2,8 @@ package com.oliver.erydon.client.compat.axiom;
 
 import com.oliver.erydon.state.AuthoredBlockSettings;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import net.minecraft.block.Block;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.core.BlockPos;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;

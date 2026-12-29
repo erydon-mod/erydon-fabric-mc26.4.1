@@ -1,57 +1,55 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.*;
-import net.minecraft.block.enums.SlabType;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.*;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.WorldAccess;
-import net.minecraft.world.WorldView;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.*;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
 
 /** One item chooses its surface profile from the supporting cell below. */
-public final class CopingBlock extends HorizontalFacingBlock implements Waterloggable {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends CopingBlock> getCodec() {
-        return createCodec(settings -> new CopingBlock(settings, design));
-    }
+public final class CopingBlock extends HorizontalDirectionalBlock implements SimpleWaterloggedBlock {
 
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
-    public static final EnumProperty<Surface> SURFACE = EnumProperty.of("surface", Surface.class);
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
-    public static final BooleanProperty OFFSET = BooleanProperty.of("offset");
-    public static final double THICKNESS = 3.6 / 16.0;
-    private record Shapes(VoxelShape[][] outline,VoxelShape[][] offset,
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
+    public static final EnumProperty<Surface> SURFACE = EnumProperty.create("surface", Surface.class);
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+    public static final BooleanProperty OFFSET = BooleanProperty.create("offset");
+    public static final double DRIPSTONE_THICKNESS = 3.6 / 16.0;
+    private record ShapeSet(VoxelShape[][] outline,VoxelShape[][] move,
                           VoxelShape[][] particles,VoxelShape[][] offsetParticles) { }
-    private static final java.util.Map<CopingDesign,Shapes> SHAPES = shapeSets();
+    private static final java.util.Map<CopingDesign,ShapeSet> SHAPES = shapeSets();
     private final CopingDesign design;
-    private final Shapes shapes;
+    private final ShapeSet shapes;
 
-    public CopingBlock(Settings settings) {
-        this(settings,CopingDesign.GEORGIAN);
+    public CopingBlock(Properties properties) {
+        this(properties,CopingDesign.GEORGIAN);
     }
-    public CopingBlock(Settings settings,CopingDesign design) {
-        super(settings.nonOpaque().dynamicBounds());
+    public CopingBlock(Properties properties,CopingDesign design) {
+        super(properties.noOcclusion().dynamicShape());
         this.design=java.util.Objects.requireNonNull(design);
         this.shapes=SHAPES.get(design);
-        setDefaultState(stateManager.getDefaultState().with(FACING, Direction.EAST)
-                .with(SURFACE, Surface.FLAT).with(WATERLOGGED, false).with(OFFSET, false));
+        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.EAST)
+                .setValue(SURFACE, Surface.FLAT).setValue(WATERLOGGED, false).setValue(OFFSET, false));
     }
     public CopingDesign design() { return design; }
 
-    public enum Surface implements StringIdentifiable {
+    public enum Surface implements StringRepresentable {
         FLAT("flat", 0, 1, 0, 0),
         SLOPE("slope", 0, 1, 0, -1),
         SHALLOW_LOWER("shallow_lower", 0, 1, -.5, -1),
@@ -77,7 +75,7 @@ public final class CopingBlock extends HorizontalFacingBlock implements Waterlog
             fit=CopingHorizontalFit.AXIS;
         }
         Surface(String name,CopingHorizontalFit fit) { this.name=name; this.fit=fit; start=0; end=1; high=low=0; }
-        @Override public String asString() { return name; }
+        @Override public String getSerializedName() { return name; }
         public double gradient() { return (high - low) / (end - start); }
         public double height(double x) { return high - (x - start) * gradient(); }
         public boolean aligned() { return fit!=CopingHorizontalFit.AXIS; }
@@ -96,95 +94,96 @@ public final class CopingBlock extends HorizontalFacingBlock implements Waterlog
 
     public record Support(Surface surface, Direction facing) { }
 
-    public static Support support(BlockState state, BlockView world, BlockPos pos) {
+    public static Support support(BlockState state, BlockGetter world, BlockPos pos) {
         if(state.getBlock() instanceof SlopeVerticalBlock || state.getBlock() instanceof SlopeVerticalShallowBroadBlock
                 || state.getBlock() instanceof SlopeVerticalShallowNarrowBlock)
             return CopingHorizontalFit.support(state,world,pos);
         if (state.getBlock() instanceof ShallowSlopeBlock block) {
-            if (state.get(ShallowSlopeBlock.HALF) == BlockHalf.TOP) return flatSupport(state, world, pos);
-            if (state.get(ShallowSlopeBlock.SHAPE) != ShallowSlopeBlock.SlopeShape.STRAIGHT) return null;
+            if (state.getValue(ShallowSlopeBlock.HALF) == Half.TOP) return flatSupport(state, world, pos);
+            if (state.getValue(ShallowSlopeBlock.SHAPE) != ShallowSlopeBlock.SlopeShape.STRAIGHT) return null;
             return new Support(block.variant() == ShallowSlopeBlock.Variant.LOWER
-                    ? Surface.SHALLOW_LOWER : Surface.SHALLOW_UPPER, state.get(ShallowSlopeBlock.FACING));
+                    ? Surface.SHALLOW_LOWER : Surface.SHALLOW_UPPER, state.getValue(ShallowSlopeBlock.FACING));
         }
         if (state.getBlock() instanceof SlopeSteepBlock block) {
-            if (state.get(SlopeSteepBlock.HALF) == BlockHalf.TOP) return flatSupport(state, world, pos);
-            if (state.get(SlopeSteepBlock.SHAPE) != SlopeSteepBlock.SlopeShape.STRAIGHT) return null;
+            if (state.getValue(SlopeSteepBlock.HALF) == Half.TOP) return flatSupport(state, world, pos);
+            if (state.getValue(SlopeSteepBlock.SHAPE) != SlopeSteepBlock.SlopeShape.STRAIGHT) return null;
             return new Support(block.variant() == SlopeSteepBlock.Variant.LOWER
-                    ? Surface.STEEP_LOWER : Surface.STEEP_UPPER, state.get(SlopeSteepBlock.FACING));
+                    ? Surface.STEEP_LOWER : Surface.STEEP_UPPER, state.getValue(SlopeSteepBlock.FACING));
         }
         if (state.getBlock() instanceof SlopeBlock) {
-            if (state.get(SlopeBlock.HALF) == BlockHalf.TOP) return flatSupport(state, world, pos);
-            if (state.get(SlopeBlock.SHAPE) != SlopeBlock.SlopeShape.STRAIGHT) return null;
-            return new Support(Surface.SLOPE, state.get(SlopeBlock.FACING));
+            if (state.getValue(SlopeBlock.HALF) == Half.TOP) return flatSupport(state, world, pos);
+            if (state.getValue(SlopeBlock.SHAPE) != SlopeBlock.SlopeShape.STRAIGHT) return null;
+            return new Support(Surface.SLOPE, state.getValue(SlopeBlock.FACING));
         }
         return flatSupport(state, world, pos);
     }
 
     /** Partial horizontal blocks keep the coping owner above their occupied support cell. */
     public static boolean hasHalfHeightTop(BlockState state) {
-        if (state.getBlock() instanceof SlabBlock) return state.get(SlabBlock.TYPE) == SlabType.BOTTOM;
+        if (state.getBlock() instanceof SlabBlock) return state.getValue(SlabBlock.TYPE) == SlabType.BOTTOM;
         if (state.getBlock() instanceof LayerBlock) {
-            return state.get(LayerBlock.LAYERS) == 4 && !state.get(LayerBlock.TOP);
+            return state.getValue(LayerBlock.LAYERS) == 4 && !state.getValue(LayerBlock.TOP);
         }
         if (state.getBlock() instanceof LayerMultifaceBlock) {
-            return state.get(LayerMultifaceBlock.LAYERS) == 4 && state.get(LayerMultifaceBlock.DOWN)
-                    && !state.get(LayerMultifaceBlock.UP) && !state.get(LayerMultifaceBlock.NORTH)
-                    && !state.get(LayerMultifaceBlock.SOUTH) && !state.get(LayerMultifaceBlock.EAST)
-                    && !state.get(LayerMultifaceBlock.WEST);
+            return state.getValue(LayerMultifaceBlock.LAYERS) == 4 && state.getValue(LayerMultifaceBlock.DOWN)
+                    && !state.getValue(LayerMultifaceBlock.UP) && !state.getValue(LayerMultifaceBlock.NORTH)
+                    && !state.getValue(LayerMultifaceBlock.SOUTH) && !state.getValue(LayerMultifaceBlock.EAST)
+                    && !state.getValue(LayerMultifaceBlock.WEST);
         }
         return false;
     }
 
-    private static Support flatSupport(BlockState state, BlockView world, BlockPos pos) {
+    private static Support flatSupport(BlockState state, BlockGetter world, BlockPos pos) {
         if (hasHalfHeightTop(state)) return new Support(Surface.FLAT_HALF, Direction.EAST);
-        return Block.isFaceFullSquare(state.getCollisionShape(world, pos), Direction.UP)
+        return Block.isFaceFull(state.getCollisionShape(world, pos), Direction.UP)
                 ? new Support(Surface.FLAT, Direction.EAST) : null;
     }
 
-    @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, SURFACE, WATERLOGGED, OFFSET);
     }
-    @Override public BlockState getPlacementState(ItemPlacementContext context) {
-        boolean offset = context instanceof com.oliver.erydon.item.CopingItem.Placement placement && placement.offset;
+    @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
+        boolean move = context instanceof com.oliver.erydon.item.CopingItem.Placement placement && placement.relative;
         BlockPos below = context instanceof com.oliver.erydon.item.CopingItem.Placement placement
-                ? placement.supportPos : context.getBlockPos().down();
-        boolean waterlogged=context.getWorld().getFluidState(context.getBlockPos()).getFluid() == Fluids.WATER;
-        BlockState fitted=forSupport(context.getWorld().getBlockState(below),context.getWorld(),below,waterlogged,offset);
+                ? placement.supportPos : context.getClickedPos().below();
+        boolean waterlogged=context.getLevel().getFluidState(context.getClickedPos()).getType() == Fluids.WATER;
+        BlockState fitted=forSupport(context.getLevel().getBlockState(below),context.getLevel(),below,waterlogged,move);
         // Ordinary placement can build a free-standing cap; explicit slope placement
         // still rejects non-planar corners that have no matching profile.
         return fitted != null || context instanceof com.oliver.erydon.item.CopingItem.Placement
-                ? fitted : getDefaultState().with(WATERLOGGED,waterlogged);
+                ? fitted : defaultBlockState().setValue(WATERLOGGED,waterlogged);
     }
-    public BlockState forSupport(BlockState supportState,BlockView world,BlockPos below,boolean waterlogged,boolean offset) {
+    public BlockState forSupport(BlockState supportState,BlockGetter world,BlockPos below,boolean waterlogged,boolean move) {
         Support support = support(supportState, world, below);
-        return support == null ? null : getDefaultState().with(SURFACE, support.surface()).with(FACING, support.facing()).with(OFFSET, offset)
-                .with(WATERLOGGED,waterlogged);
+        return support == null ? null : defaultBlockState().setValue(SURFACE, support.surface()).setValue(FACING, support.facing()).setValue(OFFSET, move)
+                .setValue(WATERLOGGED,waterlogged);
     }
-    @Override public boolean canPlaceAt(BlockState state, WorldView world, BlockPos pos) {
+    @Override public boolean canSurvive(BlockState state, LevelReader world, BlockPos pos) {
         return true;
     }
-    @Override public BlockState getStateForNeighborUpdate(BlockState state, Direction direction, BlockState neighbour,
-                                                         WorldAccess world, BlockPos pos, BlockPos neighbourPos) {
-        if (state.get(WATERLOGGED)) world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
-        if (direction == Direction.DOWN || state.get(OFFSET)) {
+    @Override public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighbourPos, BlockState neighbour, net.minecraft.util.RandomSource random) {
+        if (state.getValue(WATERLOGGED)) ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
+        if (direction == Direction.DOWN || state.getValue(OFFSET)) {
             BlockPos below = supportPos(state,pos);
             Support support = support(world.getBlockState(below), world, below);
-            if (support == null || (state.get(OFFSET) && (support.surface() != Surface.STEEP_UPPER
-                    || support.facing() != state.get(FACING)))) return state;
-            return state.with(SURFACE, support.surface()).with(FACING, support.facing());
+            if (support == null || (state.getValue(OFFSET) && (support.surface() != Surface.STEEP_UPPER
+                    || support.facing() != state.getValue(FACING)))) return state;
+            return state.setValue(SURFACE, support.surface()).setValue(FACING, support.facing());
         }
         return state;
     }
     public static BlockPos supportPos(BlockState state,BlockPos pos) {
-        return state.get(OFFSET) && !state.get(SURFACE).aligned() ? pos.down().offset(state.get(FACING).getOpposite()) : pos.down();
+        return state.getValue(OFFSET) && !state.getValue(SURFACE).aligned() ? pos.below().relative(state.getValue(FACING).getOpposite()) : pos.below();
     }
 
     /** Optional family integration can read this once at placement without a client model. */
     public record AttachmentPose(double centreX,double centreZ,double yawRadians,double topCentreY,
                                  double gradientX,double gradientZ,double runLength,double width) { }
     public static AttachmentPose attachmentPose(BlockState state) {
-        Surface profile=state.get(SURFACE);
-        Direction facing=state.get(FACING);
+        Surface profile=state.getValue(SURFACE);
+        Direction facing=state.getValue(FACING);
         var pose=profile.fit.pose(facing);
         double g=profile.gradient();
         double normalX=g/Math.sqrt(1+g*g);
@@ -193,33 +192,33 @@ public final class CopingBlock extends HorizontalFacingBlock implements Waterlog
         double x=midpoint+normalX*thickness, z=.5;
         if(profile.aligned()) { x=pose.centreX(); z=pose.centreZ(); }
         else for(int turn=0;turn<CopingHorizontalFit.quarter(facing);turn++) { double next=1-z; z=x; x=next; }
-        if(state.get(OFFSET) && !profile.aligned()) { x-=facing.getOffsetX(); z-=facing.getOffsetZ(); }
+        if(state.getValue(OFFSET) && !profile.aligned()) { x-=facing.getStepX(); z-=facing.getStepZ(); }
         double top=profile.height(midpoint)+thickness/Math.sqrt(1+g*g);
-        return new AttachmentPose(x,z,pose.yawRadians(),top,-g*facing.getOffsetX(),-g*facing.getOffsetZ(),
+        return new AttachmentPose(x,z,pose.yawRadians(),top,-g*facing.getStepX(),-g*facing.getStepZ(),
                 profile.aligned() ? pose.runLength() : profile.end-profile.start,pose.width());
     }
     @Override public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
-    @Override public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    @Override public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
-    @Override public BlockState mirror(BlockState state, BlockMirror mirror) {
-        if(state.get(SURFACE).aligned() && mirror!=BlockMirror.NONE) {
-            boolean handed=state.get(SURFACE)!=Surface.DIAGONAL;
-            return state.with(SURFACE,state.get(SURFACE).mirroredHand()).with(FACING,
-                    CopingHorizontalFit.mirrorFacing(state.get(FACING),mirror==BlockMirror.LEFT_RIGHT,handed));
+    @Override public BlockState mirror(BlockState state, Mirror mirror) {
+        if(state.getValue(SURFACE).aligned() && mirror!=Mirror.NONE) {
+            boolean handed=state.getValue(SURFACE)!=Surface.DIAGONAL;
+            return state.setValue(SURFACE,state.getValue(SURFACE).mirroredHand()).setValue(FACING,
+                    CopingHorizontalFit.mirrorFacing(state.getValue(FACING),mirror==Mirror.LEFT_RIGHT,handed));
         }
-        return rotate(state, mirror.getRotation(state.get(FACING)));
+        return rotate(state, mirror.getRotation(state.getValue(FACING)));
     }
-    @Override public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        Surface surface=state.get(SURFACE);
+    @Override public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        Surface surface=state.getValue(SURFACE);
         // Lighting workers must not query neighbours: a chunk may be waiting
         // for this very lighting task. Use the saved profile's cached shape;
         // client and server-thread interaction still resolves joined outlines.
-        if (world instanceof ServerWorld serverWorld && !serverWorld.getServer().isOnThread()) {
-            return (state.get(OFFSET) ? shapes.offset : shapes.outline)
-                    [surface.ordinal()][state.get(FACING).getHorizontal()];
+        if (world instanceof ServerLevel serverWorld && !serverWorld.getServer().isSameThread()) {
+            return (state.getValue(OFFSET) ? shapes.move : shapes.outline)
+                    [surface.ordinal()][state.getValue(FACING).get2DDataValue()];
         }
         world = LoadedInteractionView.of(world);
         if(world!=null && (surface.aligned() || (surface==Surface.FLAT && CopingConnections.needsJoinedOutline(world,state,pos,design)))) {
@@ -227,66 +226,66 @@ public final class CopingBlock extends HorizontalFacingBlock implements Waterlog
             var joins=CopingConnections.resolve(world,state,pos,facing);
             if(!joins.horizontal().isEmpty() || joins.hasCrossPitch()) return CopingHorizontalShape.shape(design,surface,facing,joins);
         }
-        return (state.get(OFFSET) ? shapes.offset : shapes.outline)
-                [state.get(SURFACE).ordinal()][state.get(FACING).getHorizontal()];
+        return (state.getValue(OFFSET) ? shapes.move : shapes.outline)
+                [state.getValue(SURFACE).ordinal()][state.getValue(FACING).get2DDataValue()];
     }
-    @Override public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return getOutlineShape(state, world, pos, context);
+    @Override public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return getShape(state, world, pos, context);
     }
-    @Override public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
-        return VoxelShapes.empty();
+    @Override public VoxelShape getOcclusionShape(BlockState state) {
+        return Shapes.empty();
     }
 
     /** One box bounds vanilla debris to at most 64 particles, regardless of slope detail. */
     public VoxelShape getBreakParticleShape(BlockState state) {
-        return (state.get(OFFSET) ? shapes.offsetParticles : shapes.particles)
-                [state.get(SURFACE).ordinal()][state.get(FACING).getHorizontal()];
+        return (state.getValue(OFFSET) ? shapes.offsetParticles : shapes.particles)
+                [state.getValue(SURFACE).ordinal()][state.getValue(FACING).get2DDataValue()];
     }
 
-    private static java.util.Map<CopingDesign,Shapes> shapeSets() {
-        var result=new java.util.EnumMap<CopingDesign,Shapes>(CopingDesign.class);
+    private static java.util.Map<CopingDesign,ShapeSet> shapeSets() {
+        var result=new java.util.EnumMap<CopingDesign,ShapeSet>(CopingDesign.class);
         for(var design:CopingDesign.values()) {
             var outline=shapes(design);
             var particles=particleShapes(outline);
-            result.put(design,new Shapes(outline,offsetShapes(outline),particles,offsetShapes(particles)));
+            result.put(design,new ShapeSet(outline,offsetShapes(outline),particles,offsetShapes(particles)));
         }
         return java.util.Map.copyOf(result);
     }
 
     private static VoxelShape[][] particleShapes(VoxelShape[][] outline) {
         VoxelShape[][] result=new VoxelShape[Surface.values().length][4];
-        for (Surface surface:Surface.values()) for (Direction facing:Direction.Type.HORIZONTAL) {
-            var box=outline[surface.ordinal()][facing.getHorizontal()].getBoundingBox();
+        for (Surface surface:Surface.values()) for (Direction facing:Direction.Plane.HORIZONTAL) {
+            var box=outline[surface.ordinal()][facing.get2DDataValue()].bounds();
             if(surface.aligned()) {
                 var pose=surface.fit.pose(facing);
-                result[surface.ordinal()][facing.getHorizontal()]=VoxelShapes.cuboid(
+                result[surface.ordinal()][facing.get2DDataValue()]=Shapes.create(
                         pose.centreX()-.5,box.minY,pose.centreZ()-.5,pose.centreX()+.5,box.maxY,pose.centreZ()+.5);
-            } else result[surface.ordinal()][facing.getHorizontal()]=VoxelShapes.cuboid(box);
+            } else result[surface.ordinal()][facing.get2DDataValue()]=Shapes.create(box);
         }
         return result;
     }
 
     private static VoxelShape[][] offsetShapes(VoxelShape[][] source) {
         VoxelShape[][] result = new VoxelShape[Surface.values().length][4];
-        for (Surface surface : Surface.values()) for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Surface surface : Surface.values()) for (Direction facing : Direction.Plane.HORIZONTAL) {
             if(surface.aligned()) {
-                result[surface.ordinal()][facing.getHorizontal()]=source[surface.ordinal()][facing.getHorizontal()];
+                result[surface.ordinal()][facing.get2DDataValue()]=source[surface.ordinal()][facing.get2DDataValue()];
                 continue;
             }
-            result[surface.ordinal()][facing.getHorizontal()] = source[surface.ordinal()][facing.getHorizontal()]
-                    .offset(-facing.getOffsetX(),0,-facing.getOffsetZ());
+            result[surface.ordinal()][facing.get2DDataValue()] = source[surface.ordinal()][facing.get2DDataValue()]
+                    .move(-facing.getStepX(),0,-facing.getStepZ());
         }
         return result;
     }
 
     private static VoxelShape[][] shapes(CopingDesign design) {
         VoxelShape[][] result = new VoxelShape[Surface.values().length][4];
-        for (Surface surface : Surface.values()) for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Surface surface : Surface.values()) for (Direction facing : Direction.Plane.HORIZONTAL) {
             if(surface.aligned()) {
-                result[surface.ordinal()][facing.getHorizontal()]=alignedShape(surface.fit.pose(facing),design);
+                result[surface.ordinal()][facing.get2DDataValue()]=alignedShape(surface.fit.pose(facing),design);
                 continue;
             }
-            VoxelShape shape = VoxelShapes.empty();
+            VoxelShape shape = Shapes.empty();
             double gradient = surface.gradient(), length = Math.sqrt(1 + gradient * gradient);
             double normalX = gradient / length, normalY = 1 / length;
             // 1/32-cell sampling follows the support slopes' existing collision resolution.
@@ -298,14 +297,14 @@ public final class CopingBlock extends HorizontalFacingBlock implements Waterlog
                 double y1 = surface.height(b), y2 = surface.height(a) + normalY * design.thickness();
                 double z1 = -design.overhang(), z2 = 1+design.overhang();
                 VoxelShape box = switch (facing) {
-                    case SOUTH -> VoxelShapes.cuboid(1-z2, y1, x1, 1-z1, y2, x2);
-                    case WEST -> VoxelShapes.cuboid(1-x2, y1, 1-z2, 1-x1, y2, 1-z1);
-                    case NORTH -> VoxelShapes.cuboid(z1, y1, 1-x2, z2, y2, 1-x1);
-                    default -> VoxelShapes.cuboid(x1, y1, z1, x2, y2, z2);
+                    case SOUTH -> Shapes.create(1-z2, y1, x1, 1-z1, y2, x2);
+                    case WEST -> Shapes.create(1-x2, y1, 1-z2, 1-x1, y2, 1-z1);
+                    case NORTH -> Shapes.create(z1, y1, 1-x2, z2, y2, 1-x1);
+                    default -> Shapes.create(x1, y1, z1, x2, y2, z2);
                 };
-                shape = VoxelShapes.combine(shape, box, BooleanBiFunction.OR);
+                shape = Shapes.joinUnoptimized(shape, box, BooleanOp.OR);
             }
-            result[surface.ordinal()][facing.getHorizontal()] = shape.simplify();
+            result[surface.ordinal()][facing.get2DDataValue()] = shape.optimize();
         }
         return result;
     }
@@ -316,7 +315,7 @@ public final class CopingBlock extends HorizontalFacingBlock implements Waterlog
         double zRadius=Math.abs(sine)*run+Math.abs(cosine)*cross;
         double step=1/32.0;
         int first=(int)Math.floor((pose.centreZ()-zRadius)/step),last=(int)Math.ceil((pose.centreZ()+zRadius)/step);
-        VoxelShape shape=VoxelShapes.empty();
+        VoxelShape shape=Shapes.empty();
         for(int row=first;row<last;row++) {
             double z=(row+.5)*step-pose.centreZ();
             double a=(-run-sine*z)/cosine,b=(run-sine*z)/cosine;
@@ -324,9 +323,9 @@ public final class CopingBlock extends HorizontalFacingBlock implements Waterlog
             double low=Math.max(Math.min(a,b),Math.min(c,d)),high=Math.min(Math.max(a,b),Math.max(c,d));
             if(low>=high) continue;
             double margin=step/2*Math.max(Math.abs(sine/cosine),Math.abs(cosine/sine));
-            shape=VoxelShapes.combine(shape,VoxelShapes.cuboid(pose.centreX()+low-margin,0,row*step,
-                    pose.centreX()+high+margin,design.thickness(),(row+1)*step), BooleanBiFunction.OR);
+            shape=Shapes.joinUnoptimized(shape,Shapes.create(pose.centreX()+low-margin,0,row*step,
+                    pose.centreX()+high+margin,design.thickness(),(row+1)*step), BooleanOp.OR);
         }
-        return shape.simplify();
+        return shape.optimize();
     }
 }

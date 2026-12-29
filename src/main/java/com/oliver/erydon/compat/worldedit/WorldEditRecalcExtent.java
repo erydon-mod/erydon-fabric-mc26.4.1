@@ -10,11 +10,11 @@ import com.sk89q.worldedit.function.operation.RunContext;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,10 +25,10 @@ final class WorldEditRecalcExtent extends AbstractDelegateExtent {
 
     private static final int RECALC_MARGIN = 1;
 
-    private final ServerWorld world;
+    private final ServerLevel world;
     private final Map<Long, DirtyBox> dirtyBoxes = new HashMap<>();
 
-    WorldEditRecalcExtent(Extent extent, ServerWorld world) {
+    WorldEditRecalcExtent(Extent extent, ServerLevel world) {
         super(extent);
         this.world = world;
     }
@@ -41,7 +41,7 @@ final class WorldEditRecalcExtent extends AbstractDelegateExtent {
         }
 
         if (shouldTrack(location, oldState, block)) {
-            markDirty(location.x(), location.y(), location.z());
+            blockEntityChanged(location.x(), location.y(), location.z());
         }
         return true;
     }
@@ -54,7 +54,7 @@ final class WorldEditRecalcExtent extends AbstractDelegateExtent {
 
         List<ClusterRecalcSupport.Box> scanBoxes = new ArrayList<>(dirtyBoxes.size());
         for (DirtyBox dirtyBox : dirtyBoxes.values()) {
-            scanBoxes.add(dirtyBox.toScanBox().expand(RECALC_MARGIN));
+            scanBoxes.add(dirtyBox.toScanBox().inflate(RECALC_MARGIN));
         }
         dirtyBoxes.clear();
 
@@ -81,14 +81,14 @@ final class WorldEditRecalcExtent extends AbstractDelegateExtent {
             return true;
         }
 
-        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         for (Direction direction : Direction.values()) {
             mutable.set(
-                    location.x() + direction.getOffsetX(),
-                    location.y() + direction.getOffsetY(),
-                    location.z() + direction.getOffsetZ()
+                    location.x() + direction.getStepX(),
+                    location.y() + direction.getStepY(),
+                    location.z() + direction.getStepZ()
             );
-            if (world.isOutOfHeightLimit(mutable)) {
+            if (world.isOutsideBuildHeight(mutable)) {
                 continue;
             }
             if (isErydonBlock(mutable)) {
@@ -100,15 +100,15 @@ final class WorldEditRecalcExtent extends AbstractDelegateExtent {
     }
 
     private boolean isErydonBlock(BlockPos pos) {
-        return Erydon.MOD_ID.equals(Registries.BLOCK.getId(world.getBlockState(pos).getBlock()).getNamespace());
+        return Erydon.MOD_ID.equals(BuiltInRegistries.BLOCK.getKey(world.getBlockState(pos).getBlock()).getNamespace());
     }
 
     private static boolean isErydonBlock(String blockId) {
         return blockId.startsWith(Erydon.MOD_ID + ":");
     }
 
-    private void markDirty(int x, int y, int z) {
-        long chunkKey = ChunkPos.toLong(x >> 4, z >> 4);
+    private void blockEntityChanged(int x, int y, int z) {
+        long chunkKey = ChunkPos.pack(x >> 4, z >> 4);
         dirtyBoxes.computeIfAbsent(chunkKey, ignored -> new DirtyBox()).include(x, y, z);
     }
 

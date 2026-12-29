@@ -1,9 +1,8 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -41,7 +40,7 @@ class LayerPlacementCtmCoverageTest {
                 String block = path.getFileName().toString().replaceFirst("\\.json$", "");
                 if (!block.startsWith("glazing_") && !ErydonSlopeModelClassifier.isVerticalLayerPath(block)
                         && (FORMS.matcher(block).matches() || ROUGH_STONE.matcher(block).matches()))
-                    required.add(Identifier.of("erydon", block));
+                    required.add(Identifier.fromNamespaceAndPath("erydon", block));
             }
         }
         long stairsAndWalls = required.stream().filter(id -> ROUGH_STONE.matcher(id.getPath()).matches()).count();
@@ -94,7 +93,7 @@ class LayerPlacementCtmCoverageTest {
         var nativeWithFamilies = publish(nativeRules);
         olderPack.addAll(supplements);
         var activeOlder = publish(olderPack);
-        Identifier authoredSprite = Identifier.of("erydon", "block/layer_ctm_unselected_source");
+        Identifier authoredSprite = Identifier.fromNamespaceAndPath("erydon", "block/layer_ctm_unselected_source");
         int faceChecks = 0;
         for (Identifier block : required) {
             var source = sourceByBlock.get(block);
@@ -132,8 +131,8 @@ class LayerPlacementCtmCoverageTest {
                 assertNull(activePlan.repeatRule(face, selectedActive.tiles().get(0)));
                 faceChecks++;
             }
-            assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new ModelIdentifier(block, "")));
-            assertFalse(SynapheiaModelLoadingPlugin.ownsCtmModel(new ModelIdentifier(block, "inventory")));
+            assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(block, "")));
+            assertFalse(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(block, "inventory")));
         }
         System.out.println("LAYER_CTM_COVERAGE_OK ids=" + required.size() + " contracts=" + supplements.size()
                 + " faceChecks=" + faceChecks + " additionalRepeatCandidates=1 existingRuleFirst=true"
@@ -143,7 +142,7 @@ class LayerPlacementCtmCoverageTest {
     private static Set<Identifier> canonical(Set<Identifier> identifiers) {
         Set<Identifier> result = new TreeSet<>(Comparator.comparing(Identifier::toString));
         for (Identifier id : identifiers)
-            result.add(Identifier.of(id.getNamespace(), ErydonIdMigration.canonicalPath(id.getPath())));
+            result.add(Identifier.fromNamespaceAndPath(id.getNamespace(), ErydonIdMigration.canonicalPath(id.getPath())));
         return result;
     }
 
@@ -157,7 +156,7 @@ class LayerPlacementCtmCoverageTest {
     }
 
     private static SynapheiaManifest.Rule rule(Path path, Properties props, Set<Identifier> blocks, String pack) {
-        Identifier resource = Identifier.of("minecraft", "synapheia/erydon/" + CTM.relativize(path).toString().replace('\\', '/'));
+        Identifier resource = Identifier.fromNamespaceAndPath("minecraft", "synapheia/erydon/" + CTM.relativize(path).toString().replace('\\', '/'));
         return SynapheiaManifest.parseRule(resource, pack, props, blocks);
     }
 

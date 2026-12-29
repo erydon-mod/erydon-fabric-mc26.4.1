@@ -1,10 +1,10 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.block.EktabronProfile.Point;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.BitSetVoxelSet;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.util.Arrays;
 import java.util.BitSet;
@@ -81,7 +81,7 @@ final class EktabronShapes {
                 boolean full = true;
                 for (int x = x0; full && x < x0 + GRID; x++) full = body[x].nextClearBit(z0) >= z0 + GRID;
                 if (full) {
-                    Arrays.fill(shapes[index], VoxelShapes.fullCube());
+                    Arrays.fill(shapes[index], Shapes.block());
                     continue;
                 }
                 for (var section : sections) {
@@ -101,14 +101,14 @@ final class EktabronShapes {
             case TOP -> new double[]{0, 1 - h, 1};
         };
         int layers = y.length - 1;
-        var cells = new BitSetVoxelSet(GRID, layers, GRID);
+        var cells = new BitSetDiscreteVoxelShape(GRID, layers, GRID);
         for (int level = 0; level < layers; level++) {
             boolean isLip = (level == 0 && section.bottom()) || (level == layers - 1 && section.top());
             BitSet[] rows = isLip ? lip : body;
             for (int x = 0; x < GRID; x++) {
                 BitSet row = rows[x0 + x];
                 for (int z = row.nextSetBit(z0); z >= 0 && z < z0 + GRID; z = row.nextSetBit(z + 1)) {
-                    cells.set(x, level, z - z0);
+                    cells.fill(x, level, z - z0);
                 }
             }
         }
@@ -117,8 +117,8 @@ final class EktabronShapes {
 
     /** Fill every interior interval on each scanline, then include cells crossed by its polygon edges. */
     private static BitSet[] rasterize(List<Point> polygon, int diameter) {
-        int offset = diameter / 2 * GRID;
-        int width = 2 * offset + GRID;
+        int move = diameter / 2 * GRID;
+        int width = 2 * move + GRID;
         BitSet[] rows = new BitSet[width];
         double[] crossings = new double[polygon.size()];
         for (int x = 0; x < width; x++) {
@@ -127,8 +127,8 @@ final class EktabronShapes {
             int count = 0;
             Point previous = polygon.get(polygon.size() - 1);
             for (Point next : polygon) {
-                double ax = previous.x() * GRID + offset, az = previous.z() * GRID + offset;
-                double bx = next.x() * GRID + offset, bz = next.z() * GRID + offset;
+                double ax = previous.x() * GRID + move, az = previous.z() * GRID + move;
+                double bx = next.x() * GRID + move, bz = next.z() * GRID + move;
                 previous = next;
                 if (ax > bx) {
                     double t = ax; ax = bx; bx = t;

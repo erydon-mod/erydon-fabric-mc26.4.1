@@ -6,16 +6,12 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.client.model.WindowBottomRail.CornerCuts;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BasicBakedModel;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,15 +36,13 @@ public final class WindowMeshBaker {
         // Fabric initializes ordinary plugins before preparable ones. Use the
         // override phase so shared geometry pools the new surfaces, never the old bake.
         PreparableModelLoadingPlugin.register(
-                (resources, executor) -> CompletableFuture.supplyAsync(() -> load(resources), executor),
-                (windows, context) -> context.modifyModelAfterBake().register(ModelModifier.OVERRIDE_PHASE, (model, bake) -> {
-                    Identifier id = bake.resourceId();
-                    if (bake.topLevelId() != null || id == null || !(model instanceof BasicBakedModel)
-                            || !id.getNamespace().equals(Erydon.MOD_ID) || !id.getPath().startsWith(PREFIX)
-                            || bake.settings() != ModelRotation.X0_Y0
-                            || !(bake.sourceModel() instanceof JsonUnbakedModel source)) return model;
+                (resources, executor) -> CompletableFuture.supplyAsync(() -> load(resources.resourceManager()), executor),
+                (windows, context) -> ModelParts.modify(context, (id, model, baker) -> {
+                    if (!Erydon.MOD_ID.equals(id.getNamespace()) || !id.getPath().startsWith(PREFIX)
+                            || !(model instanceof ErydonModel.Native || model instanceof SimpleBakedModel)
+                            || !(ArchitecturalModel.resolve(baker, id) instanceof ArchitecturalModel source)) return model;
                     Template template = windows.get(parentPath(id));
-                    if (template == null || !(bake.baker().getOrLoadModel(template.parent) instanceof JsonUnbakedModel master)
+                    if (template == null || !(ArchitecturalModel.resolve(baker, template.parent) instanceof ArchitecturalModel master)
                             || source.getElements() != master.getElements()) return model;
                     String path = template.parent.getPath();
                     if (path.endsWith("_open_corner_post")) return model;
@@ -56,13 +50,13 @@ public final class WindowMeshBaker {
                         // Only shorten a fanlight if its corner actually has the four-unit post.
                         String post = path.replace("_open_upper_single_mid", "_open_corner_post");
                         Template guarded = windows.get(post);
-                        Identifier child = Identifier.of(Erydon.MOD_ID,
+                        Identifier child = Identifier.fromNamespaceAndPath(Erydon.MOD_ID,
                                 id.getPath().replace("_open_upper_single_mid", "_open_corner_post"));
-                        if (guarded == null || !(bake.baker().getOrLoadModel(guarded.parent) instanceof JsonUnbakedModel base)
-                                || !(bake.baker().getOrLoadModel(child) instanceof JsonUnbakedModel postModel)
+                        if (guarded == null || !(ArchitecturalModel.resolve(baker, guarded.parent) instanceof ArchitecturalModel base)
+                                || !(ArchitecturalModel.resolve(baker, child) instanceof ArchitecturalModel postModel)
                                 || postModel.getElements() != base.getElements()) return model;
                     }
-                    Sprite stone = bake.textureGetter().apply(source.resolveSprite("#stone"));
+                    TextureAtlasSprite stone = source.sprite(source.resolveSprite("#stone"));
                     return template.replace(model, source, stone);
                 }));
     }
@@ -87,11 +81,11 @@ public final class WindowMeshBaker {
             if (stream == null) throw new IOException("Missing " + RESOURCE);
             var entries = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
             for (var entry : entries.entrySet()) {
-                Identifier parent = Identifier.of(Erydon.MOD_ID, PREFIX + entry.getKey());
-                Identifier file = Identifier.of(Erydon.MOD_ID, "models/" + parent.getPath() + ".json");
+                Identifier parent = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, PREFIX + entry.getKey());
+                Identifier file = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "models/" + parent.getPath() + ".json");
                 var active = resources.getResource(file);
                 if (active.isEmpty()) continue;
-                try (InputStream input = active.get().getInputStream()) {
+                try (InputStream input = active.get().open()) {
                     Template template = checked(parent, entry.getValue().getAsJsonObject(), input.readAllBytes());
                     if (template != null) result.put(parent.getPath(), template);
                 }
@@ -113,32 +107,32 @@ public final class WindowMeshBaker {
     }
 
     record Template(Identifier parent, BitSet selected, List<PlanarMeshFace> faces) {
-        BakedModel replace(BakedModel original, JsonUnbakedModel source, Sprite stone) {
+        ErydonModel replace(ErydonModel original, ArchitecturalModel source, TextureAtlasSprite stone) {
             if (parent.getPath().endsWith("_closed_lower_single")) return new CornerCuts(original, CornerCuts.Kind.CLOSED);
             if (parent.getPath().endsWith("_sill")) return new CornerCuts(original, CornerCuts.Kind.SILL);
             // Vanilla appends each element's faces in order to its culling bucket.
             // Keep the actual baked quads of the pane, leading, sash and other details.
-            var sides = new EnumMap<Direction, List<BakedQuad>>(Direction.class);
-            var general = new ArrayList<BakedQuad>();
-            var buckets = new HashMap<Direction, java.util.Iterator<BakedQuad>>();
-            Random random = Random.create(0);
-            buckets.put(null, original.getQuads(null, null, random).iterator());
+            var sides = new EnumMap<Direction, List<GeometryQuad>>(Direction.class);
+            var general = new ArrayList<GeometryQuad>();
+            var buckets = new HashMap<Direction, java.util.Iterator<GeometryQuad>>();
+            RandomSource getRandom = RandomSource.create(0);
+            buckets.put(null, original.getQuads(null, null, getRandom).iterator());
             for (Direction side : Direction.values()) {
-                buckets.put(side, original.getQuads(null, side, random).iterator());
+                buckets.put(side, original.getQuads(null, side, getRandom).iterator());
                 sides.put(side, new ArrayList<>());
             }
             int index = 0;
             for (var element : source.getElements()) {
                 boolean replace = selected.get(index++);
-                for (var face : element.faces.values()) {
-                    var bucket = buckets.get(face.cullFace());
+                for (var face : element.faces().values()) {
+                    var bucket = buckets.get(face.cullForDirection());
                     if (!bucket.hasNext()) return original;
-                    BakedQuad quad = bucket.next();
+                    GeometryQuad quad = bucket.next();
                     if (replace) {
-                        if (!"#stone".equals(face.textureId()) || quad.getSprite() != stone
-                                || quad.getColorIndex() != -1 || !quad.hasShade()) return original;
+                        if (!"#stone".equals(face.texture()) || quad.getSprite() != stone
+                                || quad.getTintIndex() != -1 || !quad.isShade()) return original;
                     } else {
-                        (face.cullFace() == null ? general : sides.get(face.cullFace())).add(quad);
+                        (face.cullForDirection() == null ? general : sides.get(face.cullForDirection())).add(quad);
                     }
                 }
             }
@@ -147,8 +141,8 @@ public final class WindowMeshBaker {
             // A single panel can span multiple old buckets. Components rotate after baking
             // and already clear culling in both the Georgian and arched window families.
             for (PlanarMeshFace face : faces) general.add(face.bake(stone));
-            BakedModel result = new BasicBakedModel(List.copyOf(general), sides, original.useAmbientOcclusion(), original.hasDepth(),
-                    original.isSideLit(), original.getParticleSprite(), original.getTransformation(), original.getOverrides());
+            ErydonModel result = new SimpleBakedModel(List.copyOf(general), sides, original.useAmbientOcclusion(), original.isGui3d(),
+                    original.usesBlockLight(), original.getParticleIcon(), original.getTransform(), original.getOverrides());
             if (parent.getPath().endsWith("_open_upper_single_mid")) return new CornerCuts(result, CornerCuts.Kind.OPEN);
             if (parent.getPath().endsWith("_closed_upper_single")) return new CornerCuts(result, CornerCuts.Kind.CLOSED);
             return result;

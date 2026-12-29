@@ -3,7 +3,7 @@ package com.oliver.erydon.migration;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.item.ErydonBlockCategories;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -18,7 +18,7 @@ class GlazingVerticalDiagonalMigrationTest {
     @Test void preservesPublishedIdsAndSearchTermsForOnlyTheUprightFamily() {
         for (String finish : List.of("tinted", "silver", "crystal", "bronze")) {
             String old = "glazing_framed_" + finish + "_slope_vertical", canonical = "glazing_framed_" + finish + "_vertical_diagonal";
-            var entry = ErydonIdMigration.findByCanonicalId(Identifier.of("erydon", canonical));
+            var entry = ErydonIdMigration.findByCanonicalId(Identifier.fromNamespaceAndPath("erydon", canonical));
             assertNotNull(entry);
             assertTrue(entry.permanentAlias());
             assertEquals(0, entry.sourceRow());

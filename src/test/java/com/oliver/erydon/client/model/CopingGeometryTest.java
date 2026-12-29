@@ -5,8 +5,8 @@ import com.oliver.erydon.block.CopingBlock;
 import com.oliver.erydon.block.CopingConnections;
 import com.oliver.erydon.block.CopingHorizontalFit;
 import com.oliver.erydon.block.CopingHorizontalMitre;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -55,20 +55,20 @@ class CopingGeometryTest {
 
     @Test void flatHalfJoinsUsePhysicalSupportHeightsAcrossEveryFacing() {
         var half=CopingBlock.Surface.FLAT_HALF;
-        for(Direction facing:Direction.Type.HORIZONTAL) {
-            int x=facing.getOffsetX(),z=facing.getOffsetZ();
-            Direction cross=facing.rotateYClockwise();
-            for(Direction otherFacing:Direction.Type.HORIZONTAL) {
+        for(Direction facing:Direction.Plane.HORIZONTAL) {
+            int x=facing.getStepX(),z=facing.getStepZ();
+            Direction cross=facing.getClockWise();
+            for(Direction otherFacing:Direction.Plane.HORIZONTAL) {
                 assertEquals(CopingConnections.EAST,CopingConnections.joins(half,facing,half,otherFacing,x,0,z));
                 assertEquals(CopingConnections.SOUTH,CopingConnections.joins(half,facing,half,otherFacing,
-                        cross.getOffsetX(),0,cross.getOffsetZ()));
+                        cross.getStepX(),0,cross.getStepZ()));
                 for(int dy=-1;dy<=1;dy++) {
                     assertEquals(0,CopingConnections.joins(half,facing,CopingBlock.Surface.FLAT,otherFacing,x,dy,z));
                     assertEquals(0,CopingConnections.joins(CopingBlock.Surface.FLAT,facing,half,otherFacing,x,dy,z));
                     assertEquals(0,CopingConnections.joins(half,facing,CopingBlock.Surface.FLAT,otherFacing,
-                            cross.getOffsetX(),dy,cross.getOffsetZ()));
+                            cross.getStepX(),dy,cross.getStepZ()));
                     assertEquals(0,CopingConnections.joins(CopingBlock.Surface.FLAT,facing,half,otherFacing,
-                            cross.getOffsetX(),dy,cross.getOffsetZ()));
+                            cross.getStepX(),dy,cross.getStepZ()));
                 }
             }
             assertEquals(CopingConnections.EAST,join(half,CopingBlock.Surface.SHALLOW_LOWER,facing,x,0,z));
@@ -144,8 +144,8 @@ class CopingGeometryTest {
     @Test void editableProfilesRetainTheirAuthoredVerticesWithoutHiddenBevelStretching() throws Exception {
         for(var profile:authoredProfiles()) {
             var pitched=geometry(profile).joined(profile,0);
-            var model=JsonParser.parseString(Files.readString(ROOT.resolve("coping_georgian_"+profile.asString()+".json"))).getAsJsonObject();
-            var authored=ErydonRawModelLoadingPlugin.surfaceSnapshots("coping",Identifier.of("erydon","coping"),model);
+            var model=JsonParser.parseString(Files.readString(ROOT.resolve("coping_georgian_"+profile.getSerializedName()+".json"))).getAsJsonObject();
+            var authored=ErydonRawModelLoadingPlugin.surfaceSnapshots("coping",Identifier.fromNamespaceAndPath("erydon","coping"),model);
             for(var surface:pitched) if(!surface.bandEnd()) {
                 assertTrue(authored.stream().anyMatch(snapshot -> {
                     float[][] points=snapshot.vertexPositions();
@@ -158,15 +158,15 @@ class CopingGeometryTest {
                 }),profile+" must render the saved Blockbench geometry directly");
             }
             double top=pitched.stream().flatMap(s -> s.vertices().stream()).mapToDouble(v -> CopingGeometry.normalHeight(v,profile)).max().orElseThrow();
-            assertEquals(CopingBlock.THICKNESS,top,.00002,"All profiles must be 20% thicker");
+            assertEquals(CopingBlock.DRIPSTONE_THICKNESS,top,.00002,"All profiles must be 20% thicker");
         }
     }
 
     @Test void copingTexturePlanesDoNotFollowChangingLightingNormals() {
-        var coping=Identifier.of("erydon","glacium_coping_georgian");
+        var coping=Identifier.fromNamespaceAndPath("erydon","glacium_coping_georgian");
         for(var lighting:Direction.values()) for(var authored:Direction.values())
             assertEquals(authored,SynapheiaRepeatBakedModel.repeatProjectionFace(coping,lighting,authored));
-        var other=Identifier.of("erydon","glacium_block");
+        var other=Identifier.fromNamespaceAndPath("erydon","glacium_block");
         assertEquals(Direction.EAST,SynapheiaRepeatBakedModel.repeatProjectionFace(other,Direction.EAST,Direction.UP));
     }
     private static final Path ROOT=Path.of("src/main/resources/assets/erydon/authoring_models/block/coping/georgian");
@@ -187,7 +187,7 @@ class CopingGeometryTest {
             }
             assertEquals(-.125,CopingGeometry.fitCoordinate(-.125,fit.width)-(.5-fit.width/2),.000001);
             assertEquals(.125,CopingGeometry.fitCoordinate(1.125,fit.width)-(.5+fit.width/2),.000001);
-            assertEquals(CopingBlock.THICKNESS,fitted.stream().flatMap(s -> s.vertices().stream()).mapToDouble(CopingGeometry.Vertex::y).max().orElseThrow(),.00001);
+            assertEquals(CopingBlock.DRIPSTONE_THICKNESS,fitted.stream().flatMap(s -> s.vertices().stream()).mapToDouble(CopingGeometry.Vertex::y).max().orElseThrow(),.00001);
         }
     }
 
@@ -219,7 +219,7 @@ class CopingGeometryTest {
     }
     private static boolean visibleHorizontalEnvelope(List<double[]> segment) {
         return (Math.abs(segment.get(0)[1])<.00001 && Math.abs(segment.get(1)[1])<.00001)
-                || (Math.abs(segment.get(0)[1]-CopingBlock.THICKNESS)<.00001 && Math.abs(segment.get(1)[1]-CopingBlock.THICKNESS)<.00001);
+                || (Math.abs(segment.get(0)[1]-CopingBlock.DRIPSTONE_THICKNESS)<.00001 && Math.abs(segment.get(1)[1]-CopingBlock.DRIPSTONE_THICKNESS)<.00001);
     }
     private static List<List<double[]>> horizontalBoundary(List<CopingGeometry.Surface> surfaces,
             CopingConnections.HorizontalEnd end,CopingHorizontalMitre.Rail rail) {
@@ -252,11 +252,11 @@ class CopingGeometryTest {
             boolean northSouth=name.equals("edge_north") || name.equals("edge_south");
             boolean lowEdge=name.equals("edge_north") || name.equals("edge_west");
             double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY,minRun=Double.POSITIVE_INFINITY,maxRun=Double.NEGATIVE_INFINITY;
-            for(var surface:ErydonRawModelLoadingPlugin.surfaceSnapshots("coping",Identifier.of("erydon","coping"),single))
+            for(var surface:ErydonRawModelLoadingPlugin.surfaceSnapshots("coping",Identifier.fromNamespaceAndPath("erydon","coping"),single))
                 for(var vertex:surface.vertexPositions()) {
                     double lateral=northSouth ? vertex[2] : vertex[0],run=northSouth ? vertex[0] : vertex[2];
-                    double offset=lowEdge ? lateral : 1-lateral;
-                    low=Math.min(low,offset); high=Math.max(high,offset); minRun=Math.min(minRun,run); maxRun=Math.max(maxRun,run);
+                    double move=lowEdge ? lateral : 1-lateral;
+                    low=Math.min(low,move); high=Math.max(high,move); minRun=Math.min(minRun,run); maxRun=Math.max(maxRun,run);
                 }
             assertEquals(CopingConnections.SIDE_BEVEL_OUTER_OVERHANG,-low,.000001,name+" outward extent changed; update finite-span metrics");
             assertEquals(CopingConnections.SIDE_BEVEL_INNER_REACH,high,.000001,name+" inward extent changed; update finite-span metrics");
@@ -296,10 +296,10 @@ class CopingGeometryTest {
         var join=CopingHorizontalMitre.solve(source,1,target,1); assertNotNull(join);
         var end=new CopingConnections.HorizontalEnd(1,1,.5,.5,join.sourceCuts());
         var surfaces=flat.joined(CopingBlock.Surface.FLAT,new CopingConnections.Joins(3|128,0,1,List.of(end)));
-        double expected=CopingBlock.THICKNESS*Math.tan(Math.PI/8); boolean found=false;
+        double expected=CopingBlock.DRIPSTONE_THICKNESS*Math.tan(Math.PI/8); boolean found=false;
         for(var surface:surfaces) if(!surface.normals().isEmpty()) for(int vertex=0;vertex<surface.vertices().size();vertex++) {
             var v=surface.vertices().get(vertex);
-            if(Math.abs(v.y()-CopingBlock.THICKNESS)<.00001 && Math.abs(v.x()-expected)<.00002) {
+            if(Math.abs(v.y()-CopingBlock.DRIPSTONE_THICKNESS)<.00001 && Math.abs(v.x()-expected)<.00002) {
                 assertEquals(Math.sin(Math.PI/8),surface.normals().get(vertex).x(),.00002);
                 found=true;
             }
@@ -326,22 +326,22 @@ class CopingGeometryTest {
         for (var profile:authoredProfiles()) {
             var geometry=geometry(profile);
             var surfaces=geometry.joined(profile,0);
-            assertTrue(surfaces.size()>=34 && surfaces.size()<=42,profile.asString());
+            assertTrue(surfaces.size()>=34 && surfaces.size()<=42,profile.getSerializedName());
             for (var surface:surfaces) for (var v:surface.vertices()) {
                 assertTrue(Float.isFinite(v.x()) && Float.isFinite(v.y()) && Float.isFinite(v.z()));
                 assertTrue(v.u()>=0 && v.u()<=16 && v.v()>=0 && v.v()<=16);
             }
             // The underside of the named base follows the support's exact plane.
-            var model=JsonParser.parseString(Files.readString(ROOT.resolve("coping_georgian_"+profile.asString()+".json"))).getAsJsonObject();
+            var model=JsonParser.parseString(Files.readString(ROOT.resolve("coping_georgian_"+profile.getSerializedName()+".json"))).getAsJsonObject();
             var elements=model.getAsJsonArray("elements");
             for (var element:elements) if (element.getAsJsonObject().get("name").getAsString().equals("base")) {
                 var faces=element.getAsJsonObject().getAsJsonObject("faces");
                 var bottom=faces.get("down");
                 for (var e:elements) e.getAsJsonObject().add("faces",new com.google.gson.JsonObject());
                 element.getAsJsonObject().getAsJsonObject("faces").add("down",bottom);
-                var snapshot=ErydonRawModelLoadingPlugin.surfaceSnapshots("coping",Identifier.of("erydon","coping"),model).get(0);
+                var snapshot=ErydonRawModelLoadingPlugin.surfaceSnapshots("coping",Identifier.fromNamespaceAndPath("erydon","coping"),model).get(0);
                 for (float[] vertex:snapshot.vertexPositions()) {
-                    assertEquals(profile.height(vertex[0]),vertex[1],.00001,profile.asString());
+                    assertEquals(profile.height(vertex[0]),vertex[1],.00001,profile.getSerializedName());
                 }
                 break;
             }
@@ -364,8 +364,8 @@ class CopingGeometryTest {
         }
     }
     @Test void joinsFollowWorldHeightsAcrossAllFourFacings() {
-        for (Direction facing:Direction.Type.HORIZONTAL) {
-            int x=facing.getOffsetX(),z=facing.getOffsetZ();
+        for (Direction facing:Direction.Plane.HORIZONTAL) {
+            int x=facing.getStepX(),z=facing.getStepZ();
             assertEquals(CopingConnections.EAST,join(CopingBlock.Surface.FLAT,CopingBlock.Surface.FLAT,facing,x,0,z));
             assertEquals(CopingConnections.EAST,join(CopingBlock.Surface.SLOPE,CopingBlock.Surface.SLOPE,facing,x,-1,z));
             assertEquals(0,join(CopingBlock.Surface.SLOPE,CopingBlock.Surface.SLOPE,facing,x,0,z));
@@ -379,9 +379,9 @@ class CopingGeometryTest {
         for (var profile:authoredProfiles()) {
             var surfaces=geometry(profile).joined(profile,0);
             long exposedCaps=surfaces.stream().filter(CopingGeometry.Surface::bandEnd).count();
-            assertTrue(exposedCaps<=8,profile.asString());
+            assertTrue(exposedCaps<=8,profile.getSerializedName());
             for (var surface:surfaces) if (surface.bandEnd()) for (var vertex:surface.vertices()) {
-                assertTrue(CopingGeometry.normalHeight(vertex,profile)<=.6/16+.00001,profile.asString());
+                assertTrue(CopingGeometry.normalHeight(vertex,profile)<=.6/16+.00001,profile.getSerializedName());
             }
         }
     }
@@ -426,22 +426,22 @@ class CopingGeometryTest {
     @Test void aFlatConnectorAcceptsPerpendicularEndsButNotTheSideOfARamp() {
         var flat=CopingBlock.Surface.FLAT;
         var ramp=CopingBlock.Surface.SLOPE;
-        for(Direction facing:Direction.Type.HORIZONTAL) for(int sign:new int[]{-1,1}) {
-            Direction side=sign<0 ? facing.rotateYCounterclockwise() : facing.rotateYClockwise();
+        for(Direction facing:Direction.Plane.HORIZONTAL) for(int sign:new int[]{-1,1}) {
+            Direction side=sign<0 ? facing.getCounterClockWise() : facing.getClockWise();
             int edge=sign<0 ? CopingConnections.NORTH : CopingConnections.SOUTH;
-            int x=side.getOffsetX(),z=side.getOffsetZ();
+            int x=side.getStepX(),z=side.getStepZ();
             assertEquals(edge,CopingConnections.joins(flat,facing,ramp,side,x,0,z));
             assertEquals(edge,CopingConnections.joins(flat,facing,ramp,side.getOpposite(),x,1,z));
             assertEquals(0,CopingConnections.joins(flat,facing,ramp,side,x,1,z));
             assertEquals(0,CopingConnections.joins(flat,facing,ramp,side.getOpposite(),x,0,z));
             assertEquals(0,CopingConnections.joins(ramp,facing,ramp,side,x,0,z));
-            assertEquals(0,CopingConnections.joins(flat,facing,ramp,side,facing.getOffsetX(),0,facing.getOffsetZ()));
+            assertEquals(0,CopingConnections.joins(flat,facing,ramp,side,facing.getStepX(),0,facing.getStepZ()));
         }
     }
 
     @Test void differentInclinesJoinOnlyWhenTheirSupportEndpointsMeet() {
-        for(Direction facing:Direction.Type.HORIZONTAL) {
-            int x=facing.getOffsetX(),z=facing.getOffsetZ();
+        for(Direction facing:Direction.Plane.HORIZONTAL) {
+            int x=facing.getStepX(),z=facing.getStepZ();
             assertEquals(CopingConnections.EAST,join(CopingBlock.Surface.FLAT,CopingBlock.Surface.SHALLOW_UPPER,facing,x,0,z));
             assertEquals(CopingConnections.EAST,join(CopingBlock.Surface.SLOPE,CopingBlock.Surface.SHALLOW_UPPER,facing,x,-1,z));
             assertEquals(CopingConnections.WEST,join(CopingBlock.Surface.STEEP_LOWER,CopingBlock.Surface.SLOPE,facing,-x,1,-z));
@@ -497,8 +497,8 @@ class CopingGeometryTest {
     }
     private static CopingGeometry geometry(CopingBlock.Surface profile) throws Exception {
         var authored=profile.authoringProfile();
-        String name="coping_georgian_"+authored.asString()+".json";
-        return CopingGeometry.parse(JsonParser.parseString(Files.readString(ROOT.resolve(name))).getAsJsonObject(),Identifier.of("erydon",name),authored)
+        String name="coping_georgian_"+authored.getSerializedName()+".json";
+        return CopingGeometry.parse(JsonParser.parseString(Files.readString(ROOT.resolve(name))).getAsJsonObject(),Identifier.fromNamespaceAndPath("erydon",name),authored)
                 .translatedY((float)(profile.high-authored.high));
     }
 }

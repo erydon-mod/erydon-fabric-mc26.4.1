@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonParser;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -26,7 +26,7 @@ class SurfaceMeshesTest {
             var original = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8));
             var result = SurfaceMeshes.raw(plans, path, bytes);
             assertNotEquals(original, result, path);
-            var source = Identifier.of("erydon", path);
+            var source = Identifier.fromNamespaceAndPath("erydon", path);
             before += ErydonRawModelLoadingPlugin.surfaceSnapshots(path, source, original).size();
             var emitted = ErydonRawModelLoadingPlugin.surfaceSnapshots(path, source, result);
             after += emitted.size();

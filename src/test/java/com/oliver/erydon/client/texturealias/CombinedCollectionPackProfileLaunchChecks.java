@@ -1,12 +1,12 @@
 package com.oliver.erydon.client.texturealias;
 
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.resource.ResourcePack;
-import net.minecraft.resource.ResourcePackCompatibility;
-import net.minecraft.resource.ResourcePackProfile;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.text.Text;
-import net.minecraft.text.TranslatableTextContent;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.repository.PackCompatibility;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -29,7 +29,7 @@ public final class CombinedCollectionPackProfileLaunchChecks {
         int leaders = 0;
         for (String name : PACKAGES) {
             Class<?> profileInterface = Class.forName(name + ".client.texturealias.CollectionPackProfile");
-            require(profileInterface.isAssignableFrom(ResourcePackProfile.class), "Profile interface was not woven: " + name);
+            require(profileInterface.isAssignableFrom(Pack.class), "Profile interface was not woven: " + name);
             accessors.add(profileInterface.getMethod("erydon$collectionStatus"));
             Class<?> coordinator = Class.forName(name + ".client.texturealias.FamilyTextureAliasCoordinator");
             boolean leader = (boolean) coordinator.getMethod("isLeader").invoke(null);
@@ -37,7 +37,7 @@ public final class CombinedCollectionPackProfileLaunchChecks {
             if (leader) leaders++;
         }
         require(leaders == 1, "Combined source mods must elect exactly one asset gate");
-        long descriptors = Arrays.stream(ResourcePackProfile.class.getDeclaredMethods())
+        long descriptors = Arrays.stream(Pack.class.getDeclaredMethods())
                 .filter(method -> method.getName().equals("erydon$collectionStatus"))
                 .map(Method::getReturnType).distinct().count();
         require(descriptors == 3, "Same-name family methods lost a distinct Report return descriptor");
@@ -67,7 +67,7 @@ public final class CombinedCollectionPackProfileLaunchChecks {
         List<Object> rejected = reports(accessors, profile, "WRONG_FAMILY_GENERATION");
         require(opens.get() == 6, "Nonleader reports were not invalidated and refreshed lazily after reload");
         for (int i = 0; i < 3; i++) require(first.get(i) != rejected.get(i), "Stale family cache survived rejection reload");
-        require(profile.getCompatibility() == ResourcePackCompatibility.TOO_OLD, "Combined pack list accepted rejected assets");
+        require(profile.getCompatibility() == PackCompatibility.TOO_OLD, "Combined pack list accepted rejected assets");
         require(reasonCount(profile.getDescription(), "message.erydon_family.pack.reason.wrong_family_generation") == 1,
                 "Only the elected leader may append the rejection description");
         assertCached(accessors, profile, rejected, opens, 6);
@@ -78,7 +78,7 @@ public final class CombinedCollectionPackProfileLaunchChecks {
         List<Object> restored = reports(accessors, profile, "COMPATIBLE");
         require(opens.get() == 9, "Restored nonleader caches did not refresh exactly once each");
         for (int i = 0; i < 3; i++) require(restored.get(i) != rejected.get(i), "Stale family rejection survived restored assets");
-        require(profile.getCompatibility() == ResourcePackCompatibility.COMPATIBLE, "Restored pack list retained rejection");
+        require(profile.getCompatibility() == PackCompatibility.COMPATIBLE, "Restored pack list retained rejection");
         require(reasonCount(profile.getDescription(), "message.erydon_family.pack.reason.wrong_family_generation") == 0,
                 "Restored description retained an obsolete rejection");
         assertCached(accessors, profile, restored, opens, 9);
@@ -89,7 +89,7 @@ public final class CombinedCollectionPackProfileLaunchChecks {
         System.out.println("ERYDON_COMBINED_COLLECTION_PROFILES_OK mods=3 descriptors=3 leaders=1 transitions=2 lazyRawOpens=9 texturesRead=0");
     }
 
-    private static List<Object> reports(List<Method> accessors, ResourcePackProfile profile, String expected) throws Exception {
+    private static List<Object> reports(List<Method> accessors, Pack profile, String expected) throws Exception {
         List<Object> result = new ArrayList<>();
         for (Method accessor : accessors) {
             Object report = accessor.invoke(profile);
@@ -101,7 +101,7 @@ public final class CombinedCollectionPackProfileLaunchChecks {
         return result;
     }
 
-    private static void assertCached(List<Method> accessors, ResourcePackProfile profile,
+    private static void assertCached(List<Method> accessors, Pack profile,
                                       List<Object> previous, AtomicInteger opens, int expectedOpens) throws Exception {
         for (int repeat = 0; repeat < 3; repeat++) {
             for (int i = 0; i < accessors.size(); i++)
@@ -112,16 +112,16 @@ public final class CombinedCollectionPackProfileLaunchChecks {
         require(opens.get() == expectedOpens, "Repeated status queries re-opened a raw pack");
     }
 
-    private static void reload(ResourcePackProfile profile, boolean rejected) {
-        try (ResourcePack loaded = profile.createResourcePack()) {
-            require(loaded.getNamespaces(ResourceType.CLIENT_RESOURCES).isEmpty() == rejected,
+    private static void reload(Pack profile, boolean rejected) {
+        try (var packs = profile.open(); PackResources loaded = packs.findFirst().orElseThrow()) {
+            require(loaded.getNamespaces(PackType.CLIENT_RESOURCES).isEmpty() == rejected,
                     "Leader asset gate disagreed with changed marker");
         }
     }
 
-    private static int reasonCount(Text text, String key) {
-        int result = text.getContent() instanceof TranslatableTextContent content && content.getKey().equals(key) ? 1 : 0;
-        for (Text sibling : text.getSiblings()) result += reasonCount(sibling, key);
+    private static int reasonCount(Component text, String key) {
+        int result = text.getContents() instanceof TranslatableContents content && content.getKey().equals(key) ? 1 : 0;
+        for (Component sibling : text.getSiblings()) result += reasonCount(sibling, key);
         return result;
     }
 

@@ -4,16 +4,16 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.oliver.erydon.client.ErydonHighPolish;
 import com.oliver.erydon.client.HighPolishCommandWords;
-import net.minecraft.client.network.ClientCommandSource;
+import net.minecraft.client.multiplayer.ClientSuggestionContext;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.concurrent.CompletableFuture;
 
-@Mixin(ClientCommandSource.class)
+@Mixin(ClientSuggestionContext.class)
 abstract class HighPolishCommandSuggestionsMixin {
-    @Inject(method = "getCompletions", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "customSuggestion", at = @At("RETURN"), cancellable = true)
     private void erydon$polishedNames(CommandContext<?> context,
             CallbackInfoReturnable<CompletableFuture<Suggestions>> info) {
         String input = context.getInput();

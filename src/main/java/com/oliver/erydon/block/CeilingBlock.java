@@ -2,43 +2,43 @@ package com.oliver.erydon.block;
 
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.registry.Registries;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
-import net.minecraft.world.WorldView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
 
 import java.util.ArrayDeque;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-public class CeilingBlock extends Block implements Waterloggable, ClusterRebuildableBlock, ConfigurableLuminance {
+public class CeilingBlock extends Block implements SimpleWaterloggedBlock, ClusterRebuildableBlock, ConfigurableLuminance {
 
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
-    public static final EnumProperty<CeilingLight> LIGHT = EnumProperty.of("light", CeilingLight.class);
-    public static final EnumProperty<CeilingFinish> FINISH = EnumProperty.of("finish", CeilingFinish.class);
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+    public static final EnumProperty<CeilingLight> LIGHT = EnumProperty.create("light", CeilingLight.class);
+    public static final EnumProperty<CeilingFinish> FINISH = EnumProperty.create("finish", CeilingFinish.class);
     public static final EnumProperty<CeilingHiddenState> UNUSED =
-            EnumProperty.of("unused", CeilingHiddenState.class);
+            EnumProperty.create("unused", CeilingHiddenState.class);
 
     private static final int NORTH_WALL_MASK = 1 << 0;
     private static final int EAST_WALL_MASK = 1 << 1;
@@ -52,17 +52,17 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
     private static final VoxelShape FALLBACK_SHAPE = makeShape();
     private volatile CofferedCeilingShapes modelShapes;
 
-    public CeilingBlock(Settings settings) {
-        super(settings);
-        this.setDefaultState(this.stateManager.getDefaultState()
-                .with(WATERLOGGED, false)
-                .with(LIGHT, CeilingLight.NONE)
-                .with(FINISH, CeilingFinish.MATTE)
-                .with(UNUSED, CeilingHiddenState.U00));
+    public CeilingBlock(Properties properties) {
+        super(properties);
+        this.registerDefaultState(this.stateDefinition.any()
+                .setValue(WATERLOGGED, false)
+                .setValue(LIGHT, CeilingLight.NONE)
+                .setValue(FINISH, CeilingFinish.MATTE)
+                .setValue(UNUSED, CeilingHiddenState.U00));
     }
 
     public static int luminance(BlockState state) {
-        return CeilingCoverLighting.luminance(state.get(LIGHT).level);
+        return CeilingCoverLighting.luminance(state.getValue(LIGHT).level);
     }
 
     @Override
@@ -71,33 +71,34 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        FluidState fluid = ctx.getWorld().getFluidState(ctx.getBlockPos());
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        FluidState fluid = ctx.getLevel().getFluidState(ctx.getClickedPos());
         BlockState placed = this.resolveAttachments(
-                this.getDefaultState().with(WATERLOGGED, fluid.getFluid() == Fluids.WATER),
-                ctx.getWorld(),
-                ctx.getBlockPos()
+                this.defaultBlockState().setValue(WATERLOGGED, fluid.getType() == Fluids.WATER),
+                ctx.getLevel(),
+                ctx.getClickedPos()
         );
 
-        return placed.canPlaceAt(ctx.getWorld(), ctx.getBlockPos()) ? placed : null;
+        return placed.canSurvive(ctx.getLevel(), ctx.getClickedPos()) ? placed : null;
     }
 
     @Override
-    public boolean canPlaceAt(BlockState state, WorldView world, BlockPos pos) {
-        BlockPos supportPos = pos.up();
+    public boolean canSurvive(BlockState state, LevelReader world, BlockPos pos) {
+        BlockPos supportPos = pos.above();
         BlockState support = world.getBlockState(supportPos);
-        return support.isSideSolidFullSquare(world, supportPos, Direction.DOWN);
+        return support.isFaceSturdy(world, supportPos, Direction.DOWN);
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state, Direction direction, BlockState neighborState,
-                                                WorldAccess world, BlockPos pos, BlockPos neighborPos) {
-        if (state.get(WATERLOGGED)) {
-            world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        if (state.getValue(WATERLOGGED)) {
+            ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
         }
 
-        if (direction == Direction.UP && !state.canPlaceAt(world, pos)) {
-            return net.minecraft.block.Blocks.AIR.getDefaultState();
+        if (direction == Direction.UP && !state.canSurvive(world, pos)) {
+            return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
         }
 
         if (direction.getAxis().isHorizontal()) {
@@ -109,42 +110,42 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
 
     @Override
     public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        int rotatedMask = rotateMask(state.get(UNUSED).mask(), rotation);
-        return state.with(UNUSED, CeilingHiddenState.fromMask(rotatedMask));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        int rotatedMask = rotateMask(state.getValue(UNUSED).mask(), rotation);
+        return state.setValue(UNUSED, CeilingHiddenState.fromMask(rotatedMask));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        int mirroredMask = mirrorMask(state.get(UNUSED).mask(), mirror);
-        return state.with(UNUSED, CeilingHiddenState.fromMask(mirroredMask));
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        int mirroredMask = mirrorMask(state.getValue(UNUSED).mask(), mirror);
+        return state.setValue(UNUSED, CeilingHiddenState.fromMask(mirroredMask));
     }
 
     @Override
-    public int getOpacity(BlockState state, BlockView world, BlockPos pos) {
+    public int getLightDampening(BlockState state) {
         return 0;
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return interactionShape(state);
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return interactionShape(state);
     }
 
-    @Override public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+    @Override public VoxelShape getOcclusionShape(BlockState state) {
         return FALLBACK_SHAPE;
     }
 
     public static boolean mayOverhang(BlockState state) {
-        int mask = state.get(UNUSED).mask();
+        int mask = state.getValue(UNUSED).mask();
         if (mask == 0) return false;
         CofferedCeilingShapes shapes = ((CeilingBlock) state.getBlock()).modelShapes();
         return shapes != null && shapes.mayOverhang(mask);
@@ -152,13 +153,13 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
 
     private VoxelShape interactionShape(BlockState state) {
         CofferedCeilingShapes shapes = modelShapes();
-        return shapes == null ? FALLBACK_SHAPE : shapes.shape(state.get(UNUSED).mask());
+        return shapes == null ? FALLBACK_SHAPE : shapes.shape(state.getValue(UNUSED).mask());
     }
 
     private CofferedCeilingShapes modelShapes() {
         CofferedCeilingShapes shapes = modelShapes;
         if (shapes == null) {
-            Identifier id = Registries.BLOCK.getId(this);
+            Identifier id = BuiltInRegistries.BLOCK.getKey(this);
             if (id != null && Erydon.MOD_ID.equals(id.getNamespace())) {
                 shapes = CofferedCeilingShapes.forBlockPath(id.getPath());
                 modelShapes = shapes;
@@ -168,29 +169,30 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
     }
 
     @Override
-    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
-        super.onBlockAdded(state, world, pos, oldState, notify);
-        if (world.isClient || oldState.isOf(this)) return;
+    public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
+        super.onPlace(state, world, pos, oldState, notify);
+        if (world.isClientSide() || oldState.is(this)) return;
 
         refreshCeilingAt(world, pos);
         if (!(oldState.getBlock() instanceof CeilingBlock)) refreshNearbyCeilings(world, pos);
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        if (!world.isClient && !(newState.getBlock() instanceof CeilingBlock)) {
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        if (!world.isClientSide() && !(newState.getBlock() instanceof CeilingBlock)) {
             refreshNearbyCeilings(world, pos);
         }
 
-        super.onStateReplaced(state, world, pos, newState, moved);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(WATERLOGGED, LIGHT, FINISH, UNUSED);
     }
 
-    public enum CeilingFinish implements StringIdentifiable {
+    public enum CeilingFinish implements StringRepresentable {
         MATTE("matte"),
         GLOSS("gloss");
 
@@ -201,12 +203,12 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return this.id;
         }
     }
 
-    public enum CeilingLight implements StringIdentifiable {
+    public enum CeilingLight implements StringRepresentable {
         NONE("none", 0),
         LOW("low", 13),
         BRIGHT("bright", 15);
@@ -220,12 +222,12 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return this.id;
         }
     }
 
-    public enum CeilingHiddenState implements StringIdentifiable {
+    public enum CeilingHiddenState implements StringRepresentable {
         U00(0x00, "u00"),
         U01(0x01, "u01"),
         U02(0x02, "u02"),
@@ -340,30 +342,30 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return this.id;
         }
     }
 
     private static VoxelShape makeShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0, 0.96875, 0, 1, 1, 1), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0, 0.875, 0.0625, 0.0625, 0.96875, 1), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0, 0.875, 0, 0.9375, 0.96875, 0.0625), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.125, 0.890625, 0.0625, 0.9375, 0.96875, 0.125), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.0625, 0.890625, 0.0625, 0.125, 0.96875, 0.875), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.875, 0.890625, 0.125, 0.9375, 0.96875, 0.9375), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.0625, 0.890625, 0.875, 0.875, 0.96875, 0.9375), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.0625, 0.875, 0.9375, 1, 0.96875, 1), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.9375, 0.875, 0, 1, 0.96875, 0.9375), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.9375, 0.859375, 0.046875, 0.953125, 0.875, 0.9375), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.0625, 0.859375, 0.9375, 0.953125, 0.875, 0.953125), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.046875, 0.859375, 0.0625, 0.0625, 0.875, 0.953125), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.046875, 0.859375, 0.046875, 0.9375, 0.875, 0.0625), BooleanBiFunction.OR);
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0, 0.96875, 0, 1, 1, 1), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0, 0.875, 0.0625, 0.0625, 0.96875, 1), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0, 0.875, 0, 0.9375, 0.96875, 0.0625), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.125, 0.890625, 0.0625, 0.9375, 0.96875, 0.125), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.0625, 0.890625, 0.0625, 0.125, 0.96875, 0.875), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.875, 0.890625, 0.125, 0.9375, 0.96875, 0.9375), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.0625, 0.890625, 0.875, 0.875, 0.96875, 0.9375), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.0625, 0.875, 0.9375, 1, 0.96875, 1), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.9375, 0.875, 0, 1, 0.96875, 0.9375), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.9375, 0.859375, 0.046875, 0.953125, 0.875, 0.9375), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.0625, 0.859375, 0.9375, 0.953125, 0.875, 0.953125), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.046875, 0.859375, 0.0625, 0.0625, 0.875, 0.953125), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.046875, 0.859375, 0.046875, 0.9375, 0.875, 0.0625), BooleanOp.OR);
         return shape;
     }
 
-    private BlockState resolveAttachments(BlockState state, BlockView world, BlockPos pos) {
+    private BlockState resolveAttachments(BlockState state, BlockGetter world, BlockPos pos) {
         boolean north = isCeiling(world, pos.north());
         boolean east = isCeiling(world, pos.east());
         boolean south = isCeiling(world, pos.south());
@@ -378,13 +380,13 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
         if (south && west && !isCeiling(world, pos.south().west())) mask |= OUTER_SW_MASK;
         if (west && north && !isCeiling(world, pos.north().west())) mask |= OUTER_NW_MASK;
 
-        return state.with(UNUSED, CeilingHiddenState.fromMask(mask));
+        return state.setValue(UNUSED, CeilingHiddenState.fromMask(mask));
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this)) {
+        if (!seedState.is(this)) {
             return ClusterRecalcResult.none();
         }
 
@@ -399,9 +401,9 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
 
         for (BlockPos pos : component) {
             BlockState state = world.getBlockState(pos);
-            if (state.getBlock() instanceof CeilingBlock && !state.canPlaceAt(world, pos)) {
-                world.setBlockState(pos, net.minecraft.block.Blocks.AIR.getDefaultState(),
-                        ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+            if (state.getBlock() instanceof CeilingBlock && !state.canSurvive(world, pos)) {
+                world.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
+                        ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
             }
         }
 
@@ -411,13 +413,13 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
         return new ClusterRecalcResult(component, true);
     }
 
-    private static boolean isCeiling(BlockView world, BlockPos pos) {
+    private static boolean isCeiling(BlockGetter world, BlockPos pos) {
         return ClusterRecalcSafety.getBlockState(world, pos).getBlock() instanceof CeilingBlock;
     }
 
-    private Set<BlockPos> collectPlanarComponent(WorldAccess world, BlockPos seed) {
+    private Set<BlockPos> collectPlanarComponent(LevelAccessor world, BlockPos seed) {
         Set<BlockPos> component = new LinkedHashSet<>();
-        if (!ClusterRecalcSafety.getBlockState(world, seed).isOf(this)) {
+        if (!ClusterRecalcSafety.getBlockState(world, seed).is(this)) {
             return component;
         }
 
@@ -430,8 +432,8 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
 
         while (!queue.isEmpty()) {
             BlockPos pos = queue.removeFirst();
-            for (Direction direction : Direction.Type.HORIZONTAL) {
-                BlockPos neighbor = pos.offset(direction);
+            for (Direction direction : Direction.Plane.HORIZONTAL) {
+                BlockPos neighbor = pos.relative(direction);
                 if (component.contains(neighbor) || !isCeiling(world, neighbor)) {
                     continue;
                 }
@@ -446,9 +448,9 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
         return component;
     }
 
-    private static void refreshNearbyCeilings(WorldAccess world, BlockPos pos) {
-        for (Direction direction : Direction.Type.HORIZONTAL) {
-            refreshCeilingAt(world, pos.offset(direction));
+    private static void refreshNearbyCeilings(LevelAccessor world, BlockPos pos) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            refreshCeilingAt(world, pos.relative(direction));
         }
 
         refreshCeilingAt(world, pos.north().east());
@@ -457,7 +459,7 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
         refreshCeilingAt(world, pos.west().north());
     }
 
-    private static void refreshCeilingAt(WorldAccess world, BlockPos pos) {
+    private static void refreshCeilingAt(LevelAccessor world, BlockPos pos) {
         BlockState current = world.getBlockState(pos);
         if (!(current.getBlock() instanceof CeilingBlock ceiling)) {
             return;
@@ -465,11 +467,11 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
 
         BlockState resolved = ceiling.resolveAttachments(current, world, pos);
         if (!resolved.equals(current)) {
-            world.setBlockState(pos, resolved, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+            world.setBlock(pos, resolved, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
         }
     }
 
-    private static int rotateMask(int mask, BlockRotation rotation) {
+    private static int rotateMask(int mask, Rotation rotation) {
         int rotatedMask = 0;
         rotatedMask |= transformWallMask(mask, NORTH_WALL_MASK, Direction.NORTH, rotation);
         rotatedMask |= transformWallMask(mask, EAST_WALL_MASK, Direction.EAST, rotation);
@@ -482,7 +484,7 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
         return rotatedMask;
     }
 
-    private static int mirrorMask(int mask, BlockMirror mirror) {
+    private static int mirrorMask(int mask, Mirror mirror) {
         int mirroredMask = 0;
         mirroredMask |= transformWallMask(mask, NORTH_WALL_MASK, Direction.NORTH, mirror);
         mirroredMask |= transformWallMask(mask, EAST_WALL_MASK, Direction.EAST, mirror);
@@ -495,32 +497,32 @@ public class CeilingBlock extends Block implements Waterloggable, ClusterRebuild
         return mirroredMask;
     }
 
-    private static int transformWallMask(int mask, int sourceBit, Direction direction, BlockRotation rotation) {
+    private static int transformWallMask(int mask, int sourceBit, Direction direction, Rotation rotation) {
         if ((mask & sourceBit) == 0) {
             return 0;
         }
         return wallMaskFor(rotation.rotate(direction));
     }
 
-    private static int transformWallMask(int mask, int sourceBit, Direction direction, BlockMirror mirror) {
+    private static int transformWallMask(int mask, int sourceBit, Direction direction, Mirror mirror) {
         if ((mask & sourceBit) == 0) {
             return 0;
         }
-        return wallMaskFor(mirror.apply(direction));
+        return wallMaskFor(mirror.mirror(direction));
     }
 
-    private static int transformCornerMask(int mask, int sourceBit, Direction first, Direction second, BlockRotation rotation) {
+    private static int transformCornerMask(int mask, int sourceBit, Direction first, Direction second, Rotation rotation) {
         if ((mask & sourceBit) == 0) {
             return 0;
         }
         return cornerMaskFor(rotation.rotate(first), rotation.rotate(second));
     }
 
-    private static int transformCornerMask(int mask, int sourceBit, Direction first, Direction second, BlockMirror mirror) {
+    private static int transformCornerMask(int mask, int sourceBit, Direction first, Direction second, Mirror mirror) {
         if ((mask & sourceBit) == 0) {
             return 0;
         }
-        return cornerMaskFor(mirror.apply(first), mirror.apply(second));
+        return cornerMaskFor(mirror.mirror(first), mirror.mirror(second));
     }
 
     private static int wallMaskFor(Direction direction) {

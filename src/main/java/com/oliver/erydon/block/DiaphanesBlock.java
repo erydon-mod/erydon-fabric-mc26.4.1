@@ -1,32 +1,32 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.SlabBlock;
-import net.minecraft.block.enums.SlabType;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.core.Direction;
 
 /** Adjacent forms share the cube instance as their material key. */
 public final class DiaphanesBlock extends Block {
-    public DiaphanesBlock(Settings settings) {
-        super(settings);
+    public DiaphanesBlock(Properties properties) {
+        super(properties);
     }
 
     @Override
-    public boolean isSideInvisible(BlockState state, BlockState neighborState, Direction direction) {
+    public boolean skipRendering(BlockState state, BlockState neighborState, Direction direction) {
         return hidden(this, state, neighborState, direction);
     }
 
     public static final class Slab extends SlabBlock {
         private final Block material;
 
-        public Slab(Settings settings, Block material) {
-            super(settings);
+        public Slab(Properties properties, Block material) {
+            super(properties);
             this.material = material;
         }
 
         @Override
-        public boolean isSideInvisible(BlockState state, BlockState neighbor, Direction side) {
+        public boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
             return hidden(material, state, neighbor, side);
         }
     }
@@ -34,13 +34,13 @@ public final class DiaphanesBlock extends Block {
     public static final class Layer extends LayerBlock {
         private final Block material;
 
-        public Layer(Settings settings, Block material) {
-            super(settings);
+        public Layer(Properties properties, Block material) {
+            super(properties);
             this.material = material;
         }
 
         @Override
-        public boolean isSideInvisible(BlockState state, BlockState neighbor, Direction side) {
+        public boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
             return hidden(material, state, neighbor, side);
         }
     }
@@ -48,13 +48,13 @@ public final class DiaphanesBlock extends Block {
     public static final class Vertical extends LayerVerticalTranslucentBlock {
         private final Block material;
 
-        public Vertical(Settings settings, Block material) {
-            super(settings);
+        public Vertical(Properties properties, Block material) {
+            super(properties);
             this.material = material;
         }
 
         @Override
-        public boolean isSideInvisible(BlockState state, BlockState neighbor, Direction side) {
+        public boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
             return hidden(material, state, neighbor, side);
         }
     }
@@ -70,16 +70,16 @@ public final class DiaphanesBlock extends Block {
     }
 
     private static Direction anchor(BlockState state) {
-        if (state.getBlock() instanceof Vertical) return state.get(Vertical.FACING);
-        if (state.getBlock() instanceof Layer) return state.get(Layer.TOP) ? Direction.UP : Direction.DOWN;
-        if (state.getBlock() instanceof Slab && state.get(Slab.TYPE) == SlabType.TOP) return Direction.UP;
+        if (state.getBlock() instanceof Vertical) return state.getValue(Vertical.FACING);
+        if (state.getBlock() instanceof Layer) return state.getValue(Layer.TOP) ? Direction.UP : Direction.DOWN;
+        if (state.getBlock() instanceof Slab && state.getValue(Slab.TYPE) == SlabType.TOP) return Direction.UP;
         return Direction.DOWN;
     }
 
     private static int depth(BlockState state) {
-        if (state.getBlock() instanceof Vertical) return state.get(Vertical.LAYERS);
-        if (state.getBlock() instanceof Layer) return state.get(Layer.LAYERS);
-        if (state.getBlock() instanceof Slab && state.get(Slab.TYPE) != SlabType.DOUBLE) return 4;
+        if (state.getBlock() instanceof Vertical) return state.getValue(Vertical.LAYERS);
+        if (state.getBlock() instanceof Layer) return state.getValue(Layer.LAYERS);
+        if (state.getBlock() instanceof Slab && state.getValue(Slab.TYPE) != SlabType.DOUBLE) return 4;
         return 8;
     }
 

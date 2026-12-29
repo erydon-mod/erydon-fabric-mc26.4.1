@@ -4,14 +4,14 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.item.ErydonMaterialSources;
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.oliver.erydon.util.ErydonIdNaming;
-import net.minecraft.client.resource.language.I18n;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -101,48 +101,48 @@ public final class ErydonTooltipRegistry {
     private ErydonTooltipRegistry() {
     }
 
-    public static List<Text> getTooltipLines(ItemStack stack) {
+    public static List<Component> getTooltipLines(ItemStack stack) {
         return resolveLines(stack, true);
     }
 
-    public static List<Text> getDescriptionLines(ItemStack stack) {
+    public static List<Component> getDescriptionLines(ItemStack stack) {
         return resolveLines(stack, false);
     }
 
     public static List<TooltipEntry> getTooltipEntries() {
-        return StreamSupport.stream(Registries.ITEM.spliterator(), false)
-                .filter(item -> Erydon.MOD_ID.equals(Registries.ITEM.getId(item).getNamespace()))
-                .map(Item::getDefaultStack)
+        return StreamSupport.stream(BuiltInRegistries.ITEM.spliterator(), false)
+                .filter(item -> Erydon.MOD_ID.equals(BuiltInRegistries.ITEM.getKey(item).getNamespace()))
+                .map(Item::getDefaultInstance)
                 .map(stack -> new TooltipEntry(stack, getDescriptionLines(stack)))
                 .filter(entry -> !entry.lines().isEmpty())
                 .toList();
     }
 
-    private static List<Text> resolveLines(ItemStack stack, boolean styleAsTooltip) {
-        Identifier itemId = Registries.ITEM.getId(stack.getItem());
+    private static List<Component> resolveLines(ItemStack stack, boolean styleAsTooltip) {
+        Identifier itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (itemId == null || !Objects.equals(itemId.getNamespace(), Erydon.MOD_ID)) {
             return List.of();
         }
 
-        List<String> rawLines = findRawLines(itemId.getPath(), key -> I18n.hasTranslation(key) ? I18n.translate(key) : null);
+        List<String> rawLines = findRawLines(itemId.getPath(), key -> net.minecraft.locale.Language.getInstance().has(key) ? I18n.get(key) : null);
         String materialSource = findMaterialSource(itemId.getPath());
         if (rawLines.isEmpty() && materialSource == null) {
             return List.of();
         }
 
-        List<Text> lines = new ArrayList<>(rawLines.size() + (materialSource == null ? 0 : 1));
+        List<Component> lines = new ArrayList<>(rawLines.size() + (materialSource == null ? 0 : 1));
         for (String rawLine : rawLines) {
-            MutableText line = Text.literal(rawLine);
+            MutableComponent line = Component.literal(rawLine);
             if (styleAsTooltip && !rawLine.isEmpty()) {
-                line = line.formatted(Formatting.GRAY);
+                line = line.withStyle(ChatFormatting.GRAY);
             }
             lines.add(line);
         }
 
         if (materialSource != null) {
-            MutableText materialLine = Text.translatable("tooltip.erydon.source", materialSource);
+            MutableComponent materialLine = Component.translatable("tooltip.erydon.source", materialSource);
             if (styleAsTooltip) {
-                materialLine = materialLine.formatted(Formatting.DARK_AQUA, Formatting.ITALIC);
+                materialLine = materialLine.withStyle(ChatFormatting.DARK_AQUA, ChatFormatting.ITALIC);
             }
             lines.add(materialLine);
         }
@@ -206,12 +206,12 @@ public final class ErydonTooltipRegistry {
     }
 
     private static String findMaterialSource(String path) {
-        return ErydonMaterialSources.findSourceName(path, prefix -> I18n.translate("tooltip.erydon.stone." + prefix));
+        return ErydonMaterialSources.findSourceName(path, prefix -> I18n.get("tooltip.erydon.stone." + prefix));
     }
 
     private record TooltipFamily(String id, Predicate<String> matcher) {
     }
 
-    public record TooltipEntry(ItemStack stack, List<Text> lines) {
+    public record TooltipEntry(ItemStack stack, List<Component> lines) {
     }
 }

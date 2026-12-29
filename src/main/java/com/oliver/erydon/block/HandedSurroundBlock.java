@@ -1,25 +1,21 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class HandedSurroundBlock extends SurroundBlock {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends HandedSurroundBlock> getCodec() {
-        return createCodec(HandedSurroundBlock::new);
-    }
 
 
-    public HandedSurroundBlock(AbstractBlock.Settings settings) {
-        super(settings);
+    public HandedSurroundBlock(BlockBehaviour.Properties properties) {
+        super(properties);
     }
 
     @Override
     protected VoxelShape interactionShape(BlockState state) {
         if (this instanceof ModernSurroundBlock) return super.interactionShape(state);
-        boolean ornate = Registries.BLOCK.getId(this).getPath().contains("_surround_gothic_ornate");
+        boolean ornate = BuiltInRegistries.BLOCK.getKey(this).getPath().contains("_surround_gothic_ornate");
         return ArchitecturalInteractionShapes.surround(state, ornate ? ArchitecturalInteractionShapes.SurroundStyle.GOTHIC_ORNATE
                 : ArchitecturalInteractionShapes.SurroundStyle.BYZANTINE);
     }

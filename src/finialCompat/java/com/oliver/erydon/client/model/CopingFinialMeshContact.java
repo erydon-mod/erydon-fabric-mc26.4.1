@@ -4,10 +4,10 @@ import com.google.gson.JsonParser;
 import com.oliver.erydon.block.CopingBlock;
 import com.oliver.erydon.block.CopingConnections;
 import com.oliver.erydon.block.CopingDesign;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.minecraft.block.BlockState;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.RendererAccess;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -52,7 +52,7 @@ public final class CopingFinialMeshContact {
     }
 
     private static TopPlane placedTop(BlockState state) {
-        CopingBlock.Surface profile=state.get(CopingBlock.SURFACE);
+        CopingBlock.Surface profile=state.getValue(CopingBlock.SURFACE);
         CopingDesign design=((CopingBlock)state.getBlock()).design();
         CopingGeometry geometry=GEOMETRY.computeIfAbsent(new Key(design,profile),CopingFinialMeshContact::readGeometry);
         var surfaces=geometry.joined(profile,new CopingConnections.Joins(0));
@@ -62,9 +62,9 @@ public final class CopingFinialMeshContact {
                         .orElseThrow())).orElseThrow(() -> new AssertionError("Raw coping lost its top face"));
         if(top.vertices().size()!=4) throw new AssertionError("Free-standing coping top was not a quad");
         var emitter=RendererAccess.INSTANCE.getRenderer().meshBuilder().getEmitter();
-        CopingGeometry.positions(emitter,top,state.get(CopingBlock.OFFSET) && !profile.aligned(),0,1,2,3);
+        CopingGeometry.positions(emitter,top,state.getValue(CopingBlock.OFFSET) && !profile.aligned(),0,1,2,3);
         // The production aligned transform also gives the exact ordinary quarter-turn position transform.
-        new CopingHorizontalTransform(profile.fit.pose(state.get(CopingBlock.FACING))).transform(emitter);
+        new CopingHorizontalTransform(profile.fit.pose(state.getValue(CopingBlock.FACING))).transform(emitter);
         List<Point> points=new ArrayList<>(4);
         for(int i=0;i<4;i++) points.add(new Point(emitter.x(i),emitter.y(i)-1,emitter.z(i)));
         TopPlane plane=new TopPlane(List.copyOf(points));
@@ -78,12 +78,12 @@ public final class CopingFinialMeshContact {
         CopingDesign design=key.design();
         CopingBlock.Surface authored=profile.authoringProfile();
         String path="/assets/erydon/authoring_models/block/coping/"+design.authoringDirectory()+"/"
-                +design.idSuffix()+"_"+authored.asString()+".json";
+                +design.idSuffix()+"_"+authored.getSerializedName()+".json";
         try(var stream=CopingFinialMeshContact.class.getResourceAsStream(path)) {
             if(stream==null) throw new AssertionError("Missing approved coping geometry "+path);
             try(var reader=new InputStreamReader(stream,StandardCharsets.UTF_8)) {
                 return CopingGeometry.parse(JsonParser.parseReader(reader).getAsJsonObject(),
-                        Identifier.of("erydon","glacium_"+design.idSuffix()),authored).fitted(profile.fit)
+                        Identifier.fromNamespaceAndPath("erydon","glacium_"+design.idSuffix()),authored).fitted(profile.fit)
                         .translatedY((float)(profile.high-authored.high));
             }
         } catch(java.io.IOException exception) { throw new IllegalStateException("Cannot read raw coping geometry",exception); }

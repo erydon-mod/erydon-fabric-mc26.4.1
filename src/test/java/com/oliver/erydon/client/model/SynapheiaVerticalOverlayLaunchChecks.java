@@ -3,24 +3,21 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.SlopeVerticalBlock;
 import com.oliver.erydon.block.SlopeVerticalShallowBroadBlock;
 import com.oliver.erydon.block.SlopeVerticalShallowNarrowBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
@@ -34,43 +31,43 @@ final class SynapheiaVerticalOverlayLaunchChecks {
     private SynapheiaVerticalOverlayLaunchChecks() { }
 
     static void run() {
-        Block cubeBlock = fixture("striatus_trim_bronze_block", new Block(Block.Settings.copy(Blocks.STONE)));
+        Block cubeBlock = fixture("striatus_trim_bronze_block", Block.class, Block::new);
         List<Block> blocks = List.of(
-                fixture("striatus_trim_bronze_slope_vertical", new SlopeVerticalBlock(Block.Settings.copy(Blocks.STONE))),
-                fixture("striatus_trim_bronze_slope_vertical_shallow_narrow", new SlopeVerticalShallowNarrowBlock(Block.Settings.copy(Blocks.STONE))),
-                fixture("striatus_trim_bronze_slope_vertical_shallow_broad", new SlopeVerticalShallowBroadBlock(Block.Settings.copy(Blocks.STONE))));
+                fixture("striatus_trim_bronze_slope_vertical", SlopeVerticalBlock.class, SlopeVerticalBlock::new),
+                fixture("striatus_trim_bronze_slope_vertical_shallow_narrow", SlopeVerticalShallowNarrowBlock.class, SlopeVerticalShallowNarrowBlock::new),
+                fixture("striatus_trim_bronze_slope_vertical_shallow_broad", SlopeVerticalShallowBroadBlock.class, SlopeVerticalShallowBroadBlock::new));
         int checked = 0;
-        try (var contents = new SpriteContents(Identifier.of("erydon", "vertical_overlay_probe"),
-                new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE)) {
-            Sprite sprite = new TestSprite(contents);
-            BakedModel wrapped = (BakedModel) Proxy.newProxyInstance(BakedModel.class.getClassLoader(),
-                    new Class<?>[]{BakedModel.class}, (proxy, method, args) -> switch (method.getName()) {
-                        case "getParticleSprite" -> sprite;
-                        case "getTransformation" -> ModelTransformation.NONE;
-                        case "getOverrides" -> ModelOverrideList.EMPTY;
+        try (var contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "vertical_overlay_probe"),
+                new FrameSize(16, 16), new NativeImage(16, 16, false))) {
+            TextureAtlasSprite sprite = new TestSprite(contents);
+            ErydonModel wrapped = (ErydonModel) Proxy.newProxyInstance(ErydonModel.class.getClassLoader(),
+                    new Class<?>[]{ErydonModel.class}, (proxy, method, args) -> switch (method.getName()) {
+                        case "getParticleIcon" -> sprite;
+                        case "getTransform" -> ItemTransforms.NO_TRANSFORMS;
+                        case "getOverrides" -> ItemOverrides.EMPTY;
                         case "getQuads" -> List.of();
                         default -> method.getReturnType() == boolean.class ? false : null;
                     });
             var model = new SlopeVerticalBakedModel(wrapped);
             for (int family = 0; family < blocks.size(); family++) {
                 Block block = blocks.get(family);
-                var rule = rule(Registries.BLOCK.getId(block), Registries.BLOCK.getId(cubeBlock));
-                for (BlockState state : block.getStateManager().getStates()) {
-                    Direction facing = state.get(Properties.HORIZONTAL_FACING);
+                var rule = rule(BuiltInRegistries.BLOCK.getKey(block), BuiltInRegistries.BLOCK.getKey(cubeBlock));
+                for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                    Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
                     int degrees = switch (facing) {
                         case EAST -> 90; case SOUTH -> 180; case WEST -> 270; default -> 0;
                     };
                     var rotation = FixedSlopeRotation.of(0, degrees);
                     boolean left = family == 1
-                            ? state.get(SlopeVerticalShallowNarrowBlock.HAND) == SlopeVerticalShallowNarrowBlock.Handedness.LEFT
-                            : family == 2 && state.get(SlopeVerticalShallowBroadBlock.HAND) == SlopeVerticalShallowBroadBlock.Handedness.LEFT;
-                    var surfaces = model.getQuads(state, null, Random.create(0)).stream().map(quad -> {
-                        int[] data = quad.getVertexData(); int stride = data.length / 4;
+                            ? state.getValue(SlopeVerticalShallowNarrowBlock.HAND) == SlopeVerticalShallowNarrowBlock.Handedness.LEFT
+                            : family == 2 && state.getValue(SlopeVerticalShallowBroadBlock.HAND) == SlopeVerticalShallowBroadBlock.Handedness.LEFT;
+                    var surfaces = model.getQuads(state, null, RandomSource.create(0)).stream().map(quad -> {
+                        int[] data = quad.getVertices(); int stride = data.length / 4;
                         var points = new SynapheiaSlopeConnections.Point[4];
                         for (int i = 0; i < 4; i++) points[i] = new SynapheiaSlopeConnections.Point(
                                 Float.intBitsToFloat(data[i * stride]), Float.intBitsToFloat(data[i * stride + 1]),
                                 Float.intBitsToFloat(data[i * stride + 2]));
-                        return new SynapheiaSlopeConnections.Surface(quad.getFace(), points);
+                        return new SynapheiaSlopeConnections.Surface(quad.direction(), points);
                     }).toList();
                     var walls = surfaces.stream().filter(SynapheiaSlopeConnections.Surface::sloped).toList();
                     require(walls.size() == 1, "Expected one real full-height diagonal: " + state);
@@ -85,25 +82,25 @@ final class SynapheiaVerticalOverlayLaunchChecks {
                     }
                     neighbourDirection = rotation.mapFace(neighbourDirection);
                     cubeFace = rotation.mapFace(cubeFace); wallEdge = rotation.mapFace(wallEdge); cubeEdge = rotation.mapFace(cubeEdge);
-                    BlockPos offset = BlockPos.ORIGIN.offset(neighbourDirection);
-                    BlockState cube = cubeBlock.getDefaultState();
-                    Map<BlockPos, BlockState> scene = column(state, cube, offset);
+                    BlockPos relative = BlockPos.ZERO.relative(neighbourDirection);
+                    BlockState cube = cubeBlock.defaultBlockState();
+                    Map<BlockPos, BlockState> scene = column(state, cube, relative);
                     int expected = connectedMask(wall.face, wallEdge);
                     check(scene, state, wall, surfaces, rule, expected, "stacked vertical fold " + state);
-                    scene.remove(offset.up());
+                    scene.remove(relative.above());
                     check(scene, state, wall, surfaces, rule, expected & ~corner(wall.face, wallEdge, Direction.UP),
                             "missing upper cube " + state);
-                    scene.put(offset.up(), Blocks.DIRT.getDefaultState());
+                    scene.put(relative.above(), Blocks.DIRT.defaultBlockState());
                     check(scene, state, wall, surfaces, rule, expected & ~corner(wall.face, wallEdge, Direction.UP),
                             "unmatched upper cube " + state);
-                    scene.remove(offset); scene.remove(offset.down());
+                    scene.remove(relative); scene.remove(relative.below());
                     check(scene, state, wall, surfaces, rule, edge(wall.face, Direction.UP) | edge(wall.face, Direction.DOWN),
                             "no matching physical cube border " + state);
-                    scene = column(cube, state, offset.multiply(-1));
+                    scene = column(cube, state, relative.multiply(-1));
                     var cubeSurface = SynapheiaSlopeConnections.cubeFace(cubeFace);
                     check(scene, cube, cubeSurface, surfaces, rule, connectedMask(cubeFace, cubeEdge),
                             "reciprocal cube fold " + state);
-                    scene.remove(offset.multiply(-1).up());
+                    scene.remove(relative.multiply(-1).above());
                     check(scene, cube, cubeSurface, surfaces, rule,
                             connectedMask(cubeFace, cubeEdge) & ~corner(cubeFace, cubeEdge, Direction.UP),
                             "reciprocal missing upper slope " + state);
@@ -121,37 +118,40 @@ final class SynapheiaVerticalOverlayLaunchChecks {
             SynapheiaManifest.Rule rule, int expected, String context) {
         Set<BlockPos> reads = new java.util.HashSet<>();
         var cache = new SynapheiaNeighbourCache(pos -> {
-            require(reads.add(pos.toImmutable()), "Repeated world read: " + context);
-            return scene.getOrDefault(pos, Blocks.AIR.getDefaultState());
-        }, BlockPos.ORIGIN);
+            require(reads.add(pos.immutable()), "Repeated world read: " + context);
+            return scene.getOrDefault(pos, Blocks.AIR.defaultBlockState());
+        }, BlockPos.ZERO);
         int actual = SynapheiaRepeatBakedModel.surfaceConnectionMask(cache, source, surface.face, rule, surface,
                 (state, family) -> slopes);
         require(actual == expected, context + ": expected " + expected + ", got " + actual);
         require(reads.size() <= 27, "Unbounded neighbour cache: " + context);
     }
 
-    private static Map<BlockPos, BlockState> column(BlockState source, BlockState neighbour, BlockPos offset) {
+    private static Map<BlockPos, BlockState> column(BlockState source, BlockState neighbour, BlockPos relative) {
         Map<BlockPos, BlockState> scene = new HashMap<>();
         for (int y = -1; y <= 1; y++) {
-            scene.put(new BlockPos(0, y, 0), source); scene.put(offset.add(0, y, 0), neighbour);
+            scene.put(new BlockPos(0, y, 0), source); scene.put(relative.offset(0, y, 0), neighbour);
         }
         return scene;
     }
 
     private static SynapheiaManifest.Rule rule(Identifier slope, Identifier cube) {
-        return new SynapheiaManifest.Rule(Identifier.of("erydon", "vertical_overlay_probe"), "fixture",
+        return new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("erydon", "vertical_overlay_probe"), "fixture",
                 SynapheiaManifest.Method.OVERLAY_CTM, IntStream.range(0, 47).mapToObj(i ->
-                Identifier.of("minecraft", "optifine/ctm/overlay/trim/bronze/" + i)).toList(),
+                Identifier.fromNamespaceAndPath("minecraft", "optifine/ctm/overlay/trim/bronze/" + i)).toList(),
                 Set.of(Direction.values()), Set.of(slope, cube), Set.of(), SynapheiaManifest.OverlayShape.SOURCE,
                 SynapheiaManifest.OverlayConnection.RULE, true, 20);
     }
 
-    private static Block fixture(String path, Block candidate) {
-        Identifier id = Identifier.of("erydon", path);
-        Block block = Registries.BLOCK.get(id);
-        if (block == Blocks.AIR) block = Registry.register(Registries.BLOCK, id, candidate);
-        require(block.getClass() == candidate.getClass(), "Unexpected fixture class: " + id);
-        block.getStateManager().getStates().forEach(BlockState::initShapeCache);
+    private static <T extends Block> Block fixture(String path, Class<T> type,
+                                                    java.util.function.Function<Block.Properties, T> factory) {
+        Identifier id = Identifier.fromNamespaceAndPath("erydon", path);
+        Block block = BuiltInRegistries.BLOCK.getValue(id);
+        if (block == Blocks.AIR) {
+            block = Registry.register(BuiltInRegistries.BLOCK, id, factory.apply(SynapheiaLaunchFixtures.stone(id)));
+        }
+        require(block.getClass() == type, "Unexpected fixture class: " + id);
+        block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
         return block;
     }
 
@@ -162,8 +162,8 @@ final class SynapheiaVerticalOverlayLaunchChecks {
 
     private static int edge(Direction face, Direction target) {
         Direction vertical = Direction.UP;
-        Direction horizontal = face.getDirection() == Direction.AxisDirection.NEGATIVE
-                ? vertical.rotateClockwise(face.getAxis()) : vertical.rotateCounterclockwise(face.getAxis());
+        Direction horizontal = face.getAxisDirection() == Direction.AxisDirection.NEGATIVE
+                ? vertical.getClockWise(face.getAxis()) : vertical.getCounterClockWise(face.getAxis());
         Direction[] directions = {horizontal, Direction.DOWN, horizontal.getOpposite(), Direction.UP};
         for (int i = 0; i < 4; i++) if (directions[i] == target) return 1 << (2 * i);
         throw new AssertionError("Not a projected edge: " + face + "/" + target);
@@ -177,7 +177,7 @@ final class SynapheiaVerticalOverlayLaunchChecks {
 
     private static Direction reflectZ(Direction face) { return face.getAxis() == Direction.Axis.Z ? face.getOpposite() : face; }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
-    private static final class TestSprite extends Sprite {
-        TestSprite(SpriteContents contents) { super(Identifier.of("erydon", "vertical_overlay_atlas"), contents, 32, 32, 0, 0); }
+    private static final class TestSprite extends TextureAtlasSprite {
+        TestSprite(SpriteContents contents) { super(Identifier.fromNamespaceAndPath("erydon", "vertical_overlay_atlas"), contents, 32, 32, 0, 0, 0); }
     }
 }

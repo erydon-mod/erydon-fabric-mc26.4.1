@@ -4,15 +4,12 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.block.WindowArchBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.registries.BuiltInRegistries;
 import com.oliver.erydon.client.profile.ErydonLoadProfiler;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.block.model.BlockModel;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -31,42 +28,47 @@ public final class ErydonFamilyModelLoadingPlugin implements ModelLoadingPlugin 
     }
 
     @Override
-    public void onInitializeModelLoader(Context pluginContext) {
+    public void initialize(Context pluginContext) {
         DynamicBakedModelCache cache = new DynamicBakedModelCache();
         CorniceFittedCache fittedQuads = new CorniceFittedCache();
         var gothicWindows = new ConcurrentHashMap<String, WindowGothicBakedModel.Parts>();
-        var corniceProfiles = new ConcurrentHashMap<String, List<BakedQuad>>();
+        var corniceProfiles = new ConcurrentHashMap<String, List<GeometryQuad>>();
         EktabronMeshGeometry ektabronGeometry = new EktabronMeshGeometry();
-        pluginContext.addModels(extraModels());
+        ModelParts.register(pluginContext, ErydonFamilyModelLoadingPlugin::extraModels);
 
-        pluginContext.modifyModelAfterBake().register((model, context) -> {
-            ModelIdentifier mid = context.topLevelId();
-            Identifier id = mid == null ? context.resourceId() : mid.id();
-            if (model != null && mid == null && Erydon.MOD_ID.equals(id.getNamespace())
+        ModelParts.modify(pluginContext, (id, model, baker) -> {
+            if (model != null && Erydon.MOD_ID.equals(id.getNamespace())
                     && id.getPath().startsWith(WindowGothicBakedModel.MODEL_PATH)) {
                 WindowGothicBakedModel.prepare(gothicWindows, id, model);
                 return model;
             }
-            if (model != null && mid == null && Erydon.MOD_ID.equals(id.getNamespace())
+            if (model != null && Erydon.MOD_ID.equals(id.getNamespace())
                     && (id.getPath().startsWith("block/window/arch/")
                     || id.getPath().startsWith("block/window/french_georgian/"))
-                    && context.sourceModel() instanceof JsonUnbakedModel source) {
-                JsonUnbakedModel wall = null;
+                    && ArchitecturalModel.resolve(baker, id) instanceof ArchitecturalModel source) {
+                ArchitecturalModel wall = null;
                 String path = id.getPath();
                 String withoutAge = path.endsWith("_aged") ? path.substring(0, path.length() - 5) : path;
                 if (path.startsWith("block/window/arch/") && withoutAge.endsWith("_glass_lower")) {
                     String wallPath = withoutAge.substring(0, withoutAge.length() - "_glass_lower".length())
                             + "_wall" + (path.endsWith("_aged") ? "_aged" : "");
-                    if (context.baker().getOrLoadModel(Identifier.of(id.getNamespace(), wallPath))
-                            instanceof JsonUnbakedModel sibling) wall = sibling;
+                    if (ArchitecturalModel.resolve(baker, Identifier.fromNamespaceAndPath(id.getNamespace(), wallPath))
+                            instanceof ArchitecturalModel sibling) wall = sibling;
                 }
-                BakedModel capped = WindowBottomCaps.wrap(model, source, context.textureGetter(), context.settings(), id, wall);
+                ErydonModel capped = WindowBottomCaps.wrap(model, source, source::sprite, net.minecraft.client.renderer.block.dispatch.BlockModelRotation.IDENTITY, id, wall);
                 BlockState seed = windowSeed(id);
                 if (seed == null) return capped;
                 return withoutAge.endsWith("_sill")
-                        ? WindowBottomRail.wrapSill(capped, source, context.textureGetter(), context.settings(), id, seed)
+                        ? WindowBottomRail.wrapSill(capped, source, source::sprite, net.minecraft.client.renderer.block.dispatch.BlockModelRotation.IDENTITY, id, seed)
                         : WindowBottomRail.wrapChild(capped, seed);
             }
+            return model;
+        });
+
+        pluginContext.modifyBlockModelAfterBake().register((nativeModel, context) -> {
+            if (!BlockModelId.owned(context.state())) return nativeModel;
+            ErydonModel model = ErydonModel.of(nativeModel);
+            BlockModelId mid = BlockModelId.of(context.state());
             if (mid == null || !Erydon.MOD_ID.equals(mid.id().getNamespace())) {
                 return model;
             }
@@ -88,7 +90,7 @@ public final class ErydonFamilyModelLoadingPlugin implements ModelLoadingPlugin 
             if (path.endsWith("_column_circular_double") && !itemModel) {
                 return wrap(cache, mid, model, wrapped -> columnMeshes == null
                         ? new DoubleCircularColumnBakedModel(wrapped)
-                        : columnMeshes.wrap(wrapped, path, context.baker(), context.textureGetter()),
+                        : columnMeshes.wrap(wrapped, path, context.baker(), material -> context.baker().materials().get(material, mid.id()::toString).sprite()),
                         "double_circular_columns", false);
             }
             if (ErydonModelFamilyIndex.isColumnBlock(path)) {
@@ -96,12 +98,12 @@ public final class ErydonFamilyModelLoadingPlugin implements ModelLoadingPlugin 
             }
             if (ErydonModelFamilyIndex.isCorniceBlock(path)) {
                 return wrap(cache, mid, model, wrapped -> {
-                    List<BakedQuad> volumes = null;
+                    List<GeometryQuad> volumes = null;
                     if (!itemModel && context.baker() != null) {
                         volumes = corniceProfiles.computeIfAbsent(path, blockPath -> {
                             Identifier straight = CorniceBakedModel.modelId(blockPath, "straight");
-                            return context.baker().getOrLoadModel(straight) instanceof JsonUnbakedModel profile
-                                    ? CorniceProfileVolumes.bake(profile, context.textureGetter(), straight) : null;
+                            return ArchitecturalModel.resolve(context.baker(), straight) instanceof ArchitecturalModel profile
+                                    ? CorniceProfileVolumes.bake(profile, profile::sprite, straight) : null;
                         });
                     }
                     return new CorniceBakedModel(wrapped, fittedQuads, volumes);
@@ -153,17 +155,17 @@ public final class ErydonFamilyModelLoadingPlugin implements ModelLoadingPlugin 
         for (String suffix : suffixes) {
             if (!base.endsWith("_" + suffix)) continue;
             String resourcePath = base.substring(0, base.length() - suffix.length() - 1) + (aged ? "_aged" : "");
-            var block = Registries.BLOCK.get(Identifier.of(id.getNamespace(), ErydonIdMigration.canonicalPath(resourcePath)));
-            if (block instanceof WindowArchBlock || block instanceof WindowFrenchGeorgianBlock) return block.getDefaultState();
+            var block = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath(id.getNamespace(), ErydonIdMigration.canonicalPath(resourcePath)));
+            if (block instanceof WindowArchBlock || block instanceof WindowFrenchGeorgianBlock) return block.defaultBlockState();
             break;
         }
         return null;
     }
 
-    private static BakedModel wrap(DynamicBakedModelCache cache,
-                                   ModelIdentifier id,
-                                   BakedModel model,
-                                   Function<BakedModel, BakedModel> factory,
+    private static ErydonModel wrap(DynamicBakedModelCache cache,
+                                   BlockModelId id,
+                                   ErydonModel model,
+                                   Function<ErydonModel, ErydonModel> factory,
                                    String family,
                                    boolean itemModel) {
         return cache.wrap(id, model, factory, ErydonLoadProfiler.customWrapObserver(family, itemModel));

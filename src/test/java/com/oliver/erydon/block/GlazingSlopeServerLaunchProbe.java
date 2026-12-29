@@ -1,20 +1,21 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -29,8 +30,8 @@ public final class GlazingSlopeServerLaunchProbe implements PreLaunchEntrypoint 
         try {
             require(FabricLoader.getInstance().getEnvironmentType() == EnvType.SERVER,
                     "Glazing server probe must run through KnotServer");
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             run();
             System.exit(0);
         } catch (Throwable failure) {
@@ -45,48 +46,48 @@ public final class GlazingSlopeServerLaunchProbe implements PreLaunchEntrypoint 
             assertNoClientReference(type);
         }
         Block[] blocks = {
-                new GlazingSlopeBlock(AbstractBlock.Settings.copy(Blocks.GLASS)),
-                new GlazingShallowSlopeBlock(AbstractBlock.Settings.copy(Blocks.GLASS), GlazingShallowSlopeBlock.Variant.LOWER),
-                new GlazingShallowSlopeBlock(AbstractBlock.Settings.copy(Blocks.GLASS), GlazingShallowSlopeBlock.Variant.UPPER)
+                new GlazingSlopeBlock(FixtureProperties.copy(Blocks.GLASS)),
+                new GlazingShallowSlopeBlock(FixtureProperties.copy(Blocks.GLASS), GlazingShallowSlopeBlock.Variant.LOWER),
+                new GlazingShallowSlopeBlock(FixtureProperties.copy(Blocks.GLASS), GlazingShallowSlopeBlock.Variant.UPPER)
         };
         int poses = 0, blockShapes = 0, shallowHalfAliases = 0;
         for (GlazingSlopeGeometry.Profile profile : GlazingSlopeGeometry.Profile.values()) {
             Block block = blocks[profile.ordinal()];
-            List<BlockHalf> halves = profile == GlazingSlopeGeometry.Profile.STANDARD
-                    ? List.of(BlockHalf.BOTTOM, BlockHalf.TOP) : List.of(BlockHalf.BOTTOM);
-            for (Direction facing : Direction.Type.HORIZONTAL) for (String corner : SHAPES) for (BlockHalf half : halves) {
+            List<Half> halves = profile == GlazingSlopeGeometry.Profile.STANDARD
+                    ? List.of(Half.BOTTOM, Half.TOP) : List.of(Half.BOTTOM);
+            for (Direction facing : Direction.Plane.HORIZONTAL) for (String corner : SHAPES) for (Half half : halves) {
                 List<GlazingSlopeGeometry.Face> faces = GlazingSlopeGeometry.faces(profile, facing, corner, half);
                 VoxelShape shape = GlazingSlopeGeometry.shape(profile, facing, corner, half);
                 require(!faces.isEmpty() && !shape.isEmpty(), "Empty server glazing geometry: " + profile + " " + corner);
                 require(faces == GlazingSlopeGeometry.faces(profile, facing, corner, half), "Faces were not cached");
                 require(shape == GlazingSlopeGeometry.shape(profile, facing, corner, half), "Shape was not cached");
-                var boxes = shape.getBoundingBoxes();
-                var expectedBoxes = shape.getBoundingBoxes();
-                var bounds = shape.getBoundingBox();
+                var boxes = shape.toAabbs();
+                var expectedBoxes = shape.toAabbs();
+                var bounds = shape.bounds();
                 require(!boxes.isEmpty() && boxes != expectedBoxes, "Shape boxes must be fresh mutable lists");
                 boxes.clear();
-                require(shape.getBoundingBoxes().equals(expectedBoxes) && shape.getBoundingBox().equals(bounds),
+                require(shape.toAabbs().equals(expectedBoxes) && shape.bounds().equals(bounds),
                         "Mutating returned boxes changed the cached geometry");
                 for (var face : faces) for (var vertex : face.vertices()) {
                     require(Double.isFinite(vertex.x()) && Double.isFinite(vertex.y()) && Double.isFinite(vertex.z())
                                     && Double.isFinite(vertex.u()) && Double.isFinite(vertex.v()),
                             "Non-finite server glazing vertex");
                 }
-                BlockState state = block.getDefaultState().with(GlazingSlopeBlock.FACING, facing).with(GlazingSlopeBlock.HALF, half);
+                BlockState state = block.defaultBlockState().setValue(GlazingSlopeBlock.FACING, facing).setValue(GlazingSlopeBlock.HALF, half);
                 state = profile == GlazingSlopeGeometry.Profile.STANDARD
-                        ? state.with(GlazingSlopeBlock.SHAPE, GlazingSlopeBlock.SlopeShape.valueOf(corner.toUpperCase(Locale.ROOT)))
-                        : state.with(GlazingShallowSlopeBlock.SHAPE, GlazingShallowSlopeBlock.SlopeShape.valueOf(corner.toUpperCase(Locale.ROOT)));
-                require(state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent()) == shape,
+                        ? state.setValue(GlazingSlopeBlock.SHAPE, GlazingSlopeBlock.SlopeShape.valueOf(corner.toUpperCase(Locale.ROOT)))
+                        : state.setValue(GlazingShallowSlopeBlock.SHAPE, GlazingShallowSlopeBlock.SlopeShape.valueOf(corner.toUpperCase(Locale.ROOT)));
+                require(state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()) == shape,
                         "Block outline did not use the common cached geometry");
-                require(state.getCollisionShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent()) == shape,
+                require(state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()) == shape,
                         "Block collision did not use the common cached geometry");
                 blockShapes += 2;
                 if (profile != GlazingSlopeGeometry.Profile.STANDARD) {
-                    require(faces == GlazingSlopeGeometry.faces(profile, facing, corner, BlockHalf.TOP), "Shallow HALF duplicated faces");
-                    require(shape == GlazingSlopeGeometry.shape(profile, facing, corner, BlockHalf.TOP), "Shallow HALF duplicated shapes");
-                    BlockState legacy = state.with(GlazingSlopeBlock.HALF, BlockHalf.TOP);
-                    require(legacy.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent()) == shape
-                                    && legacy.getCollisionShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent()) == shape,
+                    require(faces == GlazingSlopeGeometry.faces(profile, facing, corner, Half.TOP), "Shallow HALF duplicated faces");
+                    require(shape == GlazingSlopeGeometry.shape(profile, facing, corner, Half.TOP), "Shallow HALF duplicated shapes");
+                    BlockState legacy = state.setValue(GlazingSlopeBlock.HALF, Half.TOP);
+                    require(legacy.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()) == shape
+                                    && legacy.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()) == shape,
                             "Legacy shallow HALF changed the registered section");
                     shallowHalfAliases++;
                 }

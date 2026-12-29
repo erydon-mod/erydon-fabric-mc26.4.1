@@ -5,15 +5,14 @@ import static com.oliver.erydon.client.TestResourcePacks.info;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.client.texturealias.TextureAliasResourcePack;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.resource.DirectoryResourcePack;
-import net.minecraft.resource.LifecycledResourceManagerImpl;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.resource.ResourcePack;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.resource.ZipResourcePack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.server.packs.PathPackResources;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.FilePackResources;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -33,7 +32,7 @@ class GeorgianWallCtmCoverageTest {
         var walls = new HashSet<Identifier>();
         var tag = JsonParser.parseString(Files.readString(NATIVE.resolve("data/erydon/tags/block/wall.json")));
         for (var entry : tag.getAsJsonObject().getAsJsonArray("values")) {
-            var id = Identifier.of(entry.getAsString());
+            var id = Identifier.parse(entry.getAsString());
             if (GeorgianWallSlopeModelLoadingPlugin.isGeorgianWall(id.getPath())) walls.add(id);
         }
         assertEquals(159, walls.size());
@@ -47,17 +46,17 @@ class GeorgianWallCtmCoverageTest {
     }
 
     private static void checkPack(Set<Identifier> walls, Path collection) throws IOException {
-        List<ResourcePack> stack = new ArrayList<>();
-        stack.add(new DirectoryResourcePack(info("native"), NATIVE));
+        List<PackResources> stack = new ArrayList<>();
+        stack.add(new PathPackResources(info("native"), NATIVE));
         if (collection != null) stack.add(TextureAliasResourcePack.wrapFamilyNamespaces(
-                new ZipResourcePack.ZipBackedFactory(collection).open(info(collection.getFileName().toString()))));
-        try (var resources = new LifecycledResourceManagerImpl(ResourceType.CLIENT_RESOURCES, stack)) {
+                AtlasFixtures.open(collection, info(collection.getFileName().toString()))));
+        try (var resources = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, stack)) {
             var snapshot = SynapheiaService.publish(SynapheiaManifest.load(resources));
             Set<Identifier> checkedTiles = new HashSet<>();
             for (Identifier wall : walls) {
                 var plan = snapshot.planFor(wall);
                 assertNotNull(plan, wall::toString);
-                assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new ModelIdentifier(wall, "")), wall::toString);
+                assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(wall, "")), wall::toString);
                 Identifier particle = placedParticle(resources, wall);
                 for (Direction face : Direction.values()) {
                     var repeat = plan.repeatRule(face, particle);
@@ -78,7 +77,7 @@ class GeorgianWallCtmCoverageTest {
         Set<String> sprites = new HashSet<>();
         for (var part : state.getAsJsonArray("multipart")) {
             String name = part.getAsJsonObject().getAsJsonObject("apply").get("model").getAsString();
-            var child = Identifier.of(name);
+            var child = Identifier.parse(name);
             if (children.add(child)) {
                 var model = read(resources, child.withPath("models/" + child.getPath() + ".json"));
                 var textures = model.getAsJsonObject("textures");
@@ -88,11 +87,11 @@ class GeorgianWallCtmCoverageTest {
         }
         assertEquals(5, children.size(), wall::toString);
         assertEquals(1, sprites.size(), wall::toString);
-        return Identifier.of(sprites.iterator().next());
+        return Identifier.parse(sprites.iterator().next());
     }
 
     private static JsonObject read(ResourceManager resources, Identifier resource) throws IOException {
-        try (var reader = resources.getResourceOrThrow(resource).getReader()) {
+        try (var reader = resources.getResourceOrThrow(resource).openAsReader()) {
             return JsonParser.parseReader(reader).getAsJsonObject();
         }
     }

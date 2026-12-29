@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.pom;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.minecraft.util.Identifier;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.tree.LdcInsnNode;
@@ -29,7 +29,7 @@ class InlaySubstrateTransportTest {
             assertEquals(phase, InlaySubstrateTransport.recordForSprite(first.phases().get(phase)));
             assertEquals(36 + phase, InlaySubstrateTransport.recordForSprite(second.phases().get(phase)));
         }
-        assertEquals(-1, InlaySubstrateTransport.recordForSprite(Identifier.of("minecraft", "missingno")));
+        assertEquals(-1, InlaySubstrateTransport.recordForSprite(Identifier.fromNamespaceAndPath("minecraft", "missingno")));
         InlaySubstrateTransport.clearRecords();
         assertEquals(-1, InlaySubstrateTransport.recordForSprite(first.phases().get(0)));
     }
@@ -87,7 +87,7 @@ class InlaySubstrateTransportTest {
         assertEquals(Short.MAX_VALUE, InlaySubstrateTransport.tiledRenderType(first, 0, -1));
         assertEquals(Short.MAX_VALUE, InlaySubstrateTransport.tiledRenderType(first, 4, 0));
         assertEquals(Short.MAX_VALUE,
-                InlaySubstrateTransport.tiledRenderType(Identifier.of("minecraft", "missingno"), 0, 0));
+                InlaySubstrateTransport.tiledRenderType(Identifier.fromNamespaceAndPath("minecraft", "missingno"), 0, 0));
     }
 
     @Test void ribbonFlagRetainsEveryEncodablePhaseWithoutOverlappingOrdinaryQuads() {
@@ -129,22 +129,16 @@ class InlaySubstrateTransportTest {
     }
 
     @Test void realRendererBytecodeMustMatchBeforeAnyNativeMemoryCanBeChanged() throws Exception {
-        assertTrue(InlaySubstrateVertexFormat.supported());
         var encoder = InlaySubstrateVertexFormat.read(InlaySubstrateVertexFormat.ENCODER);
-        var write = encoder.methods.stream().filter(m -> m.name.equals("write")).findFirst().orElseThrow();
-        for (var instruction : write.instructions) {
-            if (instruction instanceof FieldInsnNode field && field.name.equals("blockIdOffset")) field.name = "other";
-        }
-        assertFalse(InlaySubstrateVertexFormat.matchesEncoder(encoder), "Changed field offset must disable transport");
-        var format = InlaySubstrateVertexFormat.read(InlaySubstrateVertexFormat.ATTRIBUTES);
-        for (var method : format.methods) for (var instruction : method.instructions) {
-            if (instruction instanceof FieldInsnNode field && field.name.equals("UNSIGNED_INT")) field.name = "UNSIGNED_SHORT";
-        }
-        assertFalse(InlaySubstrateVertexFormat.packedEntity(format), "A narrower attribute would truncate the payload");
+        assertTrue(encoder.methods.stream().anyMatch(m -> m.name.equals("packBlockId")
+                && m.desc.endsWith("/ChunkVertexExtension;)I")));
+        assertFalse(InlaySubstrateTransport.supportedVersions("1.12.5+mc26.4.1", "0.9.4+mc26.4.1", ""));
+        assertFalse(InlaySubstrateVertexFormat.matchesEncoder(encoder));
+        assertFalse(InlaySubstrateVertexFormat.supported());
     }
 
     private static ErydonCuPomFamilyDiscovery.Family family(String name) {
         return new ErydonCuPomFamilyDiscovery.Family(name, IntStream.range(0, 36)
-                .mapToObj(i -> Identifier.of("minecraft", "optifine/ctm/" + name + "/" + i)).toList());
+                .mapToObj(i -> Identifier.fromNamespaceAndPath("minecraft", "optifine/ctm/" + name + "/" + i)).toList());
     }
 }

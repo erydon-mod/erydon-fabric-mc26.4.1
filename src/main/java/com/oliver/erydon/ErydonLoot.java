@@ -1,22 +1,24 @@
 package com.oliver.erydon;
 
-import net.fabricmc.fabric.api.loot.v2.LootTableEvents;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.loot.LootPool;
-import net.minecraft.loot.LootTable;
-import net.minecraft.loot.condition.SurvivesExplosionLootCondition;
-import net.minecraft.loot.context.LootContextTypes;
-import net.minecraft.loot.entry.ItemEntry;
-import net.minecraft.loot.provider.number.ConstantLootNumberProvider;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.storage.loot.LootPool;
+import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.predicates.ExplosionCondition;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.entries.LootItem;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 
 public final class ErydonLoot {
 
-    public static void init() {
-        LootTableEvents.REPLACE.register((key, original, source) -> {
-            Identifier id = key.getValue();
+    private static boolean registered;
+
+    public static synchronized void init() {
+        if (registered) return;
+        LootTableEvents.REPLACE.register((key, original, source, registries) -> {
+            Identifier id = key.identifier();
             // Only touch our own tables
             // Assumes you have public static final String MOD_ID = "erydon" in Erydon.java
             if (!id.getNamespace().equals(Erydon.MOD_ID)) {
@@ -35,24 +37,24 @@ public final class ErydonLoot {
 
             // erydon:blocks/aganite_block -> erydon:aganite_block
             String blockPath = id.getPath().substring("blocks/".length());
-            Identifier blockId = Identifier.of(Erydon.MOD_ID, blockPath);
-            Block block = Registries.BLOCK.get(blockId);
+            Identifier blockId = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, blockPath);
+            Block block = BuiltInRegistries.BLOCK.getValue(blockId);
 
             // Unknown id? Don't crash, just skip.
             if (block == Blocks.AIR) {
                 return null;
             }
 
-            LootPool.Builder pool = LootPool.builder()
-                    .rolls(ConstantLootNumberProvider.create(1.0F))
-                    .with(ItemEntry.builder(block))
-                    .conditionally(SurvivesExplosionLootCondition.builder());
+            LootPool.Builder pool = LootPool.lootPool()
+                    .add(LootItem.lootTableItem(block))
+                    .when(ExplosionCondition.survivesExplosion());
 
-            return LootTable.builder()
-                    .type(LootContextTypes.BLOCK)
-                    .pool(pool)
+            return LootTable.lootTable()
+                    .setParamSet(LootContextParamSets.BLOCK)
+                    .withPool(pool)
                     .build();
         });
+        registered = true;
     }
 
     private ErydonLoot() {

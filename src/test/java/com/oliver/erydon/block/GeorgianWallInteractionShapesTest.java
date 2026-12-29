@@ -1,10 +1,10 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,7 +34,7 @@ class GeorgianWallInteractionShapesTest {
             }
             var shape = GeorgianWallFlatShapes.get(false, true, 0, 0, bit);
             assertSame(shape, GeorgianWallFlatShapes.get(false, true, 0, 0, bit));
-            assertTrue(CollisionShapeBudget.limit(shape).getBoundingBoxes().size() <= 50);
+            assertTrue(CollisionShapeBudget.limit(shape).toAabbs().size() <= 50);
             for (var other : GeorgianWallOblique.values()) {
                 boolean turn = arm != other && (arm.dx != -other.dx || arm.dz != -other.dz);
                 assertEquals(turn, GeorgianWallOblique.turns(bit | (1 << other.ordinal())));
@@ -44,9 +44,9 @@ class GeorgianWallInteractionShapesTest {
 
     @Test
     void columnEndsExtendTheRailCoursesWithoutFillingTheGapBetweenThem() {
-        for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
             int end = GeorgianWallJunction.bit(facing);
-            int flatSide = 1 << (facing.getHorizontal() ^ 2);
+            int flatSide = 1 << (facing.get2DDataValue() ^ 2);
             var flat = GeorgianWallFlatShapes.get(false, true, flatSide, 0);
             var joined = GeorgianWallInteractionShapes.withColumnEnds(flat, end);
             assertSame(flat, GeorgianWallInteractionShapes.withColumnEnds(flat, 0));
@@ -55,21 +55,21 @@ class GeorgianWallInteractionShapesTest {
                     GeorgianWallSlopeResolver.Profile.SHALLOW_27, GeorgianWallSlopeResolver.Variant.OFFRAMP);
             var slope = GeorgianWallInteractionShapes.shapeFor(mode, end, end, false, GeorgianWallPierFooting.FLAT);
             for (var shape : java.util.List.of(joined, slope)) {
-                double x = .5 + facing.getOffsetX() * (12.9 / 16);
-                double z = .5 + facing.getOffsetZ() * (12.9 / 16);
+                double x = .5 + facing.getStepX() * (12.9 / 16);
+                double z = .5 + facing.getStepZ() * (12.9 / 16);
                 for (double y : new double[]{.75, 13.75, 14.25, 14.75}) {
-                    assertTrue(shape.getBoundingBoxes().stream().anyMatch(box -> box.contains(x, y / 16, z)));
+                    assertTrue(shape.toAabbs().stream().anyMatch(box -> box.contains(x, y / 16, z)));
                 }
-                assertFalse(shape.getBoundingBoxes().stream().anyMatch(box -> box.contains(x, .5, z)));
+                assertFalse(shape.toAabbs().stream().anyMatch(box -> box.contains(x, .5, z)));
                 // In particular, the shallow handoff must not leave a full landing under a column.
-                assertFalse(shape.getBoundingBoxes().stream().anyMatch(box -> box.contains(x, -.25, z)));
+                assertFalse(shape.toAabbs().stream().anyMatch(box -> box.contains(x, -.25, z)));
             }
         }
     }
 
     @Test
     void everyAuthoredSlopeSelectionHasAUsableShapeInEveryDirection() {
-        for (Direction uphill : Direction.Type.HORIZONTAL) {
+        for (Direction uphill : Direction.Plane.HORIZONTAL) {
             for (GeorgianWallSlopeResolver.Part part : new GeorgianWallSlopeResolver.Part[]{
                     GeorgianWallSlopeResolver.Part.LOWER,
                     GeorgianWallSlopeResolver.Part.UPPER
@@ -119,8 +119,8 @@ class GeorgianWallInteractionShapesTest {
                 GeorgianWallSlopeResolver.Profile.STEEP_45,
                 GeorgianWallSlopeResolver.Variant.REGULAR
         );
-        Box north = GeorgianWallInteractionShapes.shapeFor(northMode, 0).getBoundingBox();
-        Box east = GeorgianWallInteractionShapes.shapeFor(eastMode, 0).getBoundingBox();
+        AABB north = GeorgianWallInteractionShapes.shapeFor(northMode, 0).bounds();
+        AABB east = GeorgianWallInteractionShapes.shapeFor(eastMode, 0).bounds();
 
         assertEquals(1.0D - north.maxZ, east.minX, EPSILON);
         assertEquals(1.0D - north.minZ, east.maxX, EPSILON);
@@ -132,30 +132,30 @@ class GeorgianWallInteractionShapesTest {
 
     @Test
     void transitionShapesIncludeTheirOutOfBlockHandoffs() {
-        Box shallowOnramp = GeorgianWallInteractionShapes.shapeFor(
+        AABB shallowOnramp = GeorgianWallInteractionShapes.shapeFor(
                 mode(GeorgianWallSlopeResolver.Part.LOWER, Direction.NORTH,
                         GeorgianWallSlopeResolver.Profile.SHALLOW_27,
                         GeorgianWallSlopeResolver.Variant.ONRAMP),
                 0
-        ).getBoundingBox();
-        Box shallowOfframp = GeorgianWallInteractionShapes.shapeFor(
+        ).bounds();
+        AABB shallowOfframp = GeorgianWallInteractionShapes.shapeFor(
                 mode(GeorgianWallSlopeResolver.Part.UPPER, Direction.NORTH,
                         GeorgianWallSlopeResolver.Profile.SHALLOW_27,
                         GeorgianWallSlopeResolver.Variant.OFFRAMP),
                 0
-        ).getBoundingBox();
-        Box steepOnramp = GeorgianWallInteractionShapes.shapeFor(
+        ).bounds();
+        AABB steepOnramp = GeorgianWallInteractionShapes.shapeFor(
                 mode(GeorgianWallSlopeResolver.Part.LOWER, Direction.NORTH,
                         GeorgianWallSlopeResolver.Profile.STEEP_45,
                         GeorgianWallSlopeResolver.Variant.ONRAMP),
                 0
-        ).getBoundingBox();
-        Box steepOfframp = GeorgianWallInteractionShapes.shapeFor(
+        ).bounds();
+        AABB steepOfframp = GeorgianWallInteractionShapes.shapeFor(
                 mode(GeorgianWallSlopeResolver.Part.LOWER, Direction.NORTH,
                         GeorgianWallSlopeResolver.Profile.STEEP_45,
                         GeorgianWallSlopeResolver.Variant.OFFRAMP),
                 0
-        ).getBoundingBox();
+        ).bounds();
 
         assertTrue(shallowOnramp.maxZ >= 19.25D / 16.0D - EPSILON);
         assertTrue(shallowOfframp.minZ <= -15.82177D / 16.0D + EPSILON);
@@ -175,8 +175,8 @@ class GeorgianWallInteractionShapesTest {
         int eastArm = GeorgianWallJunction.bit(Direction.EAST);
         VoxelShape withArm = GeorgianWallInteractionShapes.shapeFor(mode, eastArm);
 
-        assertTrue(withoutArm.getBoundingBox().maxX < 1.0D);
-        assertEquals(1.0D, withArm.getBoundingBox().maxX, EPSILON);
+        assertTrue(withoutArm.bounds().maxX < 1.0D);
+        assertEquals(1.0D, withArm.bounds().maxX, EPSILON);
         assertSame(withArm, GeorgianWallInteractionShapes.shapeFor(mode, eastArm));
     }
 
@@ -190,13 +190,13 @@ class GeorgianWallInteractionShapesTest {
                 var mode = mode(part, Direction.NORTH, profile, begins
                         ? GeorgianWallSlopeResolver.Variant.ONRAMP : GeorgianWallSlopeResolver.Variant.OFFRAMP);
                 int east = GeorgianWallJunction.bit(Direction.EAST);
-                var corner = GeorgianWallInteractionShapes.shapeFor(mode, east).getBoundingBox();
+                var corner = GeorgianWallInteractionShapes.shapeFor(mode, east).bounds();
                 if (begins) assertTrue(corner.maxZ < 0.875);
                 else assertTrue(corner.minZ > 0.125);
                 int through = GeorgianWallJunction.bit(begins ? Direction.SOUTH : Direction.NORTH);
                 var tee = GeorgianWallInteractionShapes.shapeFor(mode, east | through);
                 double height = 14.75 / 16;
-                assertTrue(tee.getBoundingBoxes().stream().anyMatch(box -> box.minY <= height
+                assertTrue(tee.toAabbs().stream().anyMatch(box -> box.minY <= height
                         && box.maxY >= height && (begins ? box.maxZ >= 1 : box.minZ <= 0)));
             }
         }
@@ -204,11 +204,11 @@ class GeorgianWallInteractionShapesTest {
 
     @Test
     void aSharedPostHasCollisionAtEachActualFlightHeight() {
-        for (Direction first : Direction.Type.HORIZONTAL) {
-            Direction second = first.rotateYClockwise();
+        for (Direction first : Direction.Plane.HORIZONTAL) {
+            Direction second = first.getClockWise();
             for (int a = 1; a <= 4; a++) {
                 for (int b = 1; b <= 4; b++) {
-                    int flights = (a << (3 * first.getHorizontal())) | (b << (3 * second.getHorizontal()));
+                    int flights = (a << (3 * first.get2DDataValue())) | (b << (3 * second.get2DDataValue()));
                     var mode = new GeorgianWallSlopeResolver.Mode(GeorgianWallSlopeResolver.Part.NONE,
                             Direction.NORTH, GeorgianWallSlopeResolver.Profile.NONE,
                             GeorgianWallSlopeResolver.Variant.REGULAR, flights);
@@ -246,24 +246,24 @@ class GeorgianWallInteractionShapesTest {
 
     private static boolean ray(VoxelShape shape, int quarter, double x0, double y0, double z0,
                                double x1, double y1, double z1) {
-        return shape.raycast(turn(quarter, x0, y0, z0), turn(quarter, x1, y1, z1), BlockPos.ORIGIN) != null;
+        return shape.clip(turn(quarter, x0, y0, z0), turn(quarter, x1, y1, z1), BlockPos.ZERO) != null;
     }
 
-    private static Vec3d turn(int quarter, double x, double y, double z) {
+    private static Vec3 turn(int quarter, double x, double y, double z) {
         for (int i = 0; i < quarter; i++) {
             double next = 16 - z;
             z = x;
             x = next;
         }
-        return new Vec3d(x / 16, y / 16, z / 16);
+        return new Vec3(x / 16, y / 16, z / 16);
     }
 
 
     private static boolean borderPostAt(VoxelShape shape, Direction direction, int grade) {
-        double x = 0.5 + 0.47 * direction.getOffsetX();
-        double z = 0.5 + 0.47 * direction.getOffsetZ();
+        double x = 0.5 + 0.47 * direction.getStepX();
+        double z = 0.5 + 0.47 * direction.getStepZ();
         double y = grade == 1 || grade == 3 ? 1.2 : -0.25;
-        return shape.getBoundingBoxes().stream().anyMatch(box -> box.contains(x, y, z));
+        return shape.toAabbs().stream().anyMatch(box -> box.contains(x, y, z));
     }
 
     private static GeorgianWallSlopeResolver.Mode mode(

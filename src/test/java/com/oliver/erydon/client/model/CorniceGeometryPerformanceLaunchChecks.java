@@ -3,16 +3,12 @@ package com.oliver.erydon.client.model;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.block.CorniceConnections;
 import com.oliver.erydon.block.CornicePerformanceLaunchChecks;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -29,20 +25,20 @@ public final class CorniceGeometryPerformanceLaunchChecks {
     public static void run() throws Exception {
         var cases = CornicePerformanceLaunchChecks.geometryCases();
         CorniceFittedCache cache = new CorniceFittedCache();
-        try (var contents = new SpriteContents(Identifier.of("erydon", "cornice_perf"), new SpriteDimensions(16,16),
-                new NativeImage(16,16,false), ResourceMetadata.NONE)) {
-            Sprite sprite = new TestSprite(contents);
+        try (var contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "cornice_perf"), new FrameSize(16,16),
+                new NativeImage(16,16,false))) {
+            TextureAtlasSprite sprite = new TestSprite(contents);
             for (String style : List.of("modern", "georgian", "guilloche", "gothic")) {
                 Profile profile = source(style, sprite);
-                List<BakedQuad> source = profile.visible(), volumes = profile.volumes();
+                List<GeometryQuad> source = profile.visible(), volumes = profile.volumes();
                 int maximum = 0, maximumCtm = 0, maximumPom = 0;
                 List<CorniceConnections.Segment> worst = null;
                 for (var fixture : cases) {
-                    List<BakedQuad> fitted = fit(source, volumes, fixture.segments());
+                    List<GeometryQuad> fitted = fit(source, volumes, fixture.segments());
                     if (fitted.size() > maximum) { maximum = fitted.size(); worst = fixture.segments(); }
                     int ctm = 0, pom = 0;
                     for (var quad : fitted) {
-                        for (var fragment : SpiralStairCtmGeometry.split(quad.getFace(), vertices(quad))) {
+                        for (var fragment : SpiralStairCtmGeometry.split(quad.direction(), vertices(quad))) {
                             ctm += SynapheiaRepeatBakedModel.repeatPrimitives(fragment.vertices(), false).size();
                             pom += SynapheiaRepeatBakedModel.repeatPrimitives(fragment.vertices(), true).size();
                         }
@@ -52,7 +48,7 @@ public final class CorniceGeometryPerformanceLaunchChecks {
                 require(worst != null && maximum <= source.size() * 4, "Reworked cornice exceeded the two-run/triangle bound");
                 var key = worst;
                 String block = "probe_" + style;
-                List<BakedQuad> initial = fit(source, volumes, key);
+                List<GeometryQuad> initial = fit(source, volumes, key);
                 cache.put(block, key, initial);
                 require(cache.get(block, key) == initial, "Renderer cache did not reuse its immutable fitted quads");
                 for (int warmup = 0; warmup < 200; warmup++) blackhole = fit(source, volumes, key);
@@ -74,34 +70,34 @@ public final class CorniceGeometryPerformanceLaunchChecks {
         System.out.println("ERYDON_CORNICE_RENDER_BUDGET_OK: fitted cache shares an estimated 32 MiB across all block IDs per reload; shape cache shares an estimated 16 MiB; native child quads and cache infrastructure are additional");
     }
 
-    private record Profile(List<BakedQuad> visible, List<BakedQuad> volumes) { }
+    private record Profile(List<GeometryQuad> visible, List<GeometryQuad> volumes) { }
 
-    private static Profile source(String style, Sprite sprite) throws Exception {
+    private static Profile source(String style, TextureAtlasSprite sprite) throws Exception {
         String path = "block/cornice/" + style + "/cornice_" + style + "_straight";
         var stream = CorniceGeometryPerformanceLaunchChecks.class.getClassLoader().getResourceAsStream("assets/erydon/models/" + path + ".json");
         require(stream != null, "Missing cornice performance parent " + path);
-        JsonUnbakedModel model;
+        ArchitecturalModel model;
         try (var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
             var json = JsonParser.parseReader(reader).getAsJsonObject();
             var textures = new com.google.gson.JsonObject(); textures.addProperty("stone", "erydon:cornice_perf"); json.add("textures", textures);
-            model = JsonUnbakedModel.deserialize(json.toString());
+            model = TestModelBaker.read(json.toString());
         }
-        BakedQuadFactory factory = new BakedQuadFactory();
-        List<BakedQuad> result = new ArrayList<>();
-        for (var element : model.getElements()) for (var face : element.faces.entrySet())
-            result.add(factory.bake(element.from, element.to, face.getValue(), sprite, face.getKey(), ModelRotation.X0_Y0,
-                    element.rotation, element.shade));
-        return new Profile(List.copyOf(result), CorniceProfileVolumes.bake(model, ignored -> sprite, Identifier.of("erydon", path)));
+
+        List<GeometryQuad> result = new ArrayList<>();
+        for (var element : model.getElements()) for (var face : element.faces().entrySet())
+            result.add(model.bake(element.from(), element.to(), face.getValue(), sprite, face.getKey(), BlockModelRotation.IDENTITY,
+                    element.rotation(), element.shadeDirectionOverride()));
+        return new Profile(List.copyOf(result), CorniceProfileVolumes.bake(model, ignored -> sprite, Identifier.fromNamespaceAndPath("erydon", path)));
     }
 
-    private static List<BakedQuad> fit(List<BakedQuad> source, List<BakedQuad> volumes, List<CorniceConnections.Segment> segments) {
-        List<BakedQuad> result = new ArrayList<>();
+    private static List<GeometryQuad> fit(List<GeometryQuad> source, List<GeometryQuad> volumes, List<CorniceConnections.Segment> segments) {
+        List<GeometryQuad> result = new ArrayList<>();
         for (var segment : segments) result.addAll(CorniceAngledGeometry.fit(source, volumes, segment));
         return List.copyOf(result);
     }
 
-    private static List<SpiralStairCtmGeometry.Vertex> vertices(BakedQuad quad) {
-        int[] data = quad.getVertexData();
+    private static List<SpiralStairCtmGeometry.Vertex> vertices(GeometryQuad quad) {
+        int[] data = quad.getVertices();
         List<SpiralStairCtmGeometry.Vertex> result = new ArrayList<>(4);
         for (int vertex = 0; vertex < 4; vertex++) {
             int index = vertex * 8, packed = data[index + 7];
@@ -115,8 +111,7 @@ public final class CorniceGeometryPerformanceLaunchChecks {
     }
 
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
-    private static final class TestSprite extends Sprite {
-        TestSprite(SpriteContents contents) { super(Identifier.of("erydon", "cornice_perf_atlas"), contents,64,64,16,32); }
-        @Override public float getAnimationFrameDelta() { return 0; }
+    private static final class TestSprite extends TextureAtlasSprite {
+        TestSprite(SpriteContents contents) { super(Identifier.fromNamespaceAndPath("erydon", "cornice_perf_atlas"), contents,64,64,16,32, 0); }
     }
 }

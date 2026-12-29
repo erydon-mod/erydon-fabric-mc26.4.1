@@ -1,15 +1,16 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.EmptyBlockView;
+import com.oliver.erydon.FixtureProperties;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import java.util.Arrays;
 
@@ -24,18 +25,18 @@ final class AlcoveOutlineRegressionChecks {
 
     static void run() {
         if (!Boolean.getBoolean(TIMINGS)) return;
-        measure("plain", Blocks.STONE.getDefaultState());
+        measure("plain", Blocks.STONE.defaultBlockState());
         for (GeometryProfile profile : GeometryProfile.values()) {
-            var block = new AlcoveBlock(AbstractBlock.Settings.create(), 3, profile);
-            measure(profile.name(), block.getDefaultState().with(FACING, Direction.SOUTH));
+            var block = new AlcoveBlock(FixtureProperties.block(), 3, profile);
+            measure(profile.name(), block.defaultBlockState().setValue(FACING, Direction.SOUTH));
             // Print one ordered geometry/outline fingerprint for all the states with distinct shapes.
             var fingerprint = new Fingerprint();
             for (AlcovePart part : AlcovePart.values()) {
                 for (AlcoveSpan span : AlcoveSpan.values()) {
-                    for (Direction facing : Direction.Type.HORIZONTAL) {
-                        VoxelShape outline = outline(block.getDefaultState().with(PART, part).with(SPAN, span).with(FACING, facing));
-                        outline.forEachEdge(fingerprint);
-                        for (var box : outline.getBoundingBoxes()) {
+                    for (Direction facing : Direction.Plane.HORIZONTAL) {
+                        VoxelShape outline = outline(block.defaultBlockState().setValue(PART, part).setValue(SPAN, span).setValue(FACING, facing));
+                        outline.forAllEdges(fingerprint);
+                        for (var box : outline.toAabbs()) {
                             fingerprint.consume(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
                         }
                     }
@@ -49,24 +50,24 @@ final class AlcoveOutlineRegressionChecks {
         VoxelShape shape = outline(state);
         var fingerprint = new Fingerprint();
         long start = System.nanoTime();
-        shape.forEachEdge(fingerprint);
+        shape.forAllEdges(fingerprint);
         long firstEdgeNanos = System.nanoTime() - start;
-        var from = new Vec3d(.5, .94, 2.0);
-        var to = new Vec3d(.5, .94, -.5);
+        var from = new Vec3(.5, .94, 2.0);
+        var to = new Vec3(.5, .94, -.5);
         for (int i = 0; i < 24; i++) {
-            shape.forEachEdge(fingerprint);
-            shape.raycast(from, to, BlockPos.ORIGIN);
+            shape.forAllEdges(fingerprint);
+            shape.clip(from, to, BlockPos.ZERO);
         }
         long[] edgeTimes = new long[31];
         long[] rayTimes = new long[31];
         for (int i = 0; i < edgeTimes.length; i++) {
             start = System.nanoTime();
-            shape.forEachEdge(fingerprint);
+            shape.forAllEdges(fingerprint);
             edgeTimes[i] = System.nanoTime() - start;
             start = System.nanoTime();
             for (int ray = 0; ray < 100; ray++) {
-                var hit = shape.raycast(from, to, BlockPos.ORIGIN);
-                if (hit != null) fingerprint.add(hit.getPos().z);
+                var hit = shape.clip(from, to, BlockPos.ZERO);
+                if (hit != null) fingerprint.add(hit.getLocation().z);
             }
             rayTimes[i] = (System.nanoTime() - start) / 100;
         }
@@ -79,10 +80,10 @@ final class AlcoveOutlineRegressionChecks {
     }
 
     private static VoxelShape outline(BlockState state) {
-        return state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent());
+        return state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
     }
 
-    private static final class Fingerprint implements VoxelShapes.BoxConsumer {
+    private static final class Fingerprint implements Shapes.DoubleLineConsumer {
         private int count;
         private long hash = 1;
 

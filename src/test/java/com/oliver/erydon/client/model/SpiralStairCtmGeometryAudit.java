@@ -2,8 +2,8 @@ package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.joml.Vector3f;
 
 import java.io.InputStream;
@@ -71,7 +71,7 @@ public final class SpiralStairCtmGeometryAudit {
                     "parse", Identifier.class, JsonElement.class);
             parse.setAccessible(true);
             Object model = parse.invoke(null,
-                    Identifier.of("erydon", "block/stairs/spiral/" + modelName), root);
+                    Identifier.fromNamespaceAndPath("erydon", "block/stairs/spiral/" + modelName), root);
             Field elementsField = modelDataClass.getDeclaredField("elements");
             elementsField.setAccessible(true);
             @SuppressWarnings("unchecked")
@@ -144,7 +144,7 @@ public final class SpiralStairCtmGeometryAudit {
         if (normal.lengthSquared() <= EPSILON) {
             return Direction.UP;
         }
-        return Direction.getFacing(normal.x, normal.y, normal.z);
+        return Direction.getApproximateNearest(normal.x, normal.y, normal.z);
     }
 
     private record PomMetrics(int faceCount,
@@ -195,9 +195,9 @@ public final class SpiralStairCtmGeometryAudit {
             assertUvRange(face, fragment);
             int[] expected = expectedOffsets.get(face);
             int[] actual = {
-                    SpiralStairCtmGeometry.offsetX(face, fragment),
+                    SpiralStairCtmGeometry.getX(face, fragment),
                     SpiralStairCtmGeometry.offsetY(face, fragment),
-                    SpiralStairCtmGeometry.offsetZ(face, fragment)
+                    SpiralStairCtmGeometry.getZ(face, fragment)
             };
             for (int index = 0; index < 3; index++) {
                 if (actual[index] != expected[index]) {

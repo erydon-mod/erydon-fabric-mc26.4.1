@@ -2,37 +2,36 @@ package com.oliver.erydon.block;
 
 import com.oliver.erydon.state.ClusterManualLockState;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.HorizontalFacingBlock;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.text.Text;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Hand;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -40,19 +39,15 @@ import java.util.LinkedHashSet;
 import java.util.Queue;
 import java.util.Set;
 
-public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable, ClusterRebuildableBlock {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends AlcoveBlock> getCodec() {
-        return createCodec(settings -> new AlcoveBlock(settings, maxClusterWidth, geometryProfile));
-    }
+public class AlcoveBlock extends HorizontalDirectionalBlock implements SimpleWaterloggedBlock, ClusterRebuildableBlock {
 
     private static final String SPAN_OVERRIDE_SCOPE = ClusterManualLockState.ALCOVE_SCOPE + "_span";
     private static final String WIDTH_OVERRIDE_SCOPE = ClusterManualLockState.ALCOVE_SCOPE + "_width";
 
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
-    public static final EnumProperty<AlcovePart> PART = EnumProperty.of("part", AlcovePart.class);
-    public static final EnumProperty<AlcoveSpan> SPAN = EnumProperty.of("span", AlcoveSpan.class);
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
+    public static final EnumProperty<AlcovePart> PART = EnumProperty.create("part", AlcovePart.class);
+    public static final EnumProperty<AlcoveSpan> SPAN = EnumProperty.create("span", AlcoveSpan.class);
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     private static final VoxelShape[] SHAPES = new VoxelShape[GeometryProfile.values().length * AlcovePart.values().length * AlcoveSpan.values().length * 4];
     private static final boolean CACHE_GEORGIAN_OUTLINES = Boolean.getBoolean("erydon.perf.georgian_alcove_outline_cache");
@@ -60,143 +55,141 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
     private final int maxClusterWidth;
     private final GeometryProfile geometryProfile;
 
-    public AlcoveBlock(Settings settings, int maxClusterWidth, boolean gothic) {
-        this(settings, maxClusterWidth, gothic ? GeometryProfile.GOTHIC : GeometryProfile.MODERN);
+    public AlcoveBlock(Properties properties, int maxClusterWidth, boolean gothic) {
+        this(properties, maxClusterWidth, gothic ? GeometryProfile.GOTHIC : GeometryProfile.MODERN);
     }
 
-    public AlcoveBlock(Settings settings, int maxClusterWidth, GeometryProfile geometryProfile) {
-        super(settings);
+    public AlcoveBlock(Properties properties, int maxClusterWidth, GeometryProfile geometryProfile) {
+        super(properties);
         if (maxClusterWidth != 2 && maxClusterWidth != 3) {
             throw new IllegalArgumentException("Alcove maxClusterWidth must be 2 or 3");
         }
         this.maxClusterWidth = maxClusterWidth;
         this.geometryProfile = java.util.Objects.requireNonNull(geometryProfile, "geometryProfile");
-        this.setDefaultState(this.stateManager.getDefaultState()
-                .with(FACING, Direction.SOUTH)
-                .with(PART, AlcovePart.SINGLE)
-                .with(SPAN, AlcoveSpan.SINGLE)
-                .with(WATERLOGGED, false));
+        this.registerDefaultState(this.stateDefinition.any()
+                .setValue(FACING, Direction.SOUTH)
+                .setValue(PART, AlcovePart.SINGLE)
+                .setValue(SPAN, AlcoveSpan.SINGLE)
+                .setValue(WATERLOGGED, false));
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, PART, SPAN, WATERLOGGED);
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        World world = ctx.getWorld();
-        BlockPos pos = ctx.getBlockPos();
-        Direction facing = inheritedFacing(world, pos, ctx.getHorizontalPlayerFacing().getOpposite());
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        Level world = ctx.getLevel();
+        BlockPos pos = ctx.getClickedPos();
+        Direction facing = inheritedFacing(world, pos, ctx.getHorizontalDirection().getOpposite());
         FluidState fluid = world.getFluidState(pos);
 
-        return recompute(this.getDefaultState()
-                .with(FACING, facing)
-                .with(WATERLOGGED, fluid.getFluid() == Fluids.WATER), world, pos);
+        return recompute(this.defaultBlockState()
+                .setValue(FACING, facing)
+                .setValue(WATERLOGGED, fluid.getType() == Fluids.WATER), world, pos);
     }
 
     @Override
-    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
-        super.onBlockAdded(state, world, pos, oldState, notify);
-        if (world.isClient || isSyncing() || oldState.isOf(this)) {
+    public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
+        super.onPlace(state, world, pos, oldState, notify);
+        if (world.isClientSide() || isSyncing() || oldState.is(this)) {
             return;
         }
         updateClusterAround(world, pos);
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        super.onStateReplaced(state, world, pos, newState, moved);
-        boolean sameBlock = state.isOf(newState.getBlock());
-        if (!world.isClient && !sameBlock && !isSyncing()) {
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
+        boolean sameBlock = state.is(newState.getBlock());
+        if (!world.isClientSide() && !sameBlock && !isSyncing()) {
             clearSpanOverride(world, pos);
             clearWidthOverride(world, pos);
-            updateClustersNearRemovedBlock(world, pos, state.get(FACING));
+            updateClustersNearRemovedBlock(world, pos, state.getValue(FACING));
         }
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state,
-                                                Direction direction,
-                                                BlockState neighborState,
-                                                WorldAccess world,
-                                                BlockPos pos,
-                                                BlockPos neighborPos) {
-        if (state.get(WATERLOGGED)) {
-            world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        if (state.getValue(WATERLOGGED)) {
+            ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
         }
         return recompute(state, world, pos);
     }
 
     @Override
     public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        if (mirror == BlockMirror.NONE) {
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        if (mirror == Mirror.NONE) {
             return state;
         }
         // A reflection reverses left/right relative to the new facing on either
         // horizontal axis. Axiom previews and places these states without reflow.
-        return state.with(FACING, mirror.apply(state.get(FACING)))
-                .with(SPAN, state.get(SPAN).mirrored());
+        return state.setValue(FACING, mirror.mirror(state.getValue(FACING)))
+                .setValue(SPAN, state.getValue(SPAN).mirrored());
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return getShape(state);
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return getShape(state);
     }
 
     @Override
-    public boolean hasSidedTransparency(BlockState state) {
+    public boolean useShapeForLightOcclusion(BlockState state) {
         return true;
     }
 
     @Override
-    public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos,
-                              PlayerEntity player, Hand hand, BlockHitResult hit) {
-        ItemStack held = player.getStackInHand(hand);
-        if (!held.isOf(Items.DEBUG_STICK)) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
+                              Player player, InteractionHand hand, BlockHitResult hit) {
+        ItemStack held = player.getItemInHand(hand);
+        if (!held.is(Items.DEBUG_STICK)) {
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
-        if (world.isClient) {
-            return ItemActionResult.SUCCESS;
+        if (world.isClientSide()) {
+            return InteractionResult.SUCCESS;
         }
 
-        Set<BlockPos> component = collectComponent(world, pos, state.get(FACING));
+        Set<BlockPos> component = collectComponent(world, pos, state.getValue(FACING));
         if (component.isEmpty()) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
         AlcoveClusterWidth current = inferWidthOverride(world, component);
-        AlcoveClusterWidth next = current.next(player.isSneaking(), maxClusterWidth);
+        AlcoveClusterWidth next = current.next(player.isShiftKeyDown(), maxClusterWidth);
         applyWidthOverride(world, component, next);
         updateClusterAround(world, pos);
-        player.sendMessage(Text.literal("Alcove cluster width: " + next.debugLabel()), true);
-        return ItemActionResult.CONSUME;
+        player.sendOverlayMessage(Component.literal("Alcove cluster width: " + next.debugLabel()));
+        return InteractionResult.CONSUME;
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this)) {
+        if (!seedState.is(this)) {
             return ClusterRecalcResult.none();
         }
 
-        Set<BlockPos> component = collectComponent(world, seed, seedState.get(FACING));
+        Set<BlockPos> component = collectComponent(world, seed, seedState.getValue(FACING));
         if (component.isEmpty()) {
             return ClusterRecalcResult.none();
         }
@@ -213,7 +206,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
                 BlockState state = world.getBlockState(pos);
                 BlockState updated = recompute(state, world, pos);
                 if (!updated.equals(state)) {
-                    world.setBlockState(pos, updated, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                    world.setBlock(pos, updated, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
                     changed = true;
                 }
             }
@@ -223,19 +216,19 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         return new ClusterRecalcResult(component, changed || ClusterRecalcSafety.isActive());
     }
 
-    private static Direction inheritedFacing(WorldAccess world, BlockPos pos, Direction fallback) {
-        BlockState below = loadedState(world, pos.down());
-        if (below.getBlock() instanceof AlcoveBlock && below.contains(FACING)) {
-            return below.get(FACING);
+    private static Direction inheritedFacing(LevelAccessor world, BlockPos pos, Direction fallback) {
+        BlockState below = loadedState(world, pos.below());
+        if (below.getBlock() instanceof AlcoveBlock && below.hasProperty(FACING)) {
+            return below.getValue(FACING);
         }
-        BlockState above = loadedState(world, pos.up());
-        if (above.getBlock() instanceof AlcoveBlock && above.contains(FACING)) {
-            return above.get(FACING);
+        BlockState above = loadedState(world, pos.above());
+        if (above.getBlock() instanceof AlcoveBlock && above.hasProperty(FACING)) {
+            return above.getValue(FACING);
         }
-        for (Direction direction : Direction.Type.HORIZONTAL) {
-            BlockState side = loadedState(world, pos.offset(direction));
-            if (side.getBlock() instanceof AlcoveBlock && side.contains(FACING)) {
-                Direction sideFacing = side.get(FACING);
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockState side = loadedState(world, pos.relative(direction));
+            if (side.getBlock() instanceof AlcoveBlock && side.hasProperty(FACING)) {
+                Direction sideFacing = side.getValue(FACING);
                 if (direction == frontLeftDirection(sideFacing) || direction == frontRightDirection(sideFacing)) {
                     return sideFacing;
                 }
@@ -244,7 +237,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         return fallback;
     }
 
-    private void updateClusterAround(World world, BlockPos pos) {
+    private void updateClusterAround(Level world, BlockPos pos) {
         boolean started = beginSync();
         try {
             updateComponent(world, pos);
@@ -253,43 +246,43 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         }
     }
 
-    private void updateClustersNearRemovedBlock(World world, BlockPos pos, Direction facing) {
+    private void updateClustersNearRemovedBlock(Level world, BlockPos pos, Direction facing) {
         boolean started = beginSync();
         try {
-            updateComponent(world, pos.up());
-            updateComponent(world, pos.down());
-            updateComponent(world, pos.offset(frontLeftDirection(facing)));
-            updateComponent(world, pos.offset(frontRightDirection(facing)));
+            updateComponent(world, pos.above());
+            updateComponent(world, pos.below());
+            updateComponent(world, pos.relative(frontLeftDirection(facing)));
+            updateComponent(world, pos.relative(frontRightDirection(facing)));
         } finally {
             endSync(started);
         }
     }
 
-    private void updateComponent(World world, BlockPos seed) {
+    private void updateComponent(Level world, BlockPos seed) {
         BlockState state = world.getBlockState(seed);
-        if (!state.isOf(this)) {
+        if (!state.is(this)) {
             return;
         }
 
-        Set<BlockPos> component = collectComponent(world, seed, state.get(FACING));
+        Set<BlockPos> component = collectComponent(world, seed, state.getValue(FACING));
         synchronizeWidthOverride(world, component);
         for (BlockPos componentPos : component) {
             BlockState componentState = world.getBlockState(componentPos);
             BlockState updated = recompute(componentState, world, componentPos);
             if (!updated.equals(componentState)) {
-                world.setBlockState(componentPos, updated, Block.NOTIFY_ALL);
+                world.setBlock(componentPos, updated, Block.UPDATE_ALL);
             }
         }
     }
 
-    private BlockState recompute(BlockState state, WorldAccess world, BlockPos pos) {
-        if (world instanceof World blockWorld && blockWorld.isClient) {
+    private BlockState recompute(BlockState state, net.minecraft.world.level.LevelReader world, BlockPos pos) {
+        if (world instanceof Level blockWorld && blockWorld.isClientSide()) {
             return state;
         }
 
-        Direction facing = state.get(FACING);
-        boolean sameBelow = sameClusterBlock(loadedState(world, pos.down()), facing);
-        boolean sameAbove = sameClusterBlock(loadedState(world, pos.up()), facing);
+        Direction facing = state.getValue(FACING);
+        boolean sameBelow = sameClusterBlock(loadedState(world, pos.below()), facing);
+        boolean sameAbove = sameClusterBlock(loadedState(world, pos.above()), facing);
 
         AlcovePart part;
         if (sameBelow && sameAbove) {
@@ -312,10 +305,10 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
                 span = automaticSpan(world, pos, facing, maxClusterWidth);
             }
         }
-        return state.with(PART, part).with(SPAN, span);
+        return state.setValue(PART, part).setValue(SPAN, span);
     }
 
-    private AlcoveSpan automaticSpan(WorldAccess world, BlockPos pos, Direction facing, int partitionWidth) {
+    private AlcoveSpan automaticSpan(net.minecraft.world.level.LevelReader world, BlockPos pos, Direction facing, int partitionWidth) {
         Direction leftDirection = frontLeftDirection(facing);
         Direction rightDirection = frontRightDirection(facing);
         int blocksToLeft = contiguousCount(world, pos, leftDirection, facing);
@@ -336,9 +329,9 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         };
     }
 
-    private int contiguousCount(WorldAccess world, BlockPos origin, Direction direction, Direction facing) {
+    private int contiguousCount(net.minecraft.world.level.LevelReader world, BlockPos origin, Direction direction, Direction facing) {
         int count = 0;
-        BlockPos.Mutable cursor = origin.mutableCopy();
+        BlockPos.MutableBlockPos cursor = origin.mutable();
         while (sameClusterBlock(loadedState(world, cursor.move(direction)), facing)) {
             count++;
         }
@@ -346,10 +339,10 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
     }
 
     private boolean sameClusterBlock(BlockState state, Direction facing) {
-        return state.isOf(this) && state.contains(FACING) && state.get(FACING) == facing;
+        return state.is(this) && state.hasProperty(FACING) && state.getValue(FACING) == facing;
     }
 
-    private Set<BlockPos> collectComponent(WorldAccess world, BlockPos seed, Direction facing) {
+    private Set<BlockPos> collectComponent(LevelAccessor world, BlockPos seed, Direction facing) {
         Set<BlockPos> component = new LinkedHashSet<>();
         Queue<BlockPos> queue = new ArrayDeque<>();
         queue.add(seed);
@@ -364,25 +357,25 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
                 break;
             }
             component.add(current);
-            queue.add(current.up());
-            queue.add(current.down());
-            queue.add(current.offset(frontLeftDirection(facing)));
-            queue.add(current.offset(frontRightDirection(facing)));
+            queue.add(current.above());
+            queue.add(current.below());
+            queue.add(current.relative(frontLeftDirection(facing)));
+            queue.add(current.relative(frontRightDirection(facing)));
         }
         return component;
     }
 
     static Direction frontLeftDirection(Direction facing) {
-        return facing.rotateYClockwise();
+        return facing.getClockWise();
     }
 
     static Direction frontRightDirection(Direction facing) {
-        return facing.rotateYCounterclockwise();
+        return facing.getCounterClockWise();
     }
 
-    private static BlockState loadedState(WorldAccess world, BlockPos pos) {
-        if (world instanceof World blockWorld && !blockWorld.isChunkLoaded(pos)) {
-            return Blocks.VOID_AIR.getDefaultState();
+    private static BlockState loadedState(net.minecraft.world.level.LevelReader world, BlockPos pos) {
+        if (world instanceof Level blockWorld && !blockWorld.hasChunkAt(pos)) {
+            return Blocks.VOID_AIR.defaultBlockState();
         }
         return ClusterRecalcSafety.getBlockState(world, pos);
     }
@@ -405,7 +398,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         return SYNCING.get();
     }
 
-    private static void applyWidthOverride(World world,
+    private static void applyWidthOverride(Level world,
                                            Set<BlockPos> component,
                                            AlcoveClusterWidth width) {
         for (BlockPos componentPos : component) {
@@ -414,14 +407,14 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         }
     }
 
-    private static void synchronizeWidthOverride(World world, Set<BlockPos> component) {
+    private static void synchronizeWidthOverride(Level world, Set<BlockPos> component) {
         AlcoveClusterWidth width = inferWidthOverride(world, component);
         for (BlockPos componentPos : component) {
             setWidthOverride(world, componentPos, width);
         }
     }
 
-    private static AlcoveClusterWidth inferWidthOverride(WorldAccess world, Set<BlockPos> component) {
+    private static AlcoveClusterWidth inferWidthOverride(LevelAccessor world, Set<BlockPos> component) {
         int[] counts = new int[AlcoveClusterWidth.values().length];
         for (BlockPos componentPos : component) {
             AlcoveClusterWidth width = getWidthOverride(world, componentPos);
@@ -441,35 +434,35 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         return selected;
     }
 
-    private static void setWidthOverride(World world, BlockPos pos, AlcoveClusterWidth width) {
+    private static void setWidthOverride(Level world, BlockPos pos, AlcoveClusterWidth width) {
         ClusterManualLockState.setInt(world, WIDTH_OVERRIDE_SCOPE, pos, width.storedValue());
     }
 
-    private static void clearWidthOverride(WorldAccess world, BlockPos pos) {
+    private static void clearWidthOverride(LevelAccessor world, BlockPos pos) {
         if (ClusterManualLockState.isPreservedForSwap(pos)) {
             return;
         }
         ClusterManualLockState.clearInt(world, WIDTH_OVERRIDE_SCOPE, pos);
     }
 
-    private static AlcoveClusterWidth getWidthOverride(WorldAccess world, BlockPos pos) {
+    private static AlcoveClusterWidth getWidthOverride(net.minecraft.world.level.LevelReader world, BlockPos pos) {
         return AlcoveClusterWidth.fromStoredValue(
-                ClusterManualLockState.getInt(world, WIDTH_OVERRIDE_SCOPE, pos));
+                world instanceof net.minecraft.server.level.ServerLevel level ? ClusterManualLockState.getInt(level, WIDTH_OVERRIDE_SCOPE, pos) : 0);
     }
 
-    private static void setSpanOverride(World world, BlockPos pos, AlcoveSpan span) {
+    private static void setSpanOverride(Level world, BlockPos pos, AlcoveSpan span) {
         ClusterManualLockState.setInt(world, SPAN_OVERRIDE_SCOPE, pos, span.storedValue());
     }
 
-    private static void clearSpanOverride(WorldAccess world, BlockPos pos) {
+    private static void clearSpanOverride(LevelAccessor world, BlockPos pos) {
         if (ClusterManualLockState.isPreservedForSwap(pos)) {
             return;
         }
         ClusterManualLockState.clearInt(world, SPAN_OVERRIDE_SCOPE, pos);
     }
 
-    private static AlcoveSpan getSpanOverride(WorldAccess world, BlockPos pos) {
-        return AlcoveSpan.fromStoredValue(ClusterManualLockState.getInt(world, SPAN_OVERRIDE_SCOPE, pos));
+    private static AlcoveSpan getSpanOverride(net.minecraft.world.level.LevelReader world, BlockPos pos) {
+        return AlcoveSpan.fromStoredValue(world instanceof net.minecraft.server.level.ServerLevel level ? ClusterManualLockState.getInt(level, SPAN_OVERRIDE_SCOPE, pos) : 0);
     }
 
     VoxelShape getShape(BlockState state) {
@@ -482,15 +475,15 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
 
     boolean hasGeorgianCrest(BlockState state) {
         return geometryProfile == GeometryProfile.GEORGIAN
-                && (state.get(PART) == AlcovePart.SINGLE || state.get(PART) == AlcovePart.TOP);
+                && (state.getValue(PART) == AlcovePart.SINGLE || state.getValue(PART) == AlcovePart.TOP);
     }
 
     @Override
-    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+    public VoxelShape getOcclusionShape(BlockState state) {
         // Preserve the established rendering occlusion separately from player interaction.
-        AlcovePart part = state.get(PART);
-        AlcoveSpan span = state.get(SPAN);
-        int turns = turnsFromSouth(state.get(FACING));
+        AlcovePart part = state.getValue(PART);
+        AlcoveSpan span = state.getValue(SPAN);
+        int turns = turnsFromSouth(state.getValue(FACING));
         int index = (geometryProfile.ordinal() * AlcovePart.values().length * AlcoveSpan.values().length
                 + part.ordinal() * AlcoveSpan.values().length + span.ordinal()) * 4 + turns;
         VoxelShape shape = SHAPES[index];
@@ -499,7 +492,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
                 return georgianShape(part, span, index - turns, turns);
             }
             VoxelShape south = makeSouthShape(part, span, geometryProfile == GeometryProfile.GOTHIC);
-            shape = rotateShapeY(south, turns).simplify();
+            shape = rotateShapeY(south, turns).optimize();
             SHAPES[index] = shape;
         }
         return shape;
@@ -508,10 +501,10 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
     private static VoxelShape georgianShape(AlcovePart part, AlcoveSpan span, int southIndex, int turns) {
         if (SHAPES[southIndex] == null) {
             var boxes = new ArrayList<double[]>();
-            for (var box : makeSouthShape(part, span, false).getBoundingBoxes()) {
+            for (var box : makeSouthShape(part, span, false).toAabbs()) {
                 boxes.add(new double[]{box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ});
             }
-            for (var box : GeorgianAlcoveInteractionShapes.details(part, span).getBoundingBoxes()) {
+            for (var box : GeorgianAlcoveInteractionShapes.details(part, span).toAabbs()) {
                 boxes.add(new double[]{box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ});
             }
             SHAPES[southIndex] = AlcoveVoxelShapes.fromBoxes(boxes, CACHE_GEORGIAN_OUTLINES);
@@ -539,20 +532,20 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         boolean doubleWidth = span == AlcoveSpan.LEFT || span == AlcoveSpan.RIGHT;
         double leftWall = doubleWidth ? (gothic ? 1.573 : 1.3) : 0.6148;
         double rightWall = doubleWidth ? (gothic ? 1.573 : 1.3) : 0.64147;
-        VoxelShape shape = VoxelShapes.union(
+        VoxelShape shape = Shapes.or(
                 cuboidUnits(minX, 0.0, 0.0, maxX, 16.0, 0.125),
                 cuboidUnits(minX + 0.0467, 0.0, 6.58509, maxX - 0.0479, 16.0, 6.60389),
                 cuboidUnits(minX, 0.0, 0.03978, minX + leftWall, 16.0, 16.0),
                 cuboidUnits(maxX - rightWall, 0.0, 0.05984, maxX, 16.0, 16.0));
 
         if (part == AlcovePart.SINGLE || part == AlcovePart.TOP) {
-            shape = VoxelShapes.union(shape, cuboidUnits(minX, 14.976, 0.0, maxX, 16.0, 16.0));
+            shape = Shapes.or(shape, cuboidUnits(minX, 14.976, 0.0, maxX, 16.0, 16.0));
         }
         return shape;
     }
 
     private static VoxelShape cuboidUnits(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
-        return VoxelShapes.cuboid(minX / 16.0, minY / 16.0, minZ / 16.0, maxX / 16.0, maxY / 16.0, maxZ / 16.0);
+        return Shapes.create(minX / 16.0, minY / 16.0, minZ / 16.0, maxX / 16.0, maxY / 16.0, maxZ / 16.0);
     }
 
     private static int turnsFromSouth(Direction facing) {
@@ -574,7 +567,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
 
     private static VoxelShape rotateShape90Y(VoxelShape shape, boolean cacheOutline) {
         var boxes = new ArrayList<double[]>();
-        for (var box : shape.getBoundingBoxes()) {
+        for (var box : shape.toAabbs()) {
             boxes.add(new double[]{1.0 - box.maxZ, box.minY, box.minX,
                     1.0 - box.minZ, box.maxY, box.maxX});
         }
@@ -587,7 +580,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         GEORGIAN
     }
 
-    public enum AlcovePart implements StringIdentifiable {
+    public enum AlcovePart implements StringRepresentable {
         SINGLE("single"),
         BASE("base"),
         MIDDLE("middle"),
@@ -600,7 +593,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return name;
         }
 
@@ -610,7 +603,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         }
     }
 
-    public enum AlcoveSpan implements StringIdentifiable {
+    public enum AlcoveSpan implements StringRepresentable {
         SINGLE("single"),
         LEFT("left"),
         RIGHT("right"),
@@ -625,7 +618,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return name;
         }
 
@@ -672,7 +665,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         }
     }
 
-    public enum AlcoveClusterWidth implements StringIdentifiable {
+    public enum AlcoveClusterWidth implements StringRepresentable {
         AUTO("auto", 0),
         SINGLE("single", 1),
         DOUBLE("double", 2),
@@ -688,7 +681,7 @@ public class AlcoveBlock extends HorizontalFacingBlock implements Waterloggable,
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return name;
         }
 

@@ -3,9 +3,9 @@ package com.oliver.erydon.client.config;
 import com.oliver.erydon.ErydonConfig;
 import com.oliver.erydon.client.ErydonConfigNetworkingClient;
 import com.oliver.erydon.network.ErydonConfigNetworking;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 /** Shared save, permission, and status behaviour for server-owned settings. */
 abstract class ErydonServerConfigScreen extends ErydonConfigUi.PanelScreen {
@@ -18,7 +18,7 @@ abstract class ErydonServerConfigScreen extends ErydonConfigUi.PanelScreen {
     private int initialSyncNonce;
     private ErydonConfig.ServerSnapshot baselineSnapshot;
 
-    protected ErydonServerConfigScreen(Screen parent, Text title) {
+    protected ErydonServerConfigScreen(Screen parent, Component title) {
         super(title);
         this.parent = parent;
     }
@@ -29,7 +29,7 @@ abstract class ErydonServerConfigScreen extends ErydonConfigUi.PanelScreen {
             initialSyncNonce = ErydonConfigNetworkingClient.requestServerSettings();
             awaitingInitialSync = initialSyncNonce > 0;
             if (!awaitingInitialSync) {
-                installSnapshot(ErydonConfigNetworkingClient.settings());
+                installSnapshot(ErydonConfigNetworkingClient.properties());
             }
         }
         refreshControlState(true);
@@ -45,7 +45,7 @@ abstract class ErydonServerConfigScreen extends ErydonConfigUi.PanelScreen {
                 ? allowedFields
                 : ErydonConfigNetworking.changedFields(baselineSnapshot, snapshot) & allowedFields;
         if (changedFields == 0) {
-            close();
+            onClose();
             return;
         }
 
@@ -58,7 +58,7 @@ abstract class ErydonServerConfigScreen extends ErydonConfigUi.PanelScreen {
         ErydonConfigNetworkingClient.Status status = ErydonConfigNetworkingClient.status();
         if (status == ErydonConfigNetworkingClient.Status.LOCAL_SAVED
                 || status == ErydonConfigNetworkingClient.Status.SAVED) {
-            close();
+            onClose();
             return;
         }
 
@@ -73,12 +73,12 @@ abstract class ErydonServerConfigScreen extends ErydonConfigUi.PanelScreen {
         if (awaitingInitialSync
                 && ErydonConfigNetworkingClient.lastCompletedSyncNonce() == initialSyncNonce) {
             awaitingInitialSync = false;
-            installSnapshot(ErydonConfigNetworkingClient.settings());
+            installSnapshot(ErydonConfigNetworkingClient.properties());
         }
         if (saving && (status == ErydonConfigNetworkingClient.Status.SAVED
                 || status == ErydonConfigNetworkingClient.Status.LOCAL_SAVED)) {
             saving = false;
-            close();
+            onClose();
             return;
         }
         if (saving && isSaveFailure(status)) {
@@ -90,21 +90,21 @@ abstract class ErydonServerConfigScreen extends ErydonConfigUi.PanelScreen {
     }
 
     @Override
-    public void close() {
-        if (!saving && client != null) {
-            client.setScreen(parent);
+    public void onClose() {
+        if (!saving && minecraft != null) {
+            minecraft.gui.setScreen(parent);
         }
     }
 
     @Override
-    public Text getNarratedTitle() {
-        return Text.empty()
-                .append(super.getNarratedTitle())
+    public Component getNarrationMessage() {
+        return Component.empty()
+                .append(super.getNarrationMessage())
                 .append(". ")
                 .append(serverStatusText());
     }
 
-    protected final void drawServerStatus(DrawContext context, int x, int y, int width) {
+    protected final void drawServerStatus(GuiGraphicsExtractor context, int x, int y, int width) {
         ErydonConfigUi.drawStatusStrip(context, serverStatusText(), x, y, width, serverStatusTone());
     }
 
@@ -143,7 +143,7 @@ abstract class ErydonServerConfigScreen extends ErydonConfigUi.PanelScreen {
         applyServerSnapshot(snapshot);
     }
 
-    private static Text serverStatusText() {
+    private static Component serverStatusText() {
         String suffix = switch (ErydonConfigNetworkingClient.status()) {
             case LOCAL -> "local";
             case LOCAL_SAVED -> "local_saved";
@@ -159,7 +159,7 @@ abstract class ErydonServerConfigScreen extends ErydonConfigUi.PanelScreen {
             case RATE_LIMITED -> "rate_limited";
             case TIMED_OUT -> "timed_out";
         };
-        return Text.translatable("message.erydon.config.status." + suffix);
+        return Component.translatable("message.erydon.config.status." + suffix);
     }
 
     private static ErydonConfigUi.StatusTone serverStatusTone() {

@@ -1,8 +1,8 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -22,7 +22,7 @@ final class CofferedCeilingShapes {
         shapes.set(0, panel);
         int outside = 0;
         for (int i = 0; i < attachments.length; i++) {
-            Box box = attachments[i].getBoundingBox();
+            AABB box = attachments[i].bounds();
             if (box.minX < -1e-7 || box.minY < -1e-7 || box.minZ < -1e-7
                     || box.maxX > 1 + 1e-7 || box.maxY > 1 + 1e-7 || box.maxZ > 1 + 1e-7) {
                 outside |= 1 << i;
@@ -75,7 +75,7 @@ final class CofferedCeilingShapes {
         VoxelShape straightCornice = model(cornice + style.corniceSuffix(false));
         VoxelShape cornerCornice = model(cornice + style.corniceSuffix(true));
         for (int turn = 0; turn < style.outerCornerRotation(0) / 90; turn++) {
-            cornerCornice = AuthoredModelShape.rotateClockwise(cornerCornice);
+            cornerCornice = AuthoredModelShape.getClockWise(cornerCornice);
         }
         VoxelShape[] decorated = rotations(straightCornice, cornerCornice);
         for (int i = 0; i < decorated.length; i++) {
@@ -92,7 +92,7 @@ final class CofferedCeilingShapes {
     }
 
     private static void appendBoxes(ArrayList<double[]> boxes, VoxelShape part) {
-        for (Box box : part.getBoundingBoxes()) {
+        for (AABB box : part.toAabbs()) {
             boxes.add(new double[]{box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ});
         }
     }
@@ -102,8 +102,8 @@ final class CofferedCeilingShapes {
         parts[0] = straight;
         parts[4] = outer;
         for (int turn = 1; turn < 4; turn++) {
-            parts[turn] = AuthoredModelShape.rotateClockwise(parts[turn - 1]);
-            parts[turn + 4] = AuthoredModelShape.rotateClockwise(parts[turn + 3]);
+            parts[turn] = AuthoredModelShape.getClockWise(parts[turn - 1]);
+            parts[turn + 4] = AuthoredModelShape.getClockWise(parts[turn + 3]);
         }
         return parts;
     }

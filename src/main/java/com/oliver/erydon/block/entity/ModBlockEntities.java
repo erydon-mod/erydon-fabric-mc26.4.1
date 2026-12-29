@@ -3,10 +3,10 @@ package com.oliver.erydon.block.entity;
 import com.oliver.erydon.ModBlocks;
 import com.oliver.erydon.block.CorniceAssemblyBlock;
 import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
-import net.minecraft.block.entity.BlockEntityType;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
 
 public final class ModBlockEntities {
     private static BlockEntityType<CorniceAssemblyBlockEntity> corniceAssembly;
@@ -24,7 +24,7 @@ public final class ModBlockEntities {
             return;
         }
         assemblyBlock = block;
-        corniceAssembly = Registry.register(Registries.BLOCK_ENTITY_TYPE, Identifier.of("erydon", "cornice_assembly"),
+        corniceAssembly = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, Identifier.fromNamespaceAndPath("erydon", "cornice_assembly"),
                 FabricBlockEntityTypeBuilder.create(CorniceAssemblyBlockEntity::new, block).build());
     }
 

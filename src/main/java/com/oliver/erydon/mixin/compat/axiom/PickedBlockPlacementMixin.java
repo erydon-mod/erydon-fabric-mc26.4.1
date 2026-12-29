@@ -3,13 +3,13 @@ package com.oliver.erydon.mixin.compat.axiom;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.oliver.erydon.item.PickedBlockProperties;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -18,10 +18,10 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(targets = "com.moulberry.axiom.packets.AxiomServerboundSetBlock", remap = false)
 abstract class PickedBlockPlacementMixin {
     @WrapOperation(method = "handle", at = @At(value = "INVOKE", remap = true,
-            target = "Lnet/minecraft/block/Block;onPlaced(Lnet/minecraft/world/World;Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/block/BlockState;Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;)V"))
-    private void erydon$restorePlacedProperties(Block block, World world, BlockPos pos, BlockState state,
+            target = "Lnet/minecraft/world/level/block/Block;setPlacedBy(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;)V"))
+    private void erydon$restorePlacedProperties(Block block, Level world, BlockPos pos, BlockState state,
                                                LivingEntity player, ItemStack stack, Operation<Void> original) {
         original.call(block, world, pos, state, player, stack);
-        if (world instanceof ServerWorld server) PickedBlockProperties.restoreSettings(server, pos, stack);
+        if (world instanceof ServerLevel server) PickedBlockProperties.restoreSettings(server, pos, stack);
     }
 }

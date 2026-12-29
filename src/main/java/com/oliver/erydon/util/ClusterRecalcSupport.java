@@ -2,13 +2,13 @@ package com.oliver.erydon.util;
 
 import com.oliver.erydon.block.ClusterRebuildableBlock;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.chunk.ChunkStatus;
-import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -20,23 +20,23 @@ public final class ClusterRecalcSupport {
     private ClusterRecalcSupport() {
     }
 
-    public static ScanOutcome scanBox(ServerWorld world, Box box) {
+    public static ScanOutcome scanBox(ServerLevel world, Box box) {
         return scanBoxes(world, Set.of(box));
     }
 
-    public static ScanOutcome scanChunk(ServerWorld world, ChunkPos chunkPos) {
-        WorldChunk chunk = loadedChunk(world, chunkPos.x, chunkPos.z);
+    public static ScanOutcome scanChunk(ServerLevel world, ChunkPos chunkPos) {
+        LevelChunk chunk = loadedChunk(world, chunkPos.x(), chunkPos.z());
         return chunk == null ? ScanOutcome.oneUnloadedChunk() : scanChunk(world, chunk);
     }
 
-    public static ScanOutcome scanChunk(ServerWorld world, WorldChunk chunk) {
+    public static ScanOutcome scanChunk(ServerLevel world, LevelChunk chunk) {
         Set<BlockPos> processed = new HashSet<>();
         MutableOutcome total = new MutableOutcome();
         scanLoadedChunk(world, chunk, null, processed, total);
         return total.toOutcome();
     }
 
-    public static ScanOutcome scanBoxes(ServerWorld world, Iterable<Box> boxes) {
+    public static ScanOutcome scanBoxes(ServerLevel world, Iterable<Box> boxes) {
         Set<BlockPos> processed = new HashSet<>();
         ScanOutcome total = ScanOutcome.EMPTY;
 
@@ -47,19 +47,19 @@ public final class ClusterRecalcSupport {
         return total;
     }
 
-    public static StagedScan stagedBox(ServerWorld world, Box box) {
+    public static StagedScan stagedBox(ServerLevel world, Box box) {
         return stagedBox(world, box, ALL);
     }
 
-    public static StagedScan stagedBox(ServerWorld world, Box box, Predicate<Block> filter) {
+    public static StagedScan stagedBox(ServerLevel world, Box box, Predicate<Block> filter) {
         return new StagedScan(world, box.clampY(world), filter);
     }
 
-    public static ScanOutcome recalcAt(ServerWorld world, BlockPos pos, Set<BlockPos> processed) {
+    public static ScanOutcome recalcAt(ServerLevel world, BlockPos pos, Set<BlockPos> processed) {
         return recalcAt(world, pos, processed, ALL);
     }
 
-    private static ScanOutcome recalcAt(ServerWorld world, BlockPos pos, Set<BlockPos> processed,
+    private static ScanOutcome recalcAt(ServerLevel world, BlockPos pos, Set<BlockPos> processed,
                                         Predicate<Block> filter) {
         if (processed.contains(pos)) {
             return ScanOutcome.EMPTY;
@@ -94,7 +94,7 @@ public final class ClusterRecalcSupport {
         );
     }
 
-    private static ScanOutcome scanBox(ServerWorld world, Box requestedBox, Set<BlockPos> processed) {
+    private static ScanOutcome scanBox(ServerLevel world, Box requestedBox, Set<BlockPos> processed) {
         Box box = requestedBox.clampY(world);
         if (box.isEmpty()) {
             return ScanOutcome.EMPTY;
@@ -108,7 +108,7 @@ public final class ClusterRecalcSupport {
 
         for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
             for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-                WorldChunk chunk = loadedChunk(world, chunkX, chunkZ);
+                LevelChunk chunk = loadedChunk(world, chunkX, chunkZ);
                 if (chunk != null) {
                     scanLoadedChunk(world, chunk, box, processed, total);
                 } else {
@@ -119,23 +119,23 @@ public final class ClusterRecalcSupport {
         return total.toOutcome();
     }
 
-    private static void scanLoadedChunk(ServerWorld world, WorldChunk chunk, Box bounds,
+    private static void scanLoadedChunk(ServerLevel world, LevelChunk chunk, Box bounds,
                                         Set<BlockPos> processed, MutableOutcome total) {
         // WorldChunk performs a section palette pre-check before visiting cells,
         // which makes large mostly-vanilla areas cheap to reject.
-        chunk.forEachBlockMatchingPredicate(
+        chunk.findBlocks(
                 state -> state.getBlock() instanceof ClusterRebuildableBlock,
                 (pos, state) -> {
                     if ((bounds == null || bounds.contains(pos)) && !processed.contains(pos)) {
-                        total.add(recalcAt(world, pos.toImmutable(), processed));
+                        total.add(recalcAt(world, pos.immutable(), processed));
                     }
                 }
         );
     }
 
-    private static WorldChunk loadedChunk(ServerWorld world, int chunkX, int chunkZ) {
+    private static LevelChunk loadedChunk(ServerLevel world, int chunkX, int chunkZ) {
         var chunk = world.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false);
-        return chunk instanceof WorldChunk worldChunk ? worldChunk : null;
+        return chunk instanceof LevelChunk worldChunk ? worldChunk : null;
     }
 
     public record Box(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
@@ -153,7 +153,7 @@ public final class ClusterRecalcSupport {
             return (long) maxX - minX < maxSide && (long) maxY - minY < maxSide && (long) maxZ - minZ < maxSide;
         }
 
-        public Box expand(int radius) {
+        public Box inflate(int radius) {
             return new Box(
                     minX - radius,
                     minY - radius,
@@ -164,13 +164,13 @@ public final class ClusterRecalcSupport {
             );
         }
 
-        public Box clampY(ServerWorld world) {
+        public Box clampY(ServerLevel world) {
             return new Box(
                     minX,
-                    Math.max(minY, world.getBottomY()),
+                    Math.max(minY, world.getMinY()),
                     minZ,
                     maxX,
-                    Math.min(maxY, world.getTopY() - 1),
+                    Math.min(maxY, world.getMaxY()),
                     maxZ
             );
         }
@@ -243,7 +243,7 @@ public final class ClusterRecalcSupport {
 
     /** Incremental form used by commands so a large configured radius cannot monopolise one tick. */
     public static final class StagedScan {
-        private final ServerWorld world;
+        private final ServerLevel world;
         private final Box bounds;
         private final Predicate<Block> filter;
         private final Set<BlockPos> processed = new HashSet<>();
@@ -253,7 +253,7 @@ public final class ClusterRecalcSupport {
         private final int totalChunks;
         private int scannedChunks;
 
-        private StagedScan(ServerWorld world, Box bounds, Predicate<Block> filter) {
+        private StagedScan(ServerLevel world, Box bounds, Predicate<Block> filter) {
             this.world = world;
             this.bounds = bounds;
             this.filter = filter;
@@ -268,7 +268,7 @@ public final class ClusterRecalcSupport {
             int maxChunkZ = Math.floorDiv(bounds.maxZ(), 16);
             for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
                 for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-                    pendingChunks.enqueue(ChunkPos.toLong(chunkX, chunkZ));
+                    pendingChunks.enqueue(ChunkPos.pack(chunkX, chunkZ));
                 }
             }
             totalChunks = pendingChunks.size();
@@ -280,12 +280,12 @@ public final class ClusterRecalcSupport {
                 long chunkKey = pendingChunks.dequeueLong();
                 scannedChunks++;
                 chunks++;
-                WorldChunk chunk = loadedChunk(world, ChunkPos.getPackedX(chunkKey), ChunkPos.getPackedZ(chunkKey));
+                LevelChunk chunk = loadedChunk(world, ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey));
                 if (chunk == null) {
                     total.skipUnloadedChunk();
                     continue;
                 }
-                chunk.forEachBlockMatchingPredicate(
+                chunk.findBlocks(
                         state -> state.getBlock() instanceof ClusterRebuildableBlock && filter.test(state.getBlock()),
                         (pos, state) -> {
                             if (bounds.contains(pos) && !processed.contains(pos)) {
@@ -298,8 +298,8 @@ public final class ClusterRecalcSupport {
             int handled = 0;
             int clusters = 0;
             while (handled < candidateBudget && !candidates.isEmpty()) {
-                BlockPos pos = BlockPos.fromLong(candidates.dequeueLong());
-                if (!processed.contains(pos) && world.isChunkLoaded(pos)) {
+                BlockPos pos = BlockPos.of(candidates.dequeueLong());
+                if (!processed.contains(pos) && world.isLoaded(pos)) {
                     // A player may have replaced this candidate since the chunk was scanned.
                     ScanOutcome outcome = recalcAt(world, pos, processed, filter);
                     total.add(outcome);

@@ -7,7 +7,7 @@ import java.lang.reflect.Field;
 import java.util.Map;
 import java.util.Queue;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 
 /** Additional, allocation-free terrain checks for the locally supported Sodium renderer. */
 public final class TerrainGuard {
@@ -22,7 +22,7 @@ public final class TerrainGuard {
     private TerrainGuard() {}
 
     /** Called only on the render thread; vanilla eligibility checks remain the caller's responsibility. */
-    public static String unavailableReason(MinecraftClient client) {
+    public static String unavailableReason(Minecraft client) {
         if (!ACCESS.installed) return null;
         if (ACCESS.failure != null) return ACCESS.failure;
         if (accessFailed) return CONTRACT_FAILED;

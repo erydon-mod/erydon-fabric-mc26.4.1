@@ -8,7 +8,7 @@ tasks.register('verifyEktabron', JavaExec) {
             .map { it.toBoolean() }.getOrElse(false)
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotClient'
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     maxHeapSize = '3G'
     doFirst {
         def root = fixture.get().asFile
@@ -40,10 +40,9 @@ tasks.register('verifyEktabron', JavaExec) {
                 throw new GradleException('erydon.ektabron.testMods must name existing optimizer JARs')
             }
             systemProperty 'fabric.addMods', mods.collect { it.absolutePath }.join(File.pathSeparator)
-            systemProperty 'fabric.remapClasspathFile', file('.gradle/loom-cache/remapClasspath.txt').absolutePath
         }
         def gameJar = classpath.files.find { candidate ->
-            if (!candidate.name.startsWith('minecraft-merged-') || !candidate.name.endsWith('.jar')) return false
+            if (!candidate.name.startsWith('minecraft-') || !candidate.name.endsWith('.jar')) return false
             def archive = new java.util.jar.JarFile(candidate)
             try { return archive.getEntry('net/minecraft/client/main/Main.class') != null }
             finally { archive.close() }

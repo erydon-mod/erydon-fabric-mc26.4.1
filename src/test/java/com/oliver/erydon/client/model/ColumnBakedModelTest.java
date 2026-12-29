@@ -79,6 +79,6 @@ class ColumnBakedModelTest {
         assertEquals("pillar", ColumnComponents.capitalSuffix(ColumnBlock.CapitalStyle.NONE, GOTHIC));
         assertEquals("capital", ColumnComponents.capitalSuffix(ColumnBlock.CapitalStyle.GEORGIAN, GOTHIC));
         assertEquals("capital", ColumnComponents.capitalSuffix(ColumnBlock.CapitalStyle.GUILLOCHE, GOTHIC));
-        assertEquals("guilloche", ColumnBlock.CapitalStyle.GUILLOCHE.asString());
+        assertEquals("guilloche", ColumnBlock.CapitalStyle.GUILLOCHE.getSerializedName());
     }
 }

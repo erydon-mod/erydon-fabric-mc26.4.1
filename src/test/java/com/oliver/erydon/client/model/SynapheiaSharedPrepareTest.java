@@ -4,14 +4,14 @@ import static com.oliver.erydon.client.TestResourcePacks.info;
 
 import com.oliver.erydon.client.pom.ErydonCuPomFamilyDiscovery;
 import com.oliver.erydon.mixin.client.ActiveResourceManagerAccessor;
-import net.minecraft.resource.DirectoryResourcePack;
-import net.minecraft.resource.LifecycledResourceManager;
-import net.minecraft.resource.LifecycledResourceManagerImpl;
-import net.minecraft.resource.ReloadableResourceManagerImpl;
-import net.minecraft.resource.Resource;
-import net.minecraft.resource.ResourcePack;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.packs.PathPackResources;
+import net.minecraft.server.packs.resources.CloseableResourceManager;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.server.packs.resources.ReloadableResourceManager;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -78,7 +78,7 @@ class SynapheiaSharedPrepareTest {
                     + "method=repeat\nwidth=6\nheight=6\ntiles=36-71\npriority=999\n");
             Files.writeString(rules.resolve("bad.properties"), "\ufeffmethod=fixed\nmatchBlocks=minecraft:glass\n");
         }
-        try (var manager = new CountingManager(List.of(nativePack, new DirectoryResourcePack(info("other"), root)))) {
+        try (var manager = new CountingManager(List.of(nativePack, new PathPackResources(info("other"), root)))) {
             var reference = ErydonCuPomFamilyDiscovery.discover(manager);
             var prepared = SynapheiaManifest.load(manager, true);
             assertEquals(List.of("synapheia/erydon", "synapheia/erydon"), manager.searches);
@@ -86,7 +86,7 @@ class SynapheiaSharedPrepareTest {
             assertEquals(1, prepared.rules().size());
             var rule = prepared.rules().get(0);
             assertEquals("native", rule.sourcePack());
-            assertEquals(Identifier.of("minecraft", "optifine/ctm/stone/0"), rule.tiles().get(0));
+            assertEquals(Identifier.fromNamespaceAndPath("minecraft", "optifine/ctm/stone/0"), rule.tiles().get(0));
             assertEquals(reference, ErydonCuPomFamilyDiscovery.discover(manager));
             assertEquals(2, manager.opens.get());
         }
@@ -98,7 +98,7 @@ class SynapheiaSharedPrepareTest {
         var rule = root.resolve("assets/minecraft/synapheia/erydon/stone/bad.properties");
         Files.createDirectories(rule.getParent());
         Files.writeString(rule, "\ufeffmethod=repeat\n");
-        try (var manager = new CountingManager(List.of(new DirectoryResourcePack(info("invalid"), root)))) {
+        try (var manager = new CountingManager(List.of(new PathPackResources(info("invalid"), root)))) {
             var failure = assertThrows(IllegalStateException.class, () -> SynapheiaManifest.load(manager));
             assertTrue(failure.getMessage().contains("minecraft:synapheia/erydon/stone/bad.properties"));
         }
@@ -125,49 +125,49 @@ class SynapheiaSharedPrepareTest {
             var reference = ErydonCuPomFamilyDiscovery.discover(manager);
             var tiles = SynapheiaManifest.load(manager, true).rules().get(0).tiles();
             for (int i = 0; i < 36; i++) {
-                assertEquals(Identifier.of(i == 2 ? "other" : "minecraft", "optifine/ctm/stone/" + i), tiles.get(i));
+                assertEquals(Identifier.fromNamespaceAndPath(i == 2 ? "other" : "minecraft", "optifine/ctm/stone/" + i), tiles.get(i));
             }
             assertEquals(reference, ErydonCuPomFamilyDiscovery.discover(manager));
         }
     }
 
-    private ResourcePack pack(String name, String tiles) throws IOException {
+    private PackResources pack(String name, String tiles) throws IOException {
         Path root = packs.resolve(name);
         Path rule = root.resolve("assets/minecraft/synapheia/erydon/stone/stone.properties");
         Files.createDirectories(rule.getParent());
         Files.writeString(rule, "matchBlocks=erydon:aganite_block\nmethod=repeat\nwidth=6\nheight=6\ntiles=" + tiles + "\n");
-        return new DirectoryResourcePack(info(name), root);
+        return new PathPackResources(info(name), root);
     }
 
-    private static final class CountingManager extends LifecycledResourceManagerImpl {
+    private static final class CountingManager extends MultiPackResourceManager {
         final AtomicInteger opens = new AtomicInteger();
         final List<String> searches = new java.util.ArrayList<>();
 
-        CountingManager(List<ResourcePack> packs) {
-            super(ResourceType.CLIENT_RESOURCES, packs);
+        CountingManager(List<PackResources> packs) {
+            super(PackType.CLIENT_RESOURCES, packs);
         }
 
-        @Override public Map<Identifier, Resource> findResources(String prefix, Predicate<Identifier> filter) {
+        @Override public Map<Identifier, Resource> listResources(String prefix, net.minecraft.server.packs.resources.ResourceManager.Selector filter) {
             searches.add(prefix);
             Map<Identifier, Resource> counted = new LinkedHashMap<>();
-            super.findResources(prefix, filter).forEach((id, resource) ->
-                    counted.put(id, new Resource(resource.getPack(), () -> {
+            super.listResources(prefix, filter).forEach((id, resource) ->
+                    counted.put(id, new Resource(resource.source(), () -> {
                         opens.incrementAndGet();
-                        return resource.getInputStream();
+                        return resource.open();
                     })));
             return counted;
         }
     }
 
-    private static final class AtlasManager extends ReloadableResourceManagerImpl implements ActiveResourceManagerAccessor {
-        LifecycledResourceManager active;
+    private static final class AtlasManager extends ReloadableResourceManager implements ActiveResourceManagerAccessor {
+        CloseableResourceManager active;
 
-        AtlasManager(LifecycledResourceManager active) {
-            super(ResourceType.CLIENT_RESOURCES);
+        AtlasManager(CloseableResourceManager active) {
+            super(PackType.CLIENT_RESOURCES);
             this.active = active;
         }
 
-        @Override public LifecycledResourceManager erydon$activeManager() {
+        @Override public CloseableResourceManager erydon$activeManager() {
             return active;
         }
     }

@@ -1,11 +1,10 @@
 package com.oliver.erydon.client.config;
 
 import com.oliver.erydon.ErydonConfig;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.network.chat.Component;
 
 import java.util.function.IntConsumer;
 
@@ -21,7 +20,7 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
     }
 
     private ErydonTooltipConfigScreen(Screen parent, boolean tooltipsEnabled, int tooltipDelayMs) {
-        super(Text.translatable("screen.erydon.tooltips.title"));
+        super(Component.translatable("screen.erydon.tooltips.title"));
         this.parent = parent;
         this.tooltipsEnabled = tooltipsEnabled;
         this.tooltipDelayMs = ErydonConfig.clampTooltipDelay(tooltipDelayMs);
@@ -36,23 +35,23 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
         int buttonY = panelTop + ErydonConfigUi.FORM_PANEL_HEIGHT - 29;
         int buttonWidth = (contentWidth - 16) / 3;
 
-        addDrawableChild(new ErydonConfigUi.Button(
+        addRenderableWidget(new ErydonConfigUi.Button(
                 contentLeft,
                 panelTop + 78,
                 112,
                 20,
-                Text.translatable(tooltipsEnabled ? "button.erydon.tooltips_on" : "button.erydon.tooltips_off"),
+                Component.translatable(tooltipsEnabled ? "button.erydon.tooltips_on" : "button.erydon.tooltips_off"),
                 64,
                 84,
                 button -> {
-                    if (client != null) {
-                        client.setScreen(new ErydonTooltipConfigScreen(parent, !tooltipsEnabled, currentDelayMs()));
+                    if (minecraft != null) {
+                        minecraft.gui.setScreen(new ErydonTooltipConfigScreen(parent, !tooltipsEnabled, currentDelayMs()));
                     }
                 }
         ));
 
         if (tooltipsEnabled) {
-            tooltipDelaySlider = addDrawableChild(new TooltipDelaySlider(
+            tooltipDelaySlider = addRenderableWidget(new TooltipDelaySlider(
                     contentLeft,
                     panelTop + 116,
                     contentWidth,
@@ -60,32 +59,32 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
                     tooltipDelayMs,
                     value -> this.tooltipDelayMs = value
             ));
-            tooltipDelaySlider.setTooltip(Tooltip.of(description()));
+            tooltipDelaySlider.setTooltip(Tooltip.create(description()));
         }
 
-        addDrawableChild(new ErydonConfigUi.Button(contentLeft, buttonY, buttonWidth, 20, Text.translatable("button.erydon.reset"), 16, 42, button -> {
-            if (client != null) {
-                client.setScreen(new ErydonTooltipConfigScreen(parent, true, ErydonConfig.DEFAULT_TOOLTIP_DELAY_MS));
+        addRenderableWidget(new ErydonConfigUi.Button(contentLeft, buttonY, buttonWidth, 20, Component.translatable("button.erydon.reset"), 16, 42, button -> {
+            if (minecraft != null) {
+                minecraft.gui.setScreen(new ErydonTooltipConfigScreen(parent, true, ErydonConfig.DEFAULT_TOOLTIP_DELAY_MS));
             }
         }).withStyle(ErydonConfigUi.Button.Style.QUIET));
 
-        addDrawableChild(new ErydonConfigUi.Button(
+        addRenderableWidget(new ErydonConfigUi.Button(
                 contentLeft + buttonWidth + 8,
                 buttonY,
                 buttonWidth,
                 20,
-                Text.translatable("gui.cancel"),
+                Component.translatable("gui.cancel"),
                 146,
                 172,
-                button -> close()
+                button -> onClose()
         ));
 
-        addDrawableChild(new ErydonConfigUi.Button(
+        addRenderableWidget(new ErydonConfigUi.Button(
                 contentLeft + (buttonWidth + 8) * 2,
                 buttonY,
                 buttonWidth,
                 20,
-                Text.translatable("gui.done"),
+                Component.translatable("gui.done"),
                 188,
                 306,
                 button -> saveAndClose()
@@ -93,10 +92,11 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX(), mouseY = context.mouseY();
         ErydonConfigUi.drawBlackBackground(context, width, height);
         drawPanel(context);
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context);
         int left = ErydonConfigUi.panelLeft(width) + 24;
         int top = ErydonConfigUi.panelTop(height, ErydonConfigUi.FORM_PANEL_HEIGHT);
         int contentWidth = ErydonConfigUi.panelWidth(width) - 48;
@@ -105,23 +105,23 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
             if (mouseY >= descriptionTop && mouseY < descriptionBottom(top)
                     && ErydonConfigUi.wrap(description().getString(), contentWidth,
                     ErydonConfigUi.DESCRIPTION_TEXT_SCALE).size() > descriptionLines(top)) {
-                context.drawOrderedTooltip(textRenderer, textRenderer.wrapLines(description(), contentWidth), mouseX, mouseY);
+                context.setTooltipForNextFrame(font, font.split(description(), contentWidth), mouseX, mouseY);
             } else if (saveFailed && mouseY >= statusTop(top)
                     && mouseY < statusTop(top) + ErydonConfigUi.STATUS_STRIP_HEIGHT) {
-                context.drawOrderedTooltip(textRenderer, textRenderer.wrapLines(
-                        Text.translatable("message.erydon.config.status.save_failed"), contentWidth), mouseX, mouseY);
+                context.setTooltipForNextFrame(font, font.split(
+                        Component.translatable("message.erydon.config.status.save_failed"), contentWidth), mouseX, mouseY);
             }
         }
     }
 
     @Override
-    public void close() {
-        if (client != null) {
-            client.setScreen(parent);
+    public void onClose() {
+        if (minecraft != null) {
+            minecraft.gui.setScreen(parent);
         }
     }
 
-    private void drawPanel(DrawContext context) {
+    private void drawPanel(GuiGraphicsExtractor context) {
         int left = ErydonConfigUi.panelLeft(width);
         int top = ErydonConfigUi.panelTop(height, ErydonConfigUi.FORM_PANEL_HEIGHT);
         int right = left + ErydonConfigUi.panelWidth(width);
@@ -134,7 +134,7 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
         if (saveFailed) {
             ErydonConfigUi.drawStatusStrip(
                     context,
-                    Text.translatable("message.erydon.config.status.save_failed"),
+                    Component.translatable("message.erydon.config.status.save_failed"),
                     contentLeft,
                     statusTop(top),
                     right - contentLeft - 24,
@@ -142,18 +142,18 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
             );
         }
 
-        context.drawText(
-                textRenderer,
-                ErydonConfigUi.cinzel(Text.translatable("option.erydon.tooltips_enabled")),
+        context.text(
+                font,
+                ErydonConfigUi.cinzel(Component.translatable("option.erydon.tooltips_enabled")),
                 contentLeft,
                 top + 64,
                 ErydonConfigUi.TEXT_COLOR,
                 false
         );
         if (tooltipsEnabled) {
-            context.drawText(
-                    textRenderer,
-                    ErydonConfigUi.cinzel(Text.translatable("option.erydon.tooltip_delay")),
+            context.text(
+                    font,
+                    ErydonConfigUi.cinzel(Component.translatable("option.erydon.tooltip_delay")),
                     contentLeft,
                     top + 106,
                     ErydonConfigUi.TEXT_COLOR,
@@ -161,7 +161,7 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
             );
             ErydonConfigUi.drawWrappedScaledText(
                     context,
-                    Text.translatable("option.erydon.tooltip_delay.description"),
+                    Component.translatable("option.erydon.tooltip_delay.description"),
                     contentLeft,
                     top + 140,
                     right - contentLeft - 24,
@@ -172,7 +172,7 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
         } else {
             ErydonConfigUi.drawWrappedScaledText(
                     context,
-                    Text.translatable("option.erydon.tooltips_disabled.description"),
+                    Component.translatable("option.erydon.tooltips_disabled.description"),
                     contentLeft,
                     top + 112,
                     right - contentLeft - 24,
@@ -183,8 +183,8 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
         }
     }
 
-    private Text description() {
-        return Text.translatable(tooltipsEnabled ? "option.erydon.tooltip_delay.description"
+    private Component description() {
+        return Component.translatable(tooltipsEnabled ? "option.erydon.tooltip_delay.description"
                 : "option.erydon.tooltips_disabled.description");
     }
 
@@ -198,13 +198,13 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
 
     private int descriptionLines(int panelTop) {
         int available = descriptionBottom(panelTop) - panelTop - (tooltipsEnabled ? 140 : 112);
-        return Math.max(1, 1 + (available - textRenderer.fontHeight)
+        return Math.max(1, 1 + (available - font.lineHeight)
                 / ErydonConfigUi.lineHeight(ErydonConfigUi.DESCRIPTION_TEXT_SCALE));
     }
 
-    @Override public Text getNarratedTitle() {
-        var narration = super.getNarratedTitle().copy().append(". ").append(description());
-        if (saveFailed) narration.append(". ").append(Text.translatable("message.erydon.config.status.save_failed"));
+    @Override public Component getNarrationMessage() {
+        var narration = super.getNarrationMessage().copy().append(". ").append(description());
+        if (saveFailed) narration.append(". ").append(Component.translatable("message.erydon.config.status.save_failed"));
         return narration;
     }
 
@@ -218,7 +218,7 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
                 currentDelayMs(),
                 ErydonConfig.clientSettings().highPolish()
         ))) {
-            close();
+            onClose();
         } else {
             saveFailed = true;
         }
@@ -229,7 +229,7 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
         private final IntConsumer changeListener;
 
         private TooltipDelaySlider(int x, int y, int width, int height, int delayMs, IntConsumer changeListener) {
-            super(x, y, width, height, Text.empty(), normalizedValue(delayMs));
+            super(x, y, width, height, Component.empty(), normalizedValue(delayMs));
             this.delayMs = ErydonConfig.clampTooltipDelay(delayMs);
             this.changeListener = changeListener;
             updateMessage();
@@ -241,13 +241,13 @@ public final class ErydonTooltipConfigScreen extends ErydonConfigUi.PanelScreen 
 
         @Override
         protected void updateMessage() {
-            setMessage(Text.translatable("option.erydon.tooltip_delay.value", delayMs));
+            setMessage(Component.translatable("option.erydon.tooltip_delay.value", delayMs));
         }
 
         @Override
         protected void applyValue() {
             int rawValue = (int) Math.round(value * ErydonConfig.MAX_TOOLTIP_DELAY_MS);
-            delayMs = MathHelper.clamp(
+            delayMs = Math.clamp(
                     Math.round((float) rawValue / ErydonConfig.TOOLTIP_DELAY_STEP_MS) * ErydonConfig.TOOLTIP_DELAY_STEP_MS,
                     ErydonConfig.MIN_TOOLTIP_DELAY_MS,
                     ErydonConfig.MAX_TOOLTIP_DELAY_MS

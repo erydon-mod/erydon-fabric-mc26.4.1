@@ -2,34 +2,27 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.LayerVerticalBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.model.SpriteFinder;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.sprite.SpriteFinder;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.fabricmc.fabric.impl.client.indigo.renderer.mesh.EncodingFormat;
 import net.fabricmc.fabric.impl.client.indigo.renderer.mesh.MutableQuadViewImpl;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.enums.DoorHinge;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedModelManager;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.EmptyBlockView;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.model.ModelManager;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -52,34 +45,43 @@ public final class GeorgianWindowRenderingLaunchChecks {
     private static final double FIXED_FRAME_DEPTH = 4.0 / 16;
 
     public static void run(WindowFrenchGeorgianBlock block) throws Exception {
-        if (RendererAccess.INSTANCE.getRenderer() == null) RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
-        Field singleton = field(MinecraftClient.class, "instance");
+        try {
+            Renderer.get();
+        } catch (UnsupportedOperationException missingRenderer) {
+            Renderer.register(IndigoRenderer.INSTANCE);
+        }
+        Field singleton = field(Minecraft.class, "instance");
         Object previous = singleton.get(null);
-        try (SpriteContents contents = new SpriteContents(Identifier.of("erydon", "window_probe"),
-                new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE)) {
-            Sprite sprite = new Sprite(Identifier.of("erydon", "window_probe_atlas"), contents, 64, 64, 16, 32) {};
+        try (SpriteContents contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "window_probe"),
+                new FrameSize(16, 16), new NativeImage(16, 16, false))) {
+            TextureAtlasSprite sprite = new TextureAtlasSprite(Identifier.fromNamespaceAndPath("erydon", "window_probe_atlas"), contents, 64, 64, 16, 32, 0) {};
             Lookup models = new Lookup();
-            Map<BakedModel, Identifier> ids = new IdentityHashMap<>();
+            Map<ErydonModel, Identifier> ids = new IdentityHashMap<>();
             for (String suffix : WindowFrenchGeorgianBakedModel.MODEL_SUFFIXES) {
                 Identifier id = WindowFrenchGeorgianBakedModel.modelId("aganite_window_french_georgian", suffix);
-                BakedModel model = component(suffix, sprite);
+                ErydonModel model = component(suffix, sprite);
                 models.put(id, model); ids.put(model, id);
                 ids.put(WindowBottomRail.georgianRow(model, false), id);
             }
-            BakedModel wrapped = models.values().iterator().next();
+            ErydonModel wrapped = models.values().iterator().next();
             models.put(WindowArchBakedModel.MIRROR_MATERIAL_MODEL, wrapped);
-            MinecraftClient client = allocate(MinecraftClient.class);
-            BakedModelManager manager = allocate(BakedModelManager.class);
-            field(BakedModelManager.class, "models").set(manager, models);
-            field(BakedModelManager.class, "missingModel").set(manager, wrapped);
-            field(MinecraftClient.class, "bakedModelManager").set(client, manager);
+            Minecraft client = allocate(Minecraft.class);
+            ModelManager manager = allocate(ModelManager.class);
+            Map<Object, Identifier> keys = new IdentityHashMap<>();
+            field(ModelManager.class, "extraModels").set(manager, new HashMap<Object, ErydonModel>() {
+                @Override public ErydonModel get(Object key) {
+                    return models.get(keys.get(key));
+                }
+            });
+            field(Minecraft.class, "modelManager").set(client, manager);
+            registerWindowModels(models, keys);
             singleton.set(null, client);
             var renderer = new WindowFrenchGeorgianBakedModel(wrapped, "aganite_window_french_georgian", false);
             List<Identifier> fabric = new ArrayList<>();
             BlockState[] renderedState = {null};
             var transforms = new ArrayDeque<RenderContext.QuadTransform>();
-            var mesh = IndigoRenderer.INSTANCE.meshBuilder();
-            var delegate = mesh.getEmitter();
+            var mesh = IndigoRenderer.INSTANCE.mutableMesh();
+            var delegate = mesh.emitter();
             var emitter = new MutableQuadViewImpl() {
                 { data = new int[EncodingFormat.TOTAL_STRIDE]; clear(); }
                 @Override public void emitDirectly() {
@@ -87,7 +89,7 @@ public final class GeorgianWindowRenderingLaunchChecks {
                     delegate.copyFrom(this).emit();
                 }
             };
-            var material = IndigoRenderer.INSTANCE.materialFinder().find();
+
             SpriteFinder finder = (SpriteFinder) Proxy.newProxyInstance(SpriteFinder.class.getClassLoader(),
                     new Class<?>[]{SpriteFinder.class}, (proxy, method, args) -> sprite);
             RenderContext context = (RenderContext) Proxy.newProxyInstance(RenderContext.class.getClassLoader(),
@@ -102,53 +104,55 @@ public final class GeorgianWindowRenderingLaunchChecks {
                                 transforms.push(transform);
                             }
                             case "popTransform" -> transforms.pop();
-                            case "fallbackConsumer" -> { return (Consumer<BakedModel>) model -> {
+                            case "fallbackConsumer" -> { return TestModelBaker.consumer(model -> {
                                 fabric.add(ids.get(model));
                                 for (int face = -1; face < 6; face++) {
                                     Direction side = face < 0 ? null : Direction.values()[face];
-                                    for (BakedQuad quad : model.getQuads(renderedState[0], side, Random.create(0)))
-                                        emitter.fromVanilla(quad, material, side).emit();
+                                    for (GeometryQuad quad : model.getQuads(renderedState[0], side, RandomSource.create(0)))
+                                        emitter.fromBakedQuad(quad.baked()).cullFace(side).emit();
                                 }
-                            }; }
+                            }); }
                             default -> throw new AssertionError("Unexpected render context call " + method.getName());
                         }
                         return null;
                     });
             Map<FrameKey, List<FrameQuad>> fabricFrames = new HashMap<>();
-            var alignmentLayer = new LayerVerticalBlock(net.minecraft.block.Block.Settings.copy(Blocks.STONE));
+            var alignmentLayer = new LayerVerticalBlock(net.minecraft.world.level.block.Block.Properties.ofFullCopy(Blocks.STONE)
+                    .setId(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BLOCK,
+                            Identifier.fromNamespaceAndPath("erydon", "alignment_probe"))));
             int alignedFrames = 0, outwardSills = 0;
             var neighbours = new HashMap<BlockPos, BlockState>();
-            var view = (BlockRenderView) Proxy.newProxyInstance(BlockRenderView.class.getClassLoader(),
-                    new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> {
+            var view = (BlockAndTintGetter) Proxy.newProxyInstance(BlockAndTintGetter.class.getClassLoader(),
+                    new Class<?>[]{BlockAndTintGetter.class}, (proxy, method, args) -> {
                         if (method.getName().equals("getBlockState"))
-                            return neighbours.getOrDefault(args[0], Blocks.AIR.getDefaultState());
+                            return neighbours.getOrDefault(args[0], Blocks.AIR.defaultBlockState());
                         throw new AssertionError(method.getName());
                     });
             int checked = 0, previews = 0;
-            for (Layout row : rows()) for (BlockState state : block.getStateManager().getStates()) {
+            for (Layout row : rows()) for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 arrange(neighbours, state, row);
-                require(layout(state, view, BlockPos.ORIGIN).equals(row), "Wrong Georgian neighbour layout " + row);
+                require(layout(state, view, BlockPos.ZERO).equals(row), "Wrong Georgian neighbour layout " + row);
                 renderedState[0] = state;
                 models.lookups.clear();
-                List<BakedQuad> actual = renderer.getQuads(state, row, null, Random.create(0));
+                List<GeometryQuad> actual = renderer.getQuads(state, row, null, RandomSource.create(0));
                 List<Identifier> axiom = List.copyOf(models.lookups);
                 if (row.piece() == Piece.UPPER_SINGLE && row.bottom()) {
-                    same(actual, renderer.getQuads(state, null, Random.create(0)));
+                    same(actual, renderer.getQuads(state, null, RandomSource.create(0)));
                     for (Direction side : Direction.values())
-                        same(renderer.getQuads(state, row, side, Random.create(0)), renderer.getQuads(state, side, Random.create(0)));
+                        same(renderer.getQuads(state, row, side, RandomSource.create(0)), renderer.getQuads(state, side, RandomSource.create(0)));
                     previews++;
                 }
-                boolean clearCentre = state.get(CORNER) == Corner.NONE && state.get(OPEN)
+                boolean clearCentre = state.getValue(CORNER) == Corner.NONE && state.getValue(OPEN)
                         && row.piece() == Piece.LOWER_MULTI_MID && !expectedSillVisible(state, row);
                 require(actual.isEmpty() == clearCentre, "A window disappeared or a lower centre retained geometry: " + state);
                 fabric.clear();
-                renderer.emitBlockQuads(view, state, BlockPos.ORIGIN, () -> Random.create(0), context);
+                renderer.emitBlockQuads(view, state, BlockPos.ZERO, () -> RandomSource.create(0), context);
                 require(transforms.isEmpty(), "Georgian rendering leaked a transform");
                 List<float[]> emitted = new ArrayList<>();
                 List<float[]> emittedUvs = new ArrayList<>();
                 List<Direction> emittedFaces = new ArrayList<>();
                 List<Integer> emittedTints = new ArrayList<>();
-                mesh.build().forEach(quad -> {
+                TestModelBaker.drain(mesh).forEach(quad -> {
                     float[] positions = new float[12];
                     for (int vertex = 0; vertex < 4; vertex++) {
                         positions[vertex * 3] = quad.x(vertex);
@@ -163,51 +167,51 @@ public final class GeorgianWindowRenderingLaunchChecks {
                     }
                     emittedUvs.add(uvs);
                     emittedFaces.add(quad.lightFace());
-                    emittedTints.add(quad.colorIndex());
+                    emittedTints.add(quad.tintIndex());
                 });
                 List<Identifier> expected = expected(state, row);
                 require(fabric.equals(expected), "Fabric selected wrong components: " + state + " " + fabric);
                 require(axiom.equals(expected), "Axiom selected different components: " + state + " " + axiom);
-                if (state.get(CORNER) != Corner.NONE && (!state.get(OPEN) || row.piece().single() == Piece.UPPER_SINGLE)
-                        && !row.bottom() && state.get(SILL_SIDE) == SillSide.OUTWARD
-                        && state.get(GLASS) == com.oliver.erydon.block.WindowArchBlock.Glass.NORMAL) {
+                if (state.getValue(CORNER) != Corner.NONE && (!state.getValue(OPEN) || row.piece().single() == Piece.UPPER_SINGLE)
+                        && !row.bottom() && state.getValue(SILL_SIDE) == SillSide.OUTWARD
+                        && state.getValue(GLASS) == com.oliver.erydon.block.WindowArchBlock.Glass.NORMAL) {
                     oneWideCornerGeometry(state, models, expected, actual, emitted);
                 }
                 boolean[] sourcePanes = sillGeometryAndUnchangedFrame(renderer, state, row, actual, expected, models,
                         emitted, emittedUvs, emittedFaces, fabricFrames);
                 fabricAxiomParity(state, actual, emitted, emittedUvs, emittedFaces, emittedTints, sourcePanes);
                 if (bottomRail(state, row)) WindowBottomRailLaunchChecks.check(state, row.piece(), actual,
-                        renderer.getQuads(state, layout(row.piece(), false), null, Random.create(0)));
-                if (state.get(CORNER) == Corner.NONE) {
-                    if (!state.get(OPEN)) {
+                        renderer.getQuads(state, layout(row.piece(), false), null, RandomSource.create(0)));
+                if (state.getValue(CORNER) == Corner.NONE) {
+                    if (!state.getValue(OPEN)) {
                         // Closing a wide run retains the exact one-wide appearance from 1.5.44,
                         // including the culled buckets consumed by Axiom and ordinary rendering.
-                        same(actual, renderer.getQuads(state, layout(row.piece().single(), row.bottom()), null, Random.create(0)));
+                        same(actual, renderer.getQuads(state, layout(row.piece().single(), row.bottom()), null, RandomSource.create(0)));
                         for (Direction side : Direction.values()) {
-                            same(renderer.getQuads(state, row, side, Random.create(0)),
-                                    renderer.getQuads(state, layout(row.piece().single(), row.bottom()), side, Random.create(0)));
+                            same(renderer.getQuads(state, row, side, RandomSource.create(0)),
+                                    renderer.getQuads(state, layout(row.piece().single(), row.bottom()), side, RandomSource.create(0)));
                         }
                     } else {
                         openStraightGeometry(renderer, state, row, models.get(WindowFrenchGeorgianBakedModel.modelId(
                                 "aganite_window_french_georgian", "sill")));
                     }
-                } else if (state.get(OPEN) && !row.bottom()) {
+                } else if (state.getValue(OPEN) && !row.bottom()) {
                     int postStart = actual.size() - 6;
                     require(postStart >= 0, "Missing corner mullion");
                     if (row.piece().single() == Piece.LOWER_SINGLE)
                         require(postStart == 0, "Open lower corner retained leaf/frame/glass geometry");
-                    for (BakedQuad quad : actual.subList(0, postStart)) {
+                    for (GeometryQuad quad : actual.subList(0, postStart)) {
                         for (int vertex = 0; vertex < 4; vertex++)
-                            require(Float.intBitsToFloat(quad.getVertexData()[vertex * 8 + 1]) >= 4.846 / 16,
+                            require(Float.intBitsToFloat(quad.getVertices()[vertex * 8 + 1]) >= 4.846 / 16,
                                     "An open corner retained geometry below its fixed fanlight");
                     }
                     double halfPost = FIXED_FRAME_DEPTH / 2;
-                    double x = state.get(CORNER) == Corner.LEFT ? halfPost : 1 - halfPost;
-                    double[] centre = rotate(x, halfPost, state.get(FACING));
+                    double x = state.getValue(CORNER) == Corner.LEFT ? halfPost : 1 - halfPost;
+                    double[] centre = rotate(x, halfPost, state.getValue(FACING));
                     double minX = 1, maxX = 0, minZ = 1, maxZ = 0;
-                    for (BakedQuad quad : actual.subList(postStart, actual.size())) {
-                        require(quad.getColorIndex() == -1, "Corner mullion retained glass or lead");
-                        int[] data = quad.getVertexData();
+                    for (GeometryQuad quad : actual.subList(postStart, actual.size())) {
+                        require(quad.getTintIndex() == -1, "Corner mullion retained glass or lead");
+                        int[] data = quad.getVertices();
                         for (int vertex = 0; vertex < 4; vertex++) {
                             float px = Float.intBitsToFloat(data[vertex * 8]);
                             float pz = Float.intBitsToFloat(data[vertex * 8 + 2]);
@@ -221,12 +225,12 @@ public final class GeorgianWindowRenderingLaunchChecks {
                                     && Math.abs(maxZ - minZ - FIXED_FRAME_DEPTH) <= .000002,
                             "Corner post did not fill its four-by-four-pixel square");
                 }
-                if (state.get(OPEN) && row.piece().single() == Piece.UPPER_SINGLE) {
+                if (state.getValue(OPEN) && row.piece().single() == Piece.UPPER_SINGLE) {
                     fixedFrameSurfaces(state, row, actual, emitted);
                 }
-                if (!state.get(OPEN) && state.get(CORNER) == Corner.NONE && state.get(HINGE) == DoorHinge.LEFT
-                        && state.get(GLASS) == com.oliver.erydon.block.WindowArchBlock.Glass.NORMAL
-                        && state.get(SILL_SIDE) == SillSide.OUTWARD
+                if (!state.getValue(OPEN) && state.getValue(CORNER) == Corner.NONE && state.getValue(HINGE) == DoorHingeSide.LEFT
+                        && state.getValue(GLASS) == com.oliver.erydon.block.WindowArchBlock.Glass.NORMAL
+                        && state.getValue(SILL_SIDE) == SillSide.OUTWARD
                         && (row.piece() == Piece.LOWER_SINGLE || row.piece() == Piece.UPPER_SINGLE)) {
                     if (!row.bottom()) {
                         fixedLayerPlaneAlignment(state, alignmentLayer, actual, emitted);
@@ -242,38 +246,39 @@ public final class GeorgianWindowRenderingLaunchChecks {
             require(alignedFrames == 8 && outwardSills == 4, "Missing Georgian layer-plane/sill facing cases");
             System.out.println("ERYDON_GEORGIAN_FRAME_DEPTH_OK alignedFrames=" + alignedFrames
                     + " outwardSills=" + outwardSills + " fixedDepth=4px cornerPost=4x4px Fabric+Axiom=bothPlanes");
-            var arch = (com.oliver.erydon.block.WindowArchBlock) net.minecraft.registry.Registries.BLOCK.get(
-                    Identifier.of("erydon", "aganite_window_arch"));
+            var arch = (com.oliver.erydon.block.WindowArchBlock) net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(
+                    Identifier.fromNamespaceAndPath("erydon", "aganite_window_arch"));
             for (String suffix : WindowArchBakedModel.MODEL_SUFFIXES) {
                 Identifier id = WindowArchBakedModel.modelId("aganite_window_arch", suffix);
-                BakedModel model = component("arch", suffix, sprite);
+                ErydonModel model = component("arch", suffix, sprite);
                 models.put(id, model); ids.put(model, id);
             }
+            registerWindowModels(models, keys);
             var archRenderer = new WindowArchBakedModel(wrapped);
             int archChecked = 0;
-            for (BlockState state : arch.getStateManager().getStates()) {
+            for (BlockState state : arch.getStateDefinition().getPossibleStates()) {
                 renderedState[0] = state;
                 models.lookups.clear();
-                List<BakedQuad> actual = archRenderer.getQuads(state, null, Random.create(0));
+                List<GeometryQuad> actual = archRenderer.getQuads(state, null, RandomSource.create(0));
                 List<Identifier> axiom = List.copyOf(models.lookups);
-                if (!state.get(com.oliver.erydon.block.WindowArchBlock.SILL_ENABLED)
-                        && !state.get(com.oliver.erydon.block.WindowArchBlock.SILL)) {
-                    BlockState frameOnly = state.with(com.oliver.erydon.block.WindowArchBlock.SILL, false)
-                            .with(com.oliver.erydon.block.WindowArchBlock.SILL_ENABLED, true);
-                    sameWithBottomCaps(actual, archRenderer.getQuads(frameOnly, null, Random.create(0)));
-                    for (Direction side : Direction.values()) sameWithBottomCaps(archRenderer.getQuads(state, side, Random.create(0)),
-                            archRenderer.getQuads(frameOnly, side, Random.create(0)));
+                if (!state.getValue(com.oliver.erydon.block.WindowArchBlock.SILL_ENABLED)
+                        && !state.getValue(com.oliver.erydon.block.WindowArchBlock.SILL)) {
+                    BlockState frameOnly = state.setValue(com.oliver.erydon.block.WindowArchBlock.SILL, false)
+                            .setValue(com.oliver.erydon.block.WindowArchBlock.SILL_ENABLED, true);
+                    sameWithBottomCaps(actual, archRenderer.getQuads(frameOnly, null, RandomSource.create(0)));
+                    for (Direction side : Direction.values()) sameWithBottomCaps(archRenderer.getQuads(state, side, RandomSource.create(0)),
+                            archRenderer.getQuads(frameOnly, side, RandomSource.create(0)));
                 }
                 fabric.clear();
-                archRenderer.emitBlockQuads(null, state, BlockPos.ORIGIN, () -> Random.create(0), context);
+                archRenderer.emitBlockQuads(null, state, BlockPos.ZERO, () -> RandomSource.create(0), context);
                 require(transforms.isEmpty(), "Arch no-sill rendering leaked a transform");
                 require(fabric.equals(axiom), "Arch Fabric/Axiom selected different frame/sill components");
-                boolean expectedSill = state.get(com.oliver.erydon.block.WindowArchBlock.SILL)
-                        && state.get(com.oliver.erydon.block.WindowArchBlock.SILL_ENABLED);
+                boolean expectedSill = state.getValue(com.oliver.erydon.block.WindowArchBlock.SILL)
+                        && state.getValue(com.oliver.erydon.block.WindowArchBlock.SILL_ENABLED);
                 require(fabric.stream().anyMatch(id -> id.getPath().endsWith("_sill")) == expectedSill,
                         "Arch base component did not follow bottom-row geometry");
                 List<float[]> emitted = new ArrayList<>();
-                mesh.build().forEach(quad -> {
+                TestModelBaker.drain(mesh).forEach(quad -> {
                     float[] positions = new float[12];
                     for (int vertex = 0; vertex < 4; vertex++) {
                         positions[vertex * 3] = quad.x(vertex);
@@ -285,12 +290,12 @@ public final class GeorgianWindowRenderingLaunchChecks {
                 require(actual.size() == emitted.size(), "Arch Fabric/Axiom quad counts differ");
                 for (int quad = 0; quad < actual.size(); quad++) for (int vertex = 0; vertex < 4; vertex++)
                     for (int axis = 0; axis < 3; axis++) require(Math.abs(emitted.get(quad)[vertex * 3 + axis]
-                                    - Float.intBitsToFloat(actual.get(quad).getVertexData()[vertex * 8 + axis])) < .000002,
+                                    - Float.intBitsToFloat(actual.get(quad).getVertices()[vertex * 8 + axis])) < .000002,
                             "Arch no-sill Fabric/Axiom visual geometry differs");
-                if (state.get(com.oliver.erydon.block.WindowArchBlock.SILL)
-                        && !state.get(com.oliver.erydon.block.WindowArchBlock.SILL_ENABLED))
+                if (state.getValue(com.oliver.erydon.block.WindowArchBlock.SILL)
+                        && !state.getValue(com.oliver.erydon.block.WindowArchBlock.SILL_ENABLED))
                     WindowBottomRailLaunchChecks.check(state, null, actual,
-                            archRenderer.getQuads(state.with(com.oliver.erydon.block.WindowArchBlock.SILL, false), null, Random.create(0)));
+                            archRenderer.getQuads(state.setValue(com.oliver.erydon.block.WindowArchBlock.SILL, false), null, RandomSource.create(0)));
                 archChecked++;
             }
             System.out.println("ERYDON_ARCH_WINDOW_RENDERING_OK states=" + archChecked
@@ -317,44 +322,44 @@ public final class GeorgianWindowRenderingLaunchChecks {
 
     private static void arrange(Map<BlockPos, BlockState> neighbours, BlockState state, Layout row) {
         neighbours.clear();
-        Direction right = state.get(FACING).rotateYClockwise();
-        if (row.piece().single() == Piece.LOWER_SINGLE) neighbours.put(BlockPos.ORIGIN.up(), state);
-        if (!row.bottom()) neighbours.put(BlockPos.ORIGIN.down(), state);
+        Direction right = state.getValue(FACING).getClockWise();
+        if (row.piece().single() == Piece.LOWER_SINGLE) neighbours.put(BlockPos.ZERO.above(), state);
+        if (!row.bottom()) neighbours.put(BlockPos.ZERO.below(), state);
         switch (row.piece()) {
-            case UPPER_MULTI_LH, LOWER_MULTI_LH -> neighbours.put(BlockPos.ORIGIN.offset(right.getOpposite()), state);
-            case UPPER_MULTI_RH, LOWER_MULTI_RH -> neighbours.put(BlockPos.ORIGIN.offset(right), state);
+            case UPPER_MULTI_LH, LOWER_MULTI_LH -> neighbours.put(BlockPos.ZERO.relative(right.getOpposite()), state);
+            case UPPER_MULTI_RH, LOWER_MULTI_RH -> neighbours.put(BlockPos.ZERO.relative(right), state);
             case UPPER_MULTI_MID, LOWER_MULTI_MID -> {
-                neighbours.put(BlockPos.ORIGIN.offset(right), state);
-                neighbours.put(BlockPos.ORIGIN.offset(right.getOpposite()), state);
+                neighbours.put(BlockPos.ZERO.relative(right), state);
+                neighbours.put(BlockPos.ZERO.relative(right.getOpposite()), state);
             }
             default -> { }
         }
     }
 
     private static void oneWideCornerGeometry(BlockState state, Lookup models, List<Identifier> expected,
-                                              List<BakedQuad> axiom, List<float[]> fabric) {
-        Direction primary = state.get(FACING);
-        Direction secondary = state.get(CORNER) == Corner.LEFT
-                ? primary.rotateYCounterclockwise() : primary.rotateYClockwise();
+                                              List<GeometryQuad> axiom, List<float[]> fabric) {
+        Direction primary = state.getValue(FACING);
+        Direction secondary = state.getValue(CORNER) == Corner.LEFT
+                ? primary.getCounterClockWise() : primary.getClockWise();
         int at = 0;
         // With the sill disabled, the two authored window faces come first. The open mullion follows.
         for (int leg = 0; leg < 2; leg++) {
-            BakedModel reference = WindowBottomRail.georgianRow(models.get(expected.get(leg)), false);
+            ErydonModel reference = WindowBottomRail.georgianRow(models.get(expected.get(leg)), false);
             Direction facing = leg == 0 ? primary : secondary;
             for (int bucket = -1; bucket < 6; bucket++) {
                 Direction side = bucket < 0 ? null : Direction.values()[bucket];
-                for (BakedQuad source : reference.getQuads(state, side, Random.create(0))) {
-                    int[] local = source.getVertexData();
-                    int[] placed = axiom.get(at).getVertexData();
+                for (GeometryQuad source : reference.getQuads(state, side, RandomSource.create(0))) {
+                    int[] local = source.getVertices();
+                    int[] placed = axiom.get(at).getVertices();
                     float[] emitted = fabric.get(at++);
                     for (int vertex = 0; vertex < 4; vertex++) {
-                        int offset = vertex * 8;
-                        double[] point = rotate(Float.intBitsToFloat(local[offset]),
-                                Float.intBitsToFloat(local[offset + 2]), facing);
-                        float y = Float.intBitsToFloat(local[offset + 1]);
-                        if (Math.abs(Float.intBitsToFloat(placed[offset]) - point[0]) > .000002
-                                || Math.abs(Float.intBitsToFloat(placed[offset + 1]) - y) > .000002
-                                || Math.abs(Float.intBitsToFloat(placed[offset + 2]) - point[1]) > .000002
+                        int relative = vertex * 8;
+                        double[] point = rotate(Float.intBitsToFloat(local[relative]),
+                                Float.intBitsToFloat(local[relative + 2]), facing);
+                        float y = Float.intBitsToFloat(local[relative + 1]);
+                        if (Math.abs(Float.intBitsToFloat(placed[relative]) - point[0]) > .000002
+                                || Math.abs(Float.intBitsToFloat(placed[relative + 1]) - y) > .000002
+                                || Math.abs(Float.intBitsToFloat(placed[relative + 2]) - point[1]) > .000002
                                 || Math.abs(emitted[vertex * 3] - point[0]) > .000002
                                 || Math.abs(emitted[vertex * 3 + 1] - y) > .000002
                                 || Math.abs(emitted[vertex * 3 + 2] - point[1]) > .000002)
@@ -363,114 +368,118 @@ public final class GeorgianWindowRenderingLaunchChecks {
                 }
             }
         }
-        int expectedQuads = at + (state.get(OPEN) ? 6 : 0);
+        int expectedQuads = at + (state.getValue(OPEN) ? 6 : 0);
         require(axiom.size() == expectedQuads && fabric.size() == expectedQuads,
                 "Unexpected geometry around the two one-wide window panels: " + state);
     }
 
-    private static void fabricAxiomParity(BlockState state, List<BakedQuad> fallback, List<float[]> emitted,
+    // Avoid formatting the whole block state for each coordinate of each passing quad.
+    private static void requireQuad(boolean ok, String message, BlockState state, int quad) {
+        if (!ok) throw new AssertionError(message + ": " + state + " quad=" + quad);
+    }
+
+    private static void fabricAxiomParity(BlockState state, List<GeometryQuad> fallback, List<float[]> emitted,
                                           List<float[]> uvs, List<Direction> faces, List<Integer> tints,
                                           boolean[] sourcePanes) {
         require(fallback.size() == emitted.size(), "Fabric/Axiom quad counts differ: " + state);
+        boolean twoWay = state.getValue(GLASS).isTwoWay();
         for (int at = 0; at < fallback.size(); at++) {
-            BakedQuad quad = fallback.get(at);
-            require(quad.getColorIndex() == tints.get(at),
-                    "Fabric/Axiom selected different two-way coating faces: " + state + " quad=" + at);
-            int[] data = quad.getVertexData();
+            GeometryQuad quad = fallback.get(at);
+            requireQuad(quad.getTintIndex() == tints.get(at),
+                    "Fabric/Axiom selected different two-way coating faces", state, at);
+            int[] data = quad.getVertices();
+            // Two-way coatings use world-locked UVs in Fabric and authored remapping in Axiom.
+            // Each has its own baseline. All stone sills and caps remain strictly equal.
+            boolean coatedPane = twoWay && sourcePanes[at] && quad.getTintIndex() == -1;
             for (int vertex = 0; vertex < 4; vertex++) {
-                for (int axis = 0; axis < 3; axis++) require(Math.abs(emitted.get(at)[vertex * 3 + axis]
+                for (int axis = 0; axis < 3; axis++) requireQuad(Math.abs(emitted.get(at)[vertex * 3 + axis]
                                 - Float.intBitsToFloat(data[vertex * 8 + axis])) <= .000002,
-                        "Fabric/Axiom sill/frame position differs: " + state + " quad=" + at);
-                // Established two-way mirror coatings use world-locked UV baking in
-                // Fabric and authored UV remapping in Axiom. Test each against its own
-                // frame baseline instead; every stone sill/cap remains strictly equal.
-                boolean coatedPane = state.get(GLASS).isTwoWay()
-                        && sourcePanes[at] && quad.getColorIndex() == -1;
-                if (!coatedPane) for (int axis = 0; axis < 2; axis++) require(Math.abs(uvs.get(at)[vertex * 2 + axis]
+                        "Fabric/Axiom sill/frame position differs", state, at);
+                if (!coatedPane) for (int axis = 0; axis < 2; axis++) requireQuad(Math.abs(uvs.get(at)[vertex * 2 + axis]
                                 - Float.intBitsToFloat(data[vertex * 8 + 4 + axis])) <= .000002,
-                        "Fabric/Axiom texture coordinates differ: " + state + " quad=" + at);
+                        "Fabric/Axiom texture coordinates differ", state, at);
             }
             // Flat horizontal face classification controls CTM projection and lighting.
             boolean flat = true;
             for (int vertex = 1; vertex < 4; vertex++)
                 flat &= Math.abs(emitted.get(at)[vertex * 3 + 1] - emitted.get(at)[1]) < .000001;
-            if (flat && quad.getFace().getAxis() == Direction.Axis.Y)
-                require(faces.get(at) == quad.getFace(), "Sill rotation changed a horizontal face normal");
+            if (flat && quad.direction().getAxis() == Direction.Axis.Y)
+                require(faces.get(at) == quad.direction(), "Sill rotation changed a horizontal face normal");
         }
     }
 
     private static boolean[] sillGeometryAndUnchangedFrame(WindowFrenchGeorgianBakedModel renderer, BlockState state, Layout row,
-                                                       List<BakedQuad> actual, List<Identifier> components, Lookup models,
+                                                       List<GeometryQuad> actual, List<Identifier> components, Lookup models,
                                                        List<float[]> emitted, List<float[]> uvs, List<Direction> faces,
                                                        Map<FrameKey, List<FrameQuad>> fabricFrames) {
-        List<BakedQuad> frame = new ArrayList<>();
+        List<GeometryQuad> frame = new ArrayList<>();
         List<FrameQuad> fabricFrame = new ArrayList<>();
         List<Boolean> framePanes = new ArrayList<>();
         boolean[] sourcePanes = new boolean[actual.size()];
         int at = 0, sillFace = 0;
-        boolean rail = row.bottom() && state.get(OPEN) && state.get(CORNER) == Corner.NONE
+        boolean rail = row.bottom() && state.getValue(OPEN) && state.getValue(CORNER) == Corner.NONE
                 && row.piece() != Piece.UPPER_MULTI_MID && row.piece() != Piece.LOWER_MULTI_MID;
-        rail |= row.bottom() && !state.get(OPEN) && state.get(SILL_SIDE) == SillSide.NONE;
-        Direction facing = state.get(FACING);
+        rail |= row.bottom() && !state.getValue(OPEN) && state.getValue(SILL_SIDE) == SillSide.NONE;
+        Direction facing = state.getValue(FACING);
         for (Identifier id : components) {
-            BakedModel source = WindowBottomRail.georgianRow(models.get(id), row.bottom());
-            var authored = java.util.Collections.newSetFromMap(new IdentityHashMap<BakedQuad, Boolean>());
-            authored.addAll(source.getQuads(null, null, Random.create(0)));
-            for (Direction face : Direction.values()) authored.addAll(source.getQuads(null, face, Random.create(0)));
-            List<BakedQuad> quads = new ArrayList<>(source.getQuads(state, null, Random.create(0)));
-            for (Direction face : Direction.values()) quads.addAll(source.getQuads(state, face, Random.create(0)));
+            ErydonModel source = WindowBottomRail.georgianRow(models.get(id), row.bottom());
+            var authored = java.util.Collections.newSetFromMap(new IdentityHashMap<GeometryQuad, Boolean>());
+            authored.addAll(source.getQuads(null, null, RandomSource.create(0)));
+            for (Direction face : Direction.values()) authored.addAll(source.getQuads(null, face, RandomSource.create(0)));
+            List<GeometryQuad> quads = new ArrayList<>(source.getQuads(state, null, RandomSource.create(0)));
+            for (Direction face : Direction.values()) quads.addAll(source.getQuads(state, face, RandomSource.create(0)));
             String path = id.getPath();
             boolean sill = path.endsWith("_sill") || path.endsWith("_sill_lh") || path.endsWith("_sill_rh");
-            if (sill && path.endsWith("_sill")) facing = sillFace++ == 0 ? state.get(FACING) : secondaryFacing(state);
-            for (BakedQuad sourceQuad : quads) {
+            if (sill && path.endsWith("_sill")) facing = sillFace++ == 0 ? state.getValue(FACING) : secondaryFacing(state);
+            for (GeometryQuad sourceQuad : quads) {
                 require(at < actual.size(), "Component geometry count changed");
-                BakedQuad placed = actual.get(at++);
-                sourcePanes[at - 1] = sourceQuad.getColorIndex() == 0;
+                GeometryQuad placed = actual.get(at++);
+                sourcePanes[at - 1] = sourceQuad.getTintIndex() == 0;
                 if (!sill) {
                     if (rail) continue; // The separate assembled-mesh oracle checks the clipped base and untouched exterior.
                     if (!authored.contains(sourceQuad)) {
-                        require(sourceQuad.getFace() == Direction.DOWN && row.bottom()
-                                        && state.get(SILL_SIDE) == SillSide.NONE,
+                        require(sourceQuad.direction() == Direction.DOWN && row.bottom()
+                                        && state.getValue(SILL_SIDE) == SillSide.NONE,
                                 "Synthetic caps escaped the explicit no-sill base");
                         continue;
                     }
                     frame.add(placed);
-                    framePanes.add(sourceQuad.getColorIndex() == 0);
+                    framePanes.add(sourceQuad.getTintIndex() == 0);
                     fabricFrame.add(new FrameQuad(emitted.get(at - 1), uvs.get(at - 1), faces.get(at - 1),
-                            sourceQuad.getColorIndex() == 0));
+                            sourceQuad.getTintIndex() == 0));
                     continue;
                 }
                 for (int vertex = 0; vertex < 4; vertex++) {
-                    int offset = vertex * 8;
-                    double x = Float.intBitsToFloat(sourceQuad.getVertexData()[offset]);
-                    double z = Float.intBitsToFloat(sourceQuad.getVertexData()[offset + 2]);
-                    if (path.endsWith("_sill") && state.get(SILL_SIDE) == SillSide.INWARD) { x = 1 - x; z = FIXED_FRAME_DEPTH - z; }
+                    int relative = vertex * 8;
+                    double x = Float.intBitsToFloat(sourceQuad.getVertices()[relative]);
+                    double z = Float.intBitsToFloat(sourceQuad.getVertices()[relative + 2]);
+                    if (path.endsWith("_sill") && state.getValue(SILL_SIDE) == SillSide.INWARD) { x = 1 - x; z = FIXED_FRAME_DEPTH - z; }
                     double[] point = rotate(x, z, facing);
-                    require(Math.abs(point[0] - Float.intBitsToFloat(placed.getVertexData()[offset])) <= .000002
-                                    && Math.abs(point[1] - Float.intBitsToFloat(placed.getVertexData()[offset + 2])) <= .000002
-                                    && Math.abs(Float.intBitsToFloat(sourceQuad.getVertexData()[offset + 1])
-                                            - Float.intBitsToFloat(placed.getVertexData()[offset + 1])) <= .000002,
-                            "Sill/cap did not reflect about the window frame's four-pixel depth: " + state);
+                    requireQuad(Math.abs(point[0] - Float.intBitsToFloat(placed.getVertices()[relative])) <= .000002
+                                    && Math.abs(point[1] - Float.intBitsToFloat(placed.getVertices()[relative + 2])) <= .000002
+                                    && Math.abs(Float.intBitsToFloat(sourceQuad.getVertices()[relative + 1])
+                                            - Float.intBitsToFloat(placed.getVertices()[relative + 1])) <= .000002,
+                            "Sill/cap did not reflect about the window frame's four-pixel depth", state, at - 1);
                 }
             }
         }
         require(at == actual.size(), "Unexpected geometry outside authored components");
         if (rail) return sourcePanes;
-        boolean reversibleCoating = state.get(GLASS).isTwoWay();
-        sameFrame(frame, renderer.getQuads(state.with(SILL_SIDE, SillSide.OUTWARD), layout(row.piece(), false), null,
-                Random.create(0)), framePanes, reversibleCoating);
-        sameFrame(frame, renderer.getQuads(state.with(SILL_SIDE, SillSide.INWARD), layout(row.piece(), false), null,
-                Random.create(0)), framePanes, reversibleCoating);
-        FrameKey baselineState = new FrameKey(state.with(SILL_SIDE, SillSide.OUTWARD), row.piece());
+        boolean reversibleCoating = state.getValue(GLASS).isTwoWay();
+        sameFrame(frame, renderer.getQuads(state.setValue(SILL_SIDE, SillSide.OUTWARD), layout(row.piece(), false), null,
+                RandomSource.create(0)), framePanes, reversibleCoating);
+        sameFrame(frame, renderer.getQuads(state.setValue(SILL_SIDE, SillSide.INWARD), layout(row.piece(), false), null,
+                RandomSource.create(0)), framePanes, reversibleCoating);
+        FrameKey baselineState = new FrameKey(state.setValue(SILL_SIDE, SillSide.OUTWARD), row.piece());
         List<FrameQuad> baseline = fabricFrames.putIfAbsent(baselineState, fabricFrame);
         if (baseline != null) {
             require(baseline.size() == fabricFrame.size(), "Sill side changed Fabric frame/glass quad count");
             for (int quad = 0; quad < baseline.size(); quad++) {
                 FrameQuad before = baseline.get(quad), after = fabricFrame.get(quad);
-                require(Arrays.equals(before.positions, after.positions)
+                requireQuad(Arrays.equals(before.positions, after.positions)
                                 && (reversibleCoating && after.pane || Arrays.equals(before.uvs, after.uvs))
                                 && before.face == after.face,
-                        "Sill side changed Fabric frame/glass geometry, stone UVs or normals: " + state);
+                        "Sill side changed Fabric frame/glass geometry, stone UVs or normals", state, quad);
             }
         }
         return sourcePanes;
@@ -479,7 +488,7 @@ public final class GeorgianWindowRenderingLaunchChecks {
     private record FrameKey(BlockState state, Piece piece) { }
     private record FrameQuad(float[] positions, float[] uvs, Direction face, boolean pane) { }
 
-    private static void sameFrame(List<BakedQuad> a, List<BakedQuad> b, List<Boolean> panes,
+    private static void sameFrame(List<GeometryQuad> a, List<GeometryQuad> b, List<Boolean> panes,
                                   boolean reversibleCoating) {
         require(a.size() == b.size(), "Sill side changed frame/glass quad count");
         for (int at = 0; at < a.size(); at++) {
@@ -487,40 +496,40 @@ public final class GeorgianWindowRenderingLaunchChecks {
                 same(List.of(a.get(at)), List.of(b.get(at)));
                 continue;
             }
-            BakedQuad before = a.get(at), after = b.get(at);
-            require(before.getFace() == after.getFace() && before.hasShade() == after.hasShade(),
+            GeometryQuad before = a.get(at), after = b.get(at);
+            require(before.direction() == after.direction() && before.isShade() == after.isShade(),
                     "Sill side changed a pane normal or lighting");
             for (int vertex = 0; vertex < 4; vertex++) for (int axis = 0; axis < 3; axis++)
-                require(before.getVertexData()[vertex * 8 + axis] == after.getVertexData()[vertex * 8 + axis],
+                require(before.getVertices()[vertex * 8 + axis] == after.getVertices()[vertex * 8 + axis],
                         "Sill side changed pane geometry");
         }
     }
 
     /** Real emitted faces, not component IDs, must close both sides of each fixed fanlight. */
-    private static void fixedFrameSurfaces(BlockState state, Layout row, List<BakedQuad> actual,
+    private static void fixedFrameSurfaces(BlockState state, Layout row, List<GeometryQuad> actual,
                                            List<float[]> emitted) {
         List<float[]> fallback = positions(actual);
-        checkJambs(state, row, state.get(FACING), fallback, emitted);
-        if (state.get(CORNER) != Corner.NONE)
+        checkJambs(state, row, state.getValue(FACING), fallback, emitted);
+        if (state.getValue(CORNER) != Corner.NONE)
             checkJambs(state, row, secondaryFacing(state), fallback, emitted);
     }
 
-    private static List<float[]> positions(List<BakedQuad> quads) {
+    private static List<float[]> positions(List<GeometryQuad> quads) {
         List<float[]> fallback = new ArrayList<>();
-        for (BakedQuad quad : quads) {
+        for (GeometryQuad quad : quads) {
             float[] positions = new float[12];
             for (int vertex = 0; vertex < 4; vertex++) for (int axis = 0; axis < 3; axis++)
-                positions[vertex * 3 + axis] = Float.intBitsToFloat(quad.getVertexData()[vertex * 8 + axis]);
+                positions[vertex * 3 + axis] = Float.intBitsToFloat(quad.getVertices()[vertex * 8 + axis]);
             fallback.add(positions);
         }
         return fallback;
     }
 
-    private static void fixedLayerPlaneAlignment(BlockState state, LayerVerticalBlock layer, List<BakedQuad> actual,
+    private static void fixedLayerPlaneAlignment(BlockState state, LayerVerticalBlock layer, List<GeometryQuad> actual,
                                                  List<float[]> emitted) {
-        Direction facing = state.get(FACING);
-        var layerState = layer.getDefaultState().with(LayerVerticalBlock.FACING, facing).with(LayerVerticalBlock.LAYERS, 2);
-        var bounds = layerState.getCollisionShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN).getBoundingBox();
+        Direction facing = state.getValue(FACING);
+        var layerState = layer.defaultBlockState().setValue(LayerVerticalBlock.FACING, facing).setValue(LayerVerticalBlock.LAYERS, 2);
+        var bounds = layerState.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).bounds();
         List<float[]> fallback = positions(actual);
         for (Direction side : new Direction[]{facing, facing.getOpposite()}) {
             double plane = switch (side) {
@@ -548,8 +557,8 @@ public final class GeorgianWindowRenderingLaunchChecks {
                 "The previous three-pixel rear face survived inside the closed jamb: " + state);
     }
 
-    private static void outwardSillMount(BlockState state, List<BakedQuad> actual, List<float[]> emitted) {
-        Direction facing = state.get(FACING);
+    private static void outwardSillMount(BlockState state, List<GeometryQuad> actual, List<float[]> emitted) {
+        Direction facing = state.getValue(FACING);
         double[] horizontal = rotate(.5, 4.05 / 16, facing);
         double[] point = {horizontal[0], .75 / 16, horizontal[1]};
         require(positions(actual).stream().anyMatch(quad -> covers(quad, point))
@@ -571,7 +580,7 @@ public final class GeorgianWindowRenderingLaunchChecks {
             require(fallback.stream().anyMatch(quad -> covers(quad, point)), "Axiom lost fixed fanlight jamb at "
                     + Arrays.toString(point) + " " + state);
         }
-        if (state.get(CORNER) != Corner.NONE || row.piece() != Piece.UPPER_SINGLE) {
+        if (state.getValue(CORNER) != Corner.NONE || row.piece() != Piece.UPPER_SINGLE) {
             double[] horizontal = rotate(.75 / 16, 1.5 / 16, facing);
             double[] point = {horizontal[0], 5.852 / 16, horizontal[1]};
             require(emitted.stream().anyMatch(quad -> covers(quad, point)), "Fabric lost the clipped jamb's internal bottom cap");
@@ -606,35 +615,35 @@ public final class GeorgianWindowRenderingLaunchChecks {
     private static double dot(double[] a, double[] b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
     private static boolean expectedSillVisible(BlockState state, Layout row) {
-        return row.bottom() && state.get(SILL_SIDE) != SillSide.NONE;
+        return row.bottom() && state.getValue(SILL_SIDE) != SillSide.NONE;
     }
 
     private static List<Identifier> expected(BlockState state, Layout row) {
         List<Identifier> result = new ArrayList<>();
-        boolean corner = state.get(CORNER) != Corner.NONE;
-        Piece primary = corner || state.get(OPEN) ? row.piece() : row.piece().single();
+        boolean corner = state.getValue(CORNER) != Corner.NONE;
+        Piece primary = corner || state.getValue(OPEN) ? row.piece() : row.piece().single();
         face(result, primary, state, row, corner);
-        if (row.bottom() && !state.get(OPEN) && state.get(SILL_SIDE) == SillSide.NONE) add(result, "sill");
+        if (row.bottom() && !state.getValue(OPEN) && state.getValue(SILL_SIDE) == SillSide.NONE) add(result, "sill");
         if (corner) {
-            boolean left = (state.get(CORNER) == Corner.LEFT) != state.get(OPEN);
-            boolean upper = row.piece().asString().startsWith("upper");
+            boolean left = (state.getValue(CORNER) == Corner.LEFT) != state.getValue(OPEN);
+            boolean upper = row.piece().getSerializedName().startsWith("upper");
             Piece secondary = upper ? left ? Piece.UPPER_MULTI_LH : Piece.UPPER_MULTI_RH
                     : left ? Piece.LOWER_MULTI_LH : Piece.LOWER_MULTI_RH;
             face(result, secondary, state, row, true);
-            if (state.get(OPEN)) add(result, "open_corner_post");
+            if (state.getValue(OPEN)) add(result, "open_corner_post");
         }
         return result;
     }
 
     private static boolean bottomRail(BlockState state, Layout row) {
-        return row.bottom() && state.get(SILL_SIDE) == SillSide.NONE;
+        return row.bottom() && state.getValue(SILL_SIDE) == SillSide.NONE;
     }
 
     private static void face(List<Identifier> result, Piece piece, BlockState state, Layout row, boolean corner) {
-        boolean open = state.get(OPEN);
-        String hinge = state.get(HINGE) == DoorHinge.LEFT ? "lh" : "rh";
+        boolean open = state.getValue(OPEN);
+        String hinge = state.getValue(HINGE) == DoorHingeSide.LEFT ? "lh" : "rh";
         String suffix;
-        if (!open) suffix = "closed_" + piece.single().asString();
+        if (!open) suffix = "closed_" + piece.single().getSerializedName();
         else if (corner) suffix = piece.single() == Piece.UPPER_SINGLE ? "open_upper_single_mid" : null;
         else suffix = switch (piece) {
             case UPPER_SINGLE -> "open_upper_single_" + hinge;
@@ -656,44 +665,44 @@ public final class GeorgianWindowRenderingLaunchChecks {
         if (expectedSillVisible(state, row)) add(result, "sill");
     }
 
-    private static void openStraightGeometry(WindowFrenchGeorgianBakedModel renderer, BlockState state, Layout row, BakedModel authoredSill) {
+    private static void openStraightGeometry(WindowFrenchGeorgianBakedModel renderer, BlockState state, Layout row, ErydonModel authoredSill) {
         Piece piece = row.piece();
-        List<BakedQuad> quads = new ArrayList<>(renderer.getQuads(state, row, null, Random.create(0)));
-        for (Direction side : Direction.values()) quads.addAll(renderer.getQuads(state, row, side, Random.create(0)));
+        List<GeometryQuad> quads = new ArrayList<>(renderer.getQuads(state, row, null, RandomSource.create(0)));
+        for (Direction side : Direction.values()) quads.addAll(renderer.getQuads(state, row, side, RandomSource.create(0)));
         if (piece == Piece.LOWER_MULTI_MID) {
             if (!row.bottom()) require(quads.isEmpty(), "An open lower centre still has a culled frame/glass face");
-            List<BakedQuad> expected = new ArrayList<>();
+            List<GeometryQuad> expected = new ArrayList<>();
             if (expectedSillVisible(state, row)) {
-                int rotation = switch (state.get(FACING)) {
+                int rotation = switch (state.getValue(FACING)) {
                     case EAST -> 90; case SOUTH -> 180; case WEST -> 270; default -> 0;
                 };
-                if (state.get(SILL_SIDE) == SillSide.INWARD) rotation = (rotation + 180) % 360;
-                AxiomFallbackQuads.addWithState(expected, authoredSill, state, rotation, null, Random.create(0), true);
+                if (state.getValue(SILL_SIDE) == SillSide.INWARD) rotation = (rotation + 180) % 360;
+                AxiomFallbackQuads.addWithState(expected, authoredSill, state, rotation, null, RandomSource.create(0), true);
                 for (Direction side : Direction.values()) {
-                    AxiomFallbackQuads.addWithState(expected, authoredSill, state, rotation, side, Random.create(0), true);
+                    AxiomFallbackQuads.addWithState(expected, authoredSill, state, rotation, side, RandomSource.create(0), true);
                 }
-                if (state.get(SILL_SIDE) == SillSide.INWARD) for (int at = 0; at < expected.size(); at++)
-                    expected.set(at, WindowSillTransform.translate(expected.get(at), state.get(FACING)));
+                if (state.getValue(SILL_SIDE) == SillSide.INWARD) for (int at = 0; at < expected.size(); at++)
+                    expected.set(at, WindowSillTransform.translate(expected.get(at), state.getValue(FACING)));
             }
             same(quads, expected);
-            require(quads.stream().allMatch(quad -> quad.getColorIndex() == -1),
+            require(quads.stream().allMatch(quad -> quad.getTintIndex() == -1),
                     "An open lower centre retained glass or lead");
         } else if (piece == Piece.UPPER_MULTI_MID) {
             // Sills are independently checked against their reflected authored geometry.
             // An inward sill can project beyond this fanlight-only depth bound; do not
             // discard stone/two-way faces by tint, since that could hide a real wing.
             Layout withoutSill = layout(row.piece(), false);
-            List<BakedQuad> fanlight = new ArrayList<>(renderer.getQuads(state, withoutSill, null, Random.create(0)));
-            for (Direction side : Direction.values()) fanlight.addAll(renderer.getQuads(state, withoutSill, side, Random.create(0)));
-            for (BakedQuad quad : fanlight) for (int vertex = 0; vertex < 4; vertex++) {
-                require(depth(quad, vertex, state.get(FACING)) <= .250001,
+            List<GeometryQuad> fanlight = new ArrayList<>(renderer.getQuads(state, withoutSill, null, RandomSource.create(0)));
+            for (Direction side : Direction.values()) fanlight.addAll(renderer.getQuads(state, withoutSill, side, RandomSource.create(0)));
+            for (GeometryQuad quad : fanlight) for (int vertex = 0; vertex < 4; vertex++) {
+                require(depth(quad, vertex, state.getValue(FACING)) <= .250001,
                         "A centre fanlight retained a deep hinged pane");
             }
-            require(fanlight.stream().anyMatch(quad -> quad.getColorIndex() == 0), "An upper centre lost its fixed fanlight glass");
+            require(fanlight.stream().anyMatch(quad -> quad.getTintIndex() == 0), "An upper centre lost its fixed fanlight glass");
         } else if (piece == Piece.LOWER_MULTI_LH || piece == Piece.LOWER_MULTI_RH
                 || piece == Piece.UPPER_MULTI_LH || piece == Piece.UPPER_MULTI_RH) {
             require(quads.stream().anyMatch(quad -> {
-                for (int vertex = 0; vertex < 4; vertex++) if (depth(quad, vertex, state.get(FACING)) > .75) return true;
+                for (int vertex = 0; vertex < 4; vertex++) if (depth(quad, vertex, state.getValue(FACING)) > .75) return true;
                 return false;
             }), "An outer edge lost its opening wing");
         }
@@ -702,14 +711,14 @@ public final class GeorgianWindowRenderingLaunchChecks {
     /** Real mutable quads and fallback quads must agree on safe world UV projection. */
     private static void sillUvGuards() throws Exception {
         int checked = 0;
-        var material = IndigoRenderer.INSTANCE.materialFinder().find();
+
         for (String texture : new String[]{"block/aganite_block", "block/glazing_silver", "block/glazing_crystal"}) {
-            try (SpriteContents contents = new SpriteContents(Identifier.of("erydon", texture),
-                    new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE)) {
-                Sprite sprite = new Sprite(Identifier.of("erydon", "sill_uv_probe_atlas"), contents, 64, 64, 16, 32) {};
+            try (SpriteContents contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", texture),
+                    new FrameSize(16, 16), new NativeImage(16, 16, false))) {
+                TextureAtlasSprite sprite = new TextureAtlasSprite(Identifier.fromNamespaceAndPath("erydon", "sill_uv_probe_atlas"), contents, 64, 64, 16, 32, 0) {};
                 SpriteFinder finder = (SpriteFinder) Proxy.newProxyInstance(SpriteFinder.class.getClassLoader(),
                         new Class<?>[]{SpriteFinder.class}, (proxy, method, args) -> sprite);
-                for (Direction facing : Direction.Type.HORIZONTAL) for (Direction face : new Direction[]{Direction.UP, Direction.DOWN}) {
+                for (Direction facing : Direction.Plane.HORIZONTAL) for (Direction face : new Direction[]{Direction.UP, Direction.DOWN}) {
                     for (boolean crossesBoundary : new boolean[]{false, true}) {
                         double low = crossesBoundary ? .6875 : .875, high = .9375;
                         double[][] points = face == Direction.UP
@@ -725,17 +734,17 @@ public final class GeorgianWindowRenderingLaunchChecks {
                             data[at + 1] = Float.floatToRawIntBits(.25F);
                             data[at + 2] = Float.floatToRawIntBits((float) before[1]);
                             data[at + 3] = -1;
-                            data[at + 4] = Float.floatToRawIntBits(sprite.getFrameU((vertex < 2 ? 2 : 14) / 16.0F));
-                            data[at + 5] = Float.floatToRawIntBits(sprite.getFrameV((vertex % 2 == 0 ? 3 : 13) / 16.0F));
+                            data[at + 4] = Float.floatToRawIntBits(sprite.getU((vertex < 2 ? 2 : 14) / 16.0F));
+                            data[at + 5] = Float.floatToRawIntBits(sprite.getV((vertex % 2 == 0 ? 3 : 13) / 16.0F));
                         }
-                        BakedQuad source = new BakedQuad(data, -1, face, sprite, true);
-                        BakedQuad fallback = WindowSillTransform.translate(source, facing);
+                        GeometryQuad source = new GeometryQuad(data, -1, face, sprite, true);
+                        GeometryQuad fallback = WindowSillTransform.translate(source, facing);
                         var mutable = new MutableQuadViewImpl() {
                             { this.data = new int[EncodingFormat.TOTAL_STRIDE]; clear(); }
                             @Override public void emitDirectly() { throw new AssertionError("UV fixture unexpectedly emitted"); }
                         };
-                        mutable.fromVanilla(source, material, null);
-                        for (int vertex = 0; vertex < 4; vertex++) mutable.normal(vertex, 0, face.getOffsetY(), 0);
+                        mutable.fromBakedQuad(source.baked()).cullFace(null);
+                        for (int vertex = 0; vertex < 4; vertex++) mutable.normal(vertex, 0, face.getStepY(), 0);
                         var transform = new WindowSillTransform(facing);
                         field(WindowSillTransform.class, "spriteFinder").set(transform, finder);
                         require(transform.transform(mutable), "Sill translation rejected its quad");
@@ -751,24 +760,24 @@ public final class GeorgianWindowRenderingLaunchChecks {
                             int at = vertex * 8;
                             require(Math.abs(mutable.x(vertex) - expected[vertex][0]) < .000001
                                             && Math.abs(mutable.z(vertex) - expected[vertex][1]) < .000001
-                                            && Math.abs(Float.intBitsToFloat(fallback.getVertexData()[at]) - expected[vertex][0]) < .000001
-                                            && Math.abs(Float.intBitsToFloat(fallback.getVertexData()[at + 2]) - expected[vertex][1]) < .000001,
+                                            && Math.abs(Float.intBitsToFloat(fallback.getVertices()[at]) - expected[vertex][0]) < .000001
+                                            && Math.abs(Float.intBitsToFloat(fallback.getVertices()[at + 2]) - expected[vertex][1]) < .000001,
                                     "Native/fallback sill translation moved a quad away from its frame");
-                            float expectedU = project ? sprite.getFrameU((u[vertex] + sprite.getAnimationFrameDelta() * (centreU - u[vertex])) / 16.0F)
+                            float expectedU = project ? sprite.getU((u[vertex] + ModelParts.shrink(sprite) * (centreU - u[vertex])) / 16.0F)
                                     : Float.intBitsToFloat(data[at + 4]);
-                            float expectedV = project ? sprite.getFrameV((v[vertex] + sprite.getAnimationFrameDelta() * (centreV - v[vertex])) / 16.0F)
+                            float expectedV = project ? sprite.getV((v[vertex] + ModelParts.shrink(sprite) * (centreV - v[vertex])) / 16.0F)
                                     : Float.intBitsToFloat(data[at + 5]);
                             require(Math.abs(mutable.u(vertex) - expectedU) < .000001
                                             && Math.abs(mutable.v(vertex) - expectedV) < .000001
-                                            && Math.abs(Float.intBitsToFloat(fallback.getVertexData()[at + 4]) - expectedU) < .000001
-                                            && Math.abs(Float.intBitsToFloat(fallback.getVertexData()[at + 5]) - expectedV) < .000001,
+                                            && Math.abs(Float.intBitsToFloat(fallback.getVertices()[at + 4]) - expectedU) < .000001
+                                            && Math.abs(Float.intBitsToFloat(fallback.getVertices()[at + 5]) - expectedV) < .000001,
                                     "Sill UVs projected across an atlas boundary, changed glazing, or lost their world phase");
                             require(mutable.hasNormal(vertex) && Math.abs(mutable.normalX(vertex)) < .000001
-                                            && Math.abs(mutable.normalY(vertex) - face.getOffsetY()) < .000001
+                                            && Math.abs(mutable.normalY(vertex) - face.getStepY()) < .000001
                                             && Math.abs(mutable.normalZ(vertex)) < .000001,
                                     "Translating an inward sill changed its normals");
                         }
-                        require(mutable.lightFace() == face && fallback.getFace() == face, "Sill translation changed its lighting face");
+                        require(mutable.lightFace() == face && fallback.direction() == face, "Sill translation changed its lighting face");
                         checked++;
                     }
                 }
@@ -778,8 +787,8 @@ public final class GeorgianWindowRenderingLaunchChecks {
                 + " nativeFallback=exact stoneWorldProjection=safe boundaryCrossing+glazing=authored normals=preserved");
     }
 
-    private static double depth(BakedQuad quad, int vertex, Direction facing) {
-        int[] data = quad.getVertexData();
+    private static double depth(GeometryQuad quad, int vertex, Direction facing) {
+        int[] data = quad.getVertices();
         double x = Float.intBitsToFloat(data[vertex * 8]);
         double z = Float.intBitsToFloat(data[vertex * 8 + 2]);
         return switch (facing) {
@@ -793,31 +802,31 @@ public final class GeorgianWindowRenderingLaunchChecks {
     private static void add(List<Identifier> list, String suffix) {
         list.add(WindowFrenchGeorgianBakedModel.modelId("aganite_window_french_georgian", suffix));
     }
-    private static void same(List<BakedQuad> a, List<BakedQuad> b) {
+    private static void same(List<GeometryQuad> a, List<GeometryQuad> b) {
         require(a.size() == b.size(), "Expected geometry quad count differs");
         for (int i = 0; i < a.size(); i++) {
-            BakedQuad left = a.get(i), right = b.get(i);
-            require(Arrays.equals(left.getVertexData(), right.getVertexData()) && left.getColorIndex() == right.getColorIndex()
-                    && left.getFace() == right.getFace() && left.getSprite() == right.getSprite() && left.hasShade() == right.hasShade(),
+            GeometryQuad left = a.get(i), right = b.get(i);
+            require(Arrays.equals(left.getVertices(), right.getVertices()) && left.getTintIndex() == right.getTintIndex()
+                    && left.direction() == right.direction() && left.getSprite() == right.getSprite() && left.isShade() == right.isShade(),
                     "Expected geometry UV/position/normal/tint/lighting/order differs");
         }
     }
 
-    private static void sameWithBottomCaps(List<BakedQuad> capped, List<BakedQuad> authored) {
+    private static void sameWithBottomCaps(List<GeometryQuad> capped, List<GeometryQuad> authored) {
         int next = 0;
-        for (BakedQuad quad : capped) {
+        for (GeometryQuad quad : capped) {
             if (next < authored.size()) {
-                BakedQuad original = authored.get(next);
-                if (Arrays.equals(quad.getVertexData(), original.getVertexData())
-                        && quad.getColorIndex() == original.getColorIndex() && quad.getFace() == original.getFace()
-                        && quad.getSprite() == original.getSprite() && quad.hasShade() == original.hasShade()) {
+                GeometryQuad original = authored.get(next);
+                if (Arrays.equals(quad.getVertices(), original.getVertices())
+                        && quad.getTintIndex() == original.getTintIndex() && quad.direction() == original.direction()
+                        && quad.getSprite() == original.getSprite() && quad.isShade() == original.isShade()) {
                     next++;
                     continue;
                 }
             }
-            require(quad.getFace() == Direction.DOWN, "No-sill changed a non-bottom authored surface");
+            require(quad.direction() == Direction.DOWN, "No-sill changed a non-bottom authored surface");
             for (int vertex = 0; vertex < 4; vertex++)
-                require(Float.intBitsToFloat(quad.getVertexData()[vertex * 8 + 1]) <= .011 / 16 + .000002,
+                require(Float.intBitsToFloat(quad.getVertices()[vertex * 8 + 1]) <= .011 / 16 + .000002,
                         "No-sill added geometry above the exposed bottom");
         }
         require(next == authored.size(), "No-sill removed or changed authored frame/glass/UV/tint geometry");
@@ -828,52 +837,52 @@ public final class GeorgianWindowRenderingLaunchChecks {
             case WEST -> new double[]{z, 1 - x}; default -> new double[]{x, z};
         };
     }
-    private static BakedModel component(String suffix, Sprite sprite) throws Exception {
+    private static ErydonModel component(String suffix, TextureAtlasSprite sprite) throws Exception {
         return component("french_georgian", suffix, sprite);
     }
 
-    static BakedModel component(String family, String suffix, Sprite sprite) throws Exception {
+    static ErydonModel component(String family, String suffix, TextureAtlasSprite sprite) throws Exception {
         return component(family, suffix, sprite, true);
     }
 
-    static BakedModel component(String family, String suffix, Sprite sprite, boolean rail) throws Exception {
+    static ErydonModel component(String family, String suffix, TextureAtlasSprite sprite, boolean rail) throws Exception {
         String path = "/assets/erydon/models/block/window/" + family + "/window_" + family + "_" + suffix + ".json";
-        JsonUnbakedModel model;
+        ArchitecturalModel model;
         try (var stream = GeorgianWindowRenderingLaunchChecks.class.getResourceAsStream(path)) {
             require(stream != null, "Missing authored window component " + path);
-            model = JsonUnbakedModel.deserialize(new InputStreamReader(stream, StandardCharsets.UTF_8));
+            model = TestModelBaker.read(new InputStreamReader(stream, StandardCharsets.UTF_8));
         }
-        Map<Direction, List<BakedQuad>> culled = new EnumMap<>(Direction.class);
-        List<BakedQuad> unculled = new ArrayList<>();
-        var factory = new BakedQuadFactory();
-        for (var element : model.getElements()) for (var entry : element.faces.entrySet()) {
-            BakedQuad quad = factory.bake(element.from, element.to, entry.getValue(), sprite, entry.getKey(),
-                    ModelRotation.X0_Y0, element.rotation, element.shade);
-            (entry.getValue().cullFace() == null ? unculled
-                    : culled.computeIfAbsent(entry.getValue().cullFace(), ignored -> new ArrayList<>())).add(quad);
+        Map<Direction, List<GeometryQuad>> culled = new EnumMap<>(Direction.class);
+        List<GeometryQuad> unculled = new ArrayList<>();
+
+        for (var element : model.getElements()) for (var entry : element.faces().entrySet()) {
+            GeometryQuad quad = model.bake(element.from(), element.to(), entry.getValue(), sprite, entry.getKey(),
+                    BlockModelRotation.IDENTITY, element.rotation(), element.shadeDirectionOverride());
+            (entry.getValue().cullForDirection() == null ? unculled
+                    : culled.computeIfAbsent(entry.getValue().cullForDirection(), ignored -> new ArrayList<>())).add(quad);
         }
-        BakedModel original = (BakedModel) Proxy.newProxyInstance(BakedModel.class.getClassLoader(), new Class<?>[]{BakedModel.class},
+        ErydonModel original = (ErydonModel) Proxy.newProxyInstance(ErydonModel.class.getClassLoader(), new Class<?>[]{ErydonModel.class},
                 (proxy, method, args) -> {
                     if (method.getName().equals("getQuads")) return args[1] == null ? unculled : culled.getOrDefault(args[1], List.of());
-                    if (method.getReturnType() == Sprite.class) return sprite;
+                    if (method.getReturnType() == TextureAtlasSprite.class) return sprite;
                     if (method.getReturnType() == boolean.class) return true;
                     throw new AssertionError("Unexpected model method " + method.getName());
                 });
         Identifier id = family.equals("arch") ? WindowArchBakedModel.modelId("aganite_window_arch", suffix)
                 : WindowFrenchGeorgianBakedModel.modelId("aganite_window_french_georgian", suffix);
-        JsonUnbakedModel wall = null;
+        ArchitecturalModel wall = null;
         if (family.equals("arch") && suffix.equals("glass_lower")) {
             try (var stream = GeorgianWindowRenderingLaunchChecks.class.getResourceAsStream(
                     "/assets/erydon/models/block/window/arch/window_arch_wall.json")) {
                 require(stream != null, "Missing sibling wall used to trim bottom caps");
-                wall = JsonUnbakedModel.deserialize(new InputStreamReader(stream, StandardCharsets.UTF_8));
+                wall = TestModelBaker.read(new InputStreamReader(stream, StandardCharsets.UTF_8));
             }
         }
-        BakedModel capped = WindowBottomCaps.wrap(original, model, ignored -> sprite, ModelRotation.X0_Y0, id, wall);
+        ErydonModel capped = WindowBottomCaps.wrap(original, model, ignored -> sprite, BlockModelRotation.IDENTITY, id, wall);
         if (!rail) return capped;
-        BlockState seed = net.minecraft.registry.Registries.BLOCK.get(Identifier.of("erydon", family.equals("arch")
-                ? "aganite_window_arch" : "aganite_window_french_georgian")).getDefaultState();
-        return suffix.equals("sill") ? WindowBottomRail.wrapSill(capped, model, ignored -> sprite, ModelRotation.X0_Y0, id, seed)
+        BlockState seed = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", family.equals("arch")
+                ? "aganite_window_arch" : "aganite_window_french_georgian")).defaultBlockState();
+        return suffix.equals("sill") ? WindowBottomRail.wrapSill(capped, model, ignored -> sprite, BlockModelRotation.IDENTITY, id, seed)
                 : WindowBottomRail.wrapChild(capped, seed);
     }
     private static Field field(Class<?> type, String name) throws Exception {
@@ -883,21 +892,30 @@ public final class GeorgianWindowRenderingLaunchChecks {
         return type.cast(((sun.misc.Unsafe) field(sun.misc.Unsafe.class, "theUnsafe").get(null)).allocateInstance(type));
     }
     private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }
-    private static final class Lookup extends HashMap<Identifier, BakedModel> {
+    private static void registerWindowModels(Lookup models, Map<Object, Identifier> keys) {
+        var type = net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin.Context.class;
+        var context = type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    case "addModel" -> {
+                        var part = (net.fabricmc.fabric.api.client.model.loading.v1.UnbakedExtraModel<?>) args[1];
+                        part.resolveDependencies(id -> keys.put(args[0], id));
+                        yield null;
+                    }
+                    default -> throw new AssertionError(method);
+                }));
+        ModelParts.register(context, () -> List.copyOf(models.keySet()));
+    }
+
+    private static final class Lookup extends HashMap<Identifier, ErydonModel> {
         final List<Identifier> lookups = new ArrayList<>();
         private Identifier record(Object key) {
-            // Fabric looks up resource models through the manager's ModelIdentifier map.
-            Identifier id;
-            if (key instanceof ModelIdentifier model) {
-                require(model.variant().equals("fabric_resource"), "Unexpected window model variant " + model);
-                id = model.id();
-            } else {
-                id = (Identifier) key;
-            }
+            Identifier id = (Identifier) key;
             if (!id.equals(WindowArchBakedModel.MIRROR_MATERIAL_MODEL)) lookups.add(id);
             return id;
         }
-        @Override public BakedModel get(Object key) { return super.get(record(key)); }
-        @Override public BakedModel getOrDefault(Object key, BakedModel fallback) { return super.getOrDefault(record(key), fallback); }
+        @Override public ErydonModel get(Object key) { return super.get(record(key)); }
+        @Override public ErydonModel getOrDefault(Object key, ErydonModel fallback) { return super.getOrDefault(record(key), fallback); }
     }
 }

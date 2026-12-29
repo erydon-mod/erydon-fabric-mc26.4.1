@@ -1,21 +1,22 @@
 package com.oliver.erydon.block;
 
+import net.minecraft.world.phys.shapes.CollisionContext;
 import com.google.common.cache.Cache;
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.sun.management.ThreadMXBean;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.RaycastContext;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.InvocationHandler;
@@ -48,7 +49,7 @@ public final class CornicePerformanceLaunchChecks {
     public static List<GeometryCase> geometryCases() {
         List<GeometryCase> cases = new ArrayList<>();
         for (Fixture fixture : fixtures(cornice("modern"))) {
-            var segments = CorniceConnections.components(fixture.world.view, fixture.state, BlockPos.ORIGIN);
+            var segments = CorniceConnections.components(fixture.world.view, fixture.state, BlockPos.ZERO);
             if (!segments.isEmpty()) cases.add(new GeometryCase(fixture.name, segments));
         }
         return List.copyOf(cases);
@@ -70,28 +71,28 @@ public final class CornicePerformanceLaunchChecks {
         System.out.println("ERYDON_CORNICE_PERF_SCOPE: isolated prelaunch JVM; real connection and voxel-shape code, proxy map reads; no chunks, GPU, shaders or live frame timing; shared launch/bootstrap work may affect GC and JIT");
         for (Fixture fixture : fixtures) {
             fixture.world.reads = 0;
-            var segments = CorniceConnections.components(fixture.world.view, fixture.state, BlockPos.ORIGIN);
+            var segments = CorniceConnections.components(fixture.world.view, fixture.state, BlockPos.ZERO);
             int reads = fixture.world.reads;
             require(reads <= MAX_CONNECTION_READS && segments.size() <= 3, "Connection work escaped its local constant bound: " + fixture.name);
             fixture.world.reads = 0;
-            VoxelShape shape = fixture.state.getOutlineShape(fixture.world.view, BlockPos.ORIGIN);
+            VoxelShape shape = fixture.state.getShape(fixture.world.view, BlockPos.ZERO);
             int shapeReads = fixture.world.reads;
-            require(shape == fixture.state.getOutlineShape(fixture.world.view, BlockPos.ORIGIN), "Warm outline rebuilt its shape: " + fixture.name);
-            Measurement connections = measure(() -> CorniceConnections.components(fixture.world.view, fixture.state, BlockPos.ORIGIN));
-            Measurement outlines = measure(() -> fixture.state.getOutlineShape(fixture.world.view, BlockPos.ORIGIN));
+            require(shape == fixture.state.getShape(fixture.world.view, BlockPos.ZERO), "Warm outline rebuilt its shape: " + fixture.name);
+            Measurement connections = measure(() -> CorniceConnections.components(fixture.world.view, fixture.state, BlockPos.ZERO));
+            Measurement outlines = measure(() -> fixture.state.getShape(fixture.world.view, BlockPos.ZERO));
             System.out.printf(Locale.ROOT,
                     "ERYDON_CORNICE_PERF_CASE: %s; components=%d; connection reads=%d; outline reads=%d; connection %s; warm outline %s; outline boxes=%d%n",
-                    fixture.name, segments.size(), reads, shapeReads, connections, outlines, shape.getBoundingBoxes().size());
-            if (!fixture.state.get(CorniceBlock.SHAPE).isAngled()
+                    fixture.name, segments.size(), reads, shapeReads, connections, outlines, shape.toAabbs().size());
+            if (!fixture.state.getValue(CorniceBlock.SHAPE).isAngled()
                     && segments.stream().noneMatch(segment -> segment.joinedStart() || segment.joinedEnd())) {
                 Baseline baseline = new Baseline();
                 VoxelShape legacy = baseline.shape(fixture.state);
-                if (fixture.state.get(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.OUTER_CORNER) {
+                if (fixture.state.getValue(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.OUTER_CORNER) {
                     // This fixture is Modern: its exterior remains exactly the published stepped quarter.
-                    require(!VoxelShapes.matchesAnywhere(legacy, shape, BooleanBiFunction.NOT_SAME),
+                    require(!Shapes.joinIsNotEmpty(legacy, shape, BooleanOp.NOT_SAME),
                             "Cached outer miter changed the published Modern occupied volume");
-                    require(shape == CorniceInteractionShapes.outerShape(profileBoxes("modern"), fixture.state.get(CorniceBlock.FACING))
-                                    && shape.getBoundingBoxes() == shape.getBoundingBoxes(),
+                    require(shape == CorniceInteractionShapes.outerShape(profileBoxes("modern"), fixture.state.getValue(CorniceBlock.FACING))
+                                    && shape.toAabbs() == shape.toAabbs(),
                             "Outer miter did not reuse the shared immutable profile/pose geometry and boxes");
                     require(outlines.bytesPerCall < 0 || outlines.bytesPerCall <= 256,
                             "Warm outer queries allocated geometry rather than bounded cache lookup keys");
@@ -105,9 +106,9 @@ public final class CornicePerformanceLaunchChecks {
         }
         raycasts(cornice, fixtures.get(fixtures.size() - 1).world);
         coldAndSharedShapes(fixtures);
-        int states = cornice.getStateManager().getStates().size();
+        int states = cornice.getStateDefinition().getPossibleStates().size();
         require(states == 72, "Cornice state matrix changed; review total state and cache budgets");
-        long representatives = Registries.BLOCK.stream().filter(block -> block instanceof CorniceBlock).count();
+        long representatives = BuiltInRegistries.BLOCK.stream().filter(block -> block instanceof CorniceBlock).count();
         System.out.printf(Locale.ROOT,
                 "ERYDON_CORNICE_PERF_STATES: %d registered probe representatives x %d saved states; former 12 states each; full-source inventory must be verified independently (probe intentionally skips other families)%n",
                 representatives, states);
@@ -119,21 +120,21 @@ public final class CornicePerformanceLaunchChecks {
     private static void raycasts(CorniceBlock block, CountingWorld mixed) {
         Map<BlockPos, BlockState> ordinary = new HashMap<>();
         for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++)
-            ordinary.put(new BlockPos(x, 0, z), block.getDefaultState());
+            ordinary.put(new BlockPos(x, 0, z), block.defaultBlockState());
         CountingWorld empty = new CountingWorld(Map.of()), dense = new CountingWorld(ordinary);
         for (CountingWorld world : List.of(empty, dense, mixed)) {
             String name = world == empty ? "empty" : world == dense ? "dense-ordinary" : "dense-mixed";
-            Vec3d start = new Vec3d(-1.5, .95, .5), end = new Vec3d(6.5, .95, .5);
+            Vec3 from = new Vec3(-1.5, .95, .5), end = new Vec3(6.5, .95, .5);
             BlockPos[] cells = new BlockPos[6];
             BlockState[] cellStates = new BlockState[6];
             for (int i = 0; i < cells.length; i++) {
                 cells[i] = new BlockPos(i, 0, 0);
-                cellStates[i] = world.states.getOrDefault(cells[i], Blocks.AIR.getDefaultState());
+                cellStates[i] = world.states.getOrDefault(cells[i], Blocks.AIR.defaultBlockState());
             }
             Supplier<?> ray = () -> {
-                net.minecraft.util.hit.BlockHitResult hit = null;
+                net.minecraft.world.phys.BlockHitResult hit = null;
                 for (int i = 0; i < cells.length; i++)
-                    hit = CorniceRaycast.closest(world.view, start, end, cells[i], cellStates[i], hit);
+                    hit = CorniceRaycast.closest(world.view, from, end, cells[i], cellStates[i], hit);
                 return hit;
             };
             world.reads = 0;
@@ -149,8 +150,8 @@ public final class CornicePerformanceLaunchChecks {
                     name, reads, cost);
         }
         empty.reads = 0;
-        CorniceRaycast.closest(empty.view, new Vec3d(-1.5, .125, .5), new Vec3d(6.5, .125, .5),
-                BlockPos.ORIGIN, Blocks.AIR.getDefaultState(), null);
+        CorniceRaycast.closest(empty.view, new Vec3(-1.5, .125, .5), new Vec3(6.5, .125, .5),
+                BlockPos.ZERO, Blocks.AIR.defaultBlockState(), null);
         require(empty.reads == 0, "Below-profile ray failed its zero-neighbour-read fast path");
         System.out.println("ERYDON_CORNICE_PERF_RAYCAST_GATE: below-profile scan has zero reads; upper-band scans run through the global BlockView raycast hook even when no cornice is present");
     }
@@ -160,9 +161,9 @@ public final class CornicePerformanceLaunchChecks {
         for (String style : List.of("modern", "georgian", "byzantine", "gothic")) {
             CorniceBlock block = cornice(style);
             for (CorniceBlock.CorniceShape shape : CorniceBlock.CorniceShape.values())
-                for (Direction facing : Direction.Type.HORIZONTAL) {
-                    BlockState state = block.getDefaultState().with(CorniceBlock.SHAPE, shape).with(CorniceBlock.FACING, facing);
-                    List<net.minecraft.util.math.Box> boxes = block.getBreakParticleShape(state).getBoundingBoxes();
+                for (Direction facing : Direction.Plane.HORIZONTAL) {
+                    BlockState state = block.defaultBlockState().setValue(CorniceBlock.SHAPE, shape).setValue(CorniceBlock.FACING, facing);
+                    List<net.minecraft.world.phys.AABB> boxes = block.getBreakParticleShape(state).toAabbs();
                     require(boxes.size() == 1, "Detailed outline escaped into break-particle generation: " + state);
                     var box = boxes.get(0);
                     double[] widths = {box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ};
@@ -187,10 +188,10 @@ public final class CornicePerformanceLaunchChecks {
 
     private static void extendedJoinRaycasts(List<Fixture> fixtures) {
         int samples = 0, outsideOwner = 0, twoCells = 0;
-        var marker = new net.minecraft.entity.MarkerEntity(net.minecraft.entity.EntityType.MARKER, null);
+
         for (Fixture fixture : fixtures) {
             if (!fixture.name.contains("transition") && !fixture.name.contains("handed-slope")) continue;
-            for (BlockRotation rotation : BlockRotation.values()) {
+            for (Rotation rotation : Rotation.values()) {
                 Map<BlockPos, BlockState> rotated = new HashMap<>();
                 fixture.world.states.forEach((owner, state) -> rotated.put(rotate(owner, rotation), state.rotate(rotation)));
                 CountingWorld world = new CountingWorld(rotated);
@@ -199,11 +200,11 @@ public final class CornicePerformanceLaunchChecks {
                     for (CorniceConnections.Segment segment : CorniceConnections.components(world.view, entry.getValue(), owner)) {
                         for (double u : new double[]{.0625, .125, .5, .875, .9375}) for (double depth : new double[]{.125, .375, .49}) {
                             CorniceRun.Point point = segment.point(u, depth);
-                            Vec3d start = new Vec3d(owner.getX() + point.x(), .95, owner.getZ() + point.z());
-                            Vec3d end = start.add(.0031, 0, .0017);
-                            BlockPos cell = BlockPos.ofFloored(start);
-                            var hit = world.view.raycast(new RaycastContext(start, end, RaycastContext.ShapeType.OUTLINE,
-                                    RaycastContext.FluidHandling.NONE, marker));
+                            Vec3 from = new Vec3(owner.getX() + point.x(), .95, owner.getZ() + point.z());
+                            Vec3 end = from.add(.0031, 0, .0017);
+                            BlockPos cell = BlockPos.containing(from);
+                            var hit = world.view.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE,
+                                    ClipContext.Fluid.NONE, CollisionContext.empty()));
                             require(hit.getBlockPos().equals(owner), "Extended profile sample selected " + hit.getBlockPos()
                                     + " instead of owner " + owner + ": " + fixture.name + "/" + rotation + "/u=" + u + "/d=" + depth + "/cell=" + cell);
                             int distance = Math.max(Math.abs(cell.getX() - owner.getX()), Math.abs(cell.getZ() - owner.getZ()));
@@ -222,7 +223,7 @@ public final class CornicePerformanceLaunchChecks {
                 samples, outsideOwner, twoCells);
     }
 
-    private static BlockPos rotate(BlockPos pos, BlockRotation rotation) {
+    private static BlockPos rotate(BlockPos pos, Rotation rotation) {
         return switch (rotation) {
             case CLOCKWISE_90 -> new BlockPos(-pos.getZ(), pos.getY(), pos.getX());
             case CLOCKWISE_180 -> new BlockPos(-pos.getX(), pos.getY(), -pos.getZ());
@@ -233,16 +234,16 @@ public final class CornicePerformanceLaunchChecks {
 
     private static void radiusTwoBorderRaycasts(CorniceBlock block) {
         int joinedPairs = 0, borderSamples = 0, twoCellSamples = 0;
-        var marker = new net.minecraft.entity.MarkerEntity(net.minecraft.entity.EntityType.MARKER, null);
+
         for (CorniceBlock.CorniceShape shape : CorniceBlock.CorniceShape.values()) {
             if (!shape.isAngled()) continue;
-            BlockState source = block.getDefaultState().with(CorniceBlock.SHAPE, shape);
-            for (Direction facing : Direction.Type.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            BlockState source = block.defaultBlockState().setValue(CorniceBlock.SHAPE, shape);
+            for (Direction facing : Direction.Plane.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
                 if (x == 0 && z == 0) continue;
                 BlockPos peer = new BlockPos(x, 0, z);
-                BlockState target = block.getDefaultState().with(CorniceBlock.FACING, facing);
-                CountingWorld world = new CountingWorld(Map.of(BlockPos.ORIGIN, source, peer, target));
-                var segments = CorniceConnections.components(world.view, source, BlockPos.ORIGIN);
+                BlockState target = block.defaultBlockState().setValue(CorniceBlock.FACING, facing);
+                CountingWorld world = new CountingWorld(Map.of(BlockPos.ZERO, source, peer, target));
+                var segments = CorniceConnections.components(world.view, source, BlockPos.ZERO);
                 if (segments.stream().noneMatch(segment -> segment.joinedStart() || segment.joinedEnd())) continue;
                 joinedPairs++;
                 for (var entry : world.states.entrySet()) {
@@ -250,16 +251,16 @@ public final class CornicePerformanceLaunchChecks {
                     for (var segment : CorniceConnections.components(world.view, entry.getValue(), owner)) {
                         for (double u : new double[]{.0001, .9999}) for (double depth : new double[]{.375, .49}) {
                             CorniceRun.Point point = segment.point(u, depth);
-                            Vec3d start = new Vec3d(owner.getX() + point.x(), .95, owner.getZ() + point.z());
-                            BlockPos cell = BlockPos.ofFloored(start);
+                            Vec3 from = new Vec3(owner.getX() + point.x(), .95, owner.getZ() + point.z());
+                            BlockPos cell = BlockPos.containing(from);
                             int distance = Math.max(Math.abs(cell.getX() - owner.getX()), Math.abs(cell.getZ() - owner.getZ()));
                             require(distance <= 2, "Border tip escaped the owner discovery radius: " + entry.getValue());
                             borderSamples++;
                             if (distance < 2) continue;
-                            var hit = world.view.raycast(new RaycastContext(start, start.add(.0031, 0, .0017),
-                                    RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, marker));
+                            var hit = world.view.clip(new ClipContext(from, from.add(.0031, 0, .0017),
+                                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty()));
                             // Voxel raster rounding can overlap at a shared seam; either real owner is valid here.
-                            require(hit.getType() == net.minecraft.util.hit.HitResult.Type.BLOCK && world.states.containsKey(hit.getBlockPos()),
+                            require(hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && world.states.containsKey(hit.getBlockPos()),
                                     "Radius-two border tip is not selectable: " + entry.getValue() + "/u=" + u + "/d=" + depth + "/cell=" + cell);
                             twoCellSamples++;
                         }
@@ -279,21 +280,21 @@ public final class CornicePerformanceLaunchChecks {
         for (String style : new String[]{"modern", "georgian", "byzantine", "gothic"}) {
             CorniceBlock block = cornice(style);
             for (Fixture fixture : fixtures) {
-                if (!fixture.state.get(CorniceBlock.SHAPE).isAngled()
-                        && fixture.state.get(CorniceBlock.SHAPE) != CorniceBlock.CorniceShape.OUTER_CORNER) continue;
-                BlockState state = block.getDefaultState().with(CorniceBlock.SHAPE, fixture.state.get(CorniceBlock.SHAPE))
-                        .with(CorniceBlock.FACING, fixture.state.get(CorniceBlock.FACING));
+                if (!fixture.state.getValue(CorniceBlock.SHAPE).isAngled()
+                        && fixture.state.getValue(CorniceBlock.SHAPE) != CorniceBlock.CorniceShape.OUTER_CORNER) continue;
+                BlockState state = block.defaultBlockState().setValue(CorniceBlock.SHAPE, fixture.state.getValue(CorniceBlock.SHAPE))
+                        .setValue(CorniceBlock.FACING, fixture.state.getValue(CorniceBlock.FACING));
                 Map<BlockPos, BlockState> states = new HashMap<>();
                 fixture.world.states.forEach((pos, original) -> states.put(pos,
-                        original.getBlock() instanceof CorniceBlock ? block.getDefaultState()
-                                .with(CorniceBlock.SHAPE, original.get(CorniceBlock.SHAPE))
-                                .with(CorniceBlock.FACING, original.get(CorniceBlock.FACING)) : original));
+                        original.getBlock() instanceof CorniceBlock ? block.defaultBlockState()
+                                .setValue(CorniceBlock.SHAPE, original.getValue(CorniceBlock.SHAPE))
+                                .setValue(CorniceBlock.FACING, original.getValue(CorniceBlock.FACING)) : original));
                 CountingWorld world = new CountingWorld(states);
-                List<CorniceConnections.Segment> components = CorniceConnections.components(world.view, state, BlockPos.ORIGIN);
+                List<CorniceConnections.Segment> components = CorniceConnections.components(world.view, state, BlockPos.ZERO);
                 double[][] boxes = profileBoxes(style);
-                boolean outer = state.get(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.OUTER_CORNER;
+                boolean outer = state.getValue(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.OUTER_CORNER;
                 Supplier<VoxelShape> construction = outer
-                        ? () -> CorniceInteractionShapes.outerShape(boxes, state.get(CorniceBlock.FACING))
+                        ? () -> CorniceInteractionShapes.outerShape(boxes, state.getValue(CorniceBlock.FACING))
                         : () -> CorniceInteractionShapes.shape(state, components, boxes);
                 double[] coldNs = new double[TRIALS], coldBytes = new double[TRIALS];
                 VoxelShape result = null;
@@ -319,7 +320,7 @@ public final class CornicePerformanceLaunchChecks {
                 System.out.printf(Locale.ROOT,
                         "ERYDON_CORNICE_PERF_SHAPE: %s/%s; cold median %.3f ms, %.0f allocated bytes; warm-cache %s; boxes=%d; retained estimate=%d bytes%n",
                         style, fixture.name, median(coldNs) / 1e6, median(coldBytes), warm,
-                        result.getBoundingBoxes().size(), estimatedBytes);
+                        result.toAabbs().size(), estimatedBytes);
             }
         }
         System.out.println("ERYDON_CORNICE_PERF_CACHE: warm queries return the same VoxelShape; interaction and fitted geometry memory budgets are audited separately");
@@ -327,37 +328,37 @@ public final class CornicePerformanceLaunchChecks {
 
     private static List<Fixture> fixtures(CorniceBlock block) {
         List<Fixture> result = new ArrayList<>();
-        BlockState straight = block.getDefaultState();
-        result.add(new Fixture("ordinary-straight", straight, new CountingWorld(Map.of(BlockPos.ORIGIN, straight))));
-        BlockState inner = straight.with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.INNER_CORNER);
-        result.add(new Fixture("ordinary-inner", inner, new CountingWorld(Map.of(BlockPos.ORIGIN, inner))));
-        result.add(new Fixture("ordinary-outer", straight.with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.OUTER_CORNER),
+        BlockState straight = block.defaultBlockState();
+        result.add(new Fixture("ordinary-straight", straight, new CountingWorld(Map.of(BlockPos.ZERO, straight))));
+        BlockState inner = straight.setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.INNER_CORNER);
+        result.add(new Fixture("ordinary-inner", inner, new CountingWorld(Map.of(BlockPos.ZERO, inner))));
+        result.add(new Fixture("ordinary-outer", straight.setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.OUTER_CORNER),
                 new CountingWorld(Map.of())));
         for (CorniceBlock.CorniceShape shape : new CorniceBlock.CorniceShape[]{CorniceBlock.CorniceShape.DIAGONAL_PRIMARY,
                 CorniceBlock.CorniceShape.BROAD_RIGHT_PRIMARY, CorniceBlock.CorniceShape.BROAD_LEFT_PRIMARY,
                 CorniceBlock.CorniceShape.NARROW_RIGHT_PRIMARY, CorniceBlock.CorniceShape.NARROW_LEFT_PRIMARY}) {
-            BlockState state = straight.with(CorniceBlock.SHAPE, shape);
-            result.add(new Fixture(shape.asString(), state, new CountingWorld(Map.of(BlockPos.ORIGIN, state))));
+            BlockState state = straight.setValue(CorniceBlock.SHAPE, shape);
+            result.add(new Fixture(shape.getSerializedName(), state, new CountingWorld(Map.of(BlockPos.ZERO, state))));
         }
-        BlockState returned = straight.with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
-        BlockState support = Registries.BLOCK.get(Identifier.of("erydon", "glacium_slope_vertical")).getDefaultState()
-                .with(CorniceBlock.FACING, Direction.NORTH);
-        CountingWorld returnWorld = new CountingWorld(Map.of(BlockPos.ORIGIN, returned,
-                BlockPos.ORIGIN.west(), support, BlockPos.ORIGIN.north(), Blocks.STONE.getDefaultState(),
-                BlockPos.ORIGIN.up(), Blocks.STONE.getDefaultState(), BlockPos.ORIGIN.west().up(), Blocks.STONE.getDefaultState()));
-        require(CorniceSlopePlacement.attached(returned, returnWorld.view, BlockPos.ORIGIN), "Return fixture lost its actual slope support");
-        var returnSegments = CorniceConnections.components(returnWorld.view, returned, BlockPos.ORIGIN);
+        BlockState returned = straight.setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
+        BlockState support = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_slope_vertical")).defaultBlockState()
+                .setValue(CorniceBlock.FACING, Direction.NORTH);
+        CountingWorld returnWorld = new CountingWorld(Map.of(BlockPos.ZERO, returned,
+                BlockPos.ZERO.west(), support, BlockPos.ZERO.north(), Blocks.STONE.defaultBlockState(),
+                BlockPos.ZERO.above(), Blocks.STONE.defaultBlockState(), BlockPos.ZERO.west().above(), Blocks.STONE.defaultBlockState()));
+        require(CorniceSlopePlacement.attached(returned, returnWorld.view, BlockPos.ZERO), "Return fixture lost its actual slope support");
+        var returnSegments = CorniceConnections.components(returnWorld.view, returned, BlockPos.ZERO);
         require(returnSegments.size() == 2 && returnSegments.stream().allMatch(segment -> segment.joinedStart() || segment.joinedEnd()),
                 "Same-owner full-wall return is not a reciprocal two-run corner");
         result.add(new Fixture("same-owner-full-wall-return", returned, returnWorld));
-        BlockState narrow = straight.with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.NARROW_RIGHT_SECONDARY);
-        BlockState narrowSlope = Registries.BLOCK.get(Identifier.of("erydon", "glacium_slope_vertical_shallow_narrow")).getDefaultState();
-        BlockState continuation = Registries.BLOCK.get(Identifier.of("erydon", "glacium_aged_cornice_modern")).getDefaultState()
-                .with(CorniceBlock.FACING, Direction.WEST);
-        CountingWorld midpointWorld = new CountingWorld(Map.of(BlockPos.ORIGIN, narrow, BlockPos.ORIGIN.north(), narrowSlope,
-                BlockPos.ORIGIN.north(2), Blocks.STONE.getDefaultState(), BlockPos.ORIGIN.west(), Blocks.STONE.getDefaultState(),
-                BlockPos.ORIGIN.north(2).east(), continuation));
-        require(CorniceConnections.components(midpointWorld.view, narrow, BlockPos.ORIGIN).size() == 3,
+        BlockState narrow = straight.setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.NARROW_RIGHT_SECONDARY);
+        BlockState narrowSlope = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_slope_vertical_shallow_narrow")).defaultBlockState();
+        BlockState continuation = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_aged_cornice_modern")).defaultBlockState()
+                .setValue(CorniceBlock.FACING, Direction.WEST);
+        CountingWorld midpointWorld = new CountingWorld(Map.of(BlockPos.ZERO, narrow, BlockPos.ZERO.north(), narrowSlope,
+                BlockPos.ZERO.north(2), Blocks.STONE.defaultBlockState(), BlockPos.ZERO.west(), Blocks.STONE.defaultBlockState(),
+                BlockPos.ZERO.north(2).east(), continuation));
+        require(CorniceConnections.components(midpointWorld.view, narrow, BlockPos.ZERO).size() == 3,
                 "Midpoint fixture lost one of its three attached segments");
         result.add(new Fixture("narrow-midpoint-and-full-wall-returns", narrow, midpointWorld));
         result.add(joined(block, "inward-cardinal-transition", -1, false));
@@ -368,10 +369,10 @@ public final class CornicePerformanceLaunchChecks {
         Direction[] directions = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
         for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
             int index = (x + 4) * 9 + z + 4;
-            dense.put(new BlockPos(x, 0, z), straight.with(CorniceBlock.SHAPE, shapes[index % shapes.length])
-                    .with(CorniceBlock.FACING, directions[index % directions.length]));
+            dense.put(new BlockPos(x, 0, z), straight.setValue(CorniceBlock.SHAPE, shapes[index % shapes.length])
+                    .setValue(CorniceBlock.FACING, directions[index % directions.length]));
         }
-        dense.put(BlockPos.ORIGIN, inner);
+        dense.put(BlockPos.ZERO, inner);
         result.add(new Fixture("dense-81-owner-mixed-corners", inner, new CountingWorld(dense)));
         return List.copyOf(result);
     }
@@ -379,18 +380,18 @@ public final class CornicePerformanceLaunchChecks {
     private static Fixture joined(CorniceBlock block, String name, int sign, boolean handed) {
         for (CorniceBlock.CorniceShape shape : CorniceBlock.CorniceShape.values()) {
             if (!shape.isAngled() || handed && !shape.name().contains("LEFT")) continue;
-            BlockState source = block.getDefaultState().with(CorniceBlock.SHAPE, shape);
+            BlockState source = block.defaultBlockState().setValue(CorniceBlock.SHAPE, shape);
             for (CorniceBlock.CorniceShape other : CorniceBlock.CorniceShape.values()) {
                 if (handed ? !other.name().contains("RIGHT") : other != CorniceBlock.CorniceShape.STRAIGHT) continue;
-                for (Direction direction : Direction.Type.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+                for (Direction direction : Direction.Plane.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
                     if (x == 0 && z == 0) continue;
-                    BlockState target = block.getDefaultState().with(CorniceBlock.SHAPE, other).with(CorniceBlock.FACING, direction);
+                    BlockState target = block.defaultBlockState().setValue(CorniceBlock.SHAPE, other).setValue(CorniceBlock.FACING, direction);
                     BlockPos peer = new BlockPos(x, 0, z);
-                    CountingWorld world = new CountingWorld(Map.of(BlockPos.ORIGIN, source, peer, target));
-                    CorniceConnections.Segment segment = CorniceConnections.components(world.view, source, BlockPos.ORIGIN).get(0);
+                    CountingWorld world = new CountingWorld(Map.of(BlockPos.ZERO, source, peer, target));
+                    CorniceConnections.Segment segment = CorniceConnections.components(world.view, source, BlockPos.ZERO).get(0);
                     if (!segment.joinedStart() && !segment.joinedEnd()) continue;
-                    double stretch = segment.joinedEnd() ? segment.end().slope() : -segment.start().slope();
-                    if (sign != 0 && Math.signum(stretch) != sign) continue;
+                    double expandTowards = segment.joinedEnd() ? segment.end().slope() : -segment.start().slope();
+                    if (sign != 0 && Math.signum(expandTowards) != sign) continue;
                     return new Fixture(name, source, world);
                 }
             }
@@ -424,17 +425,17 @@ public final class CornicePerformanceLaunchChecks {
     private record Fixture(String name, BlockState state, CountingWorld world) { }
     private static final class CountingWorld {
         private final Map<BlockPos, BlockState> states;
-        private final BlockView view;
+        private final BlockGetter view;
         private int reads;
         CountingWorld(Map<BlockPos, BlockState> states) {
             this.states = Map.copyOf(states);
-            this.view = (BlockView) Proxy.newProxyInstance(BlockView.class.getClassLoader(), new Class<?>[]{BlockView.class},
+            this.view = (BlockGetter) Proxy.newProxyInstance(BlockGetter.class.getClassLoader(), new Class<?>[]{BlockGetter.class},
                     (proxy, method, args) -> switch (method.getName()) {
-                        case "getBlockState" -> { reads++; yield this.states.getOrDefault(args[0], Blocks.AIR.getDefaultState()); }
-                        case "getFluidState" -> this.states.getOrDefault(args[0], Blocks.AIR.getDefaultState()).getFluidState();
+                        case "getBlockState" -> { reads++; yield this.states.getOrDefault(args[0], Blocks.AIR.defaultBlockState()); }
+                        case "getFluidState" -> this.states.getOrDefault(args[0], Blocks.AIR.defaultBlockState()).getFluidState();
                         case "getBlockEntity" -> null;
                         case "getHeight" -> 384;
-                        case "getBottomY" -> -64;
+                        case "getMinY" -> -64;
                         default -> {
                             if (method.isDefault()) yield InvocationHandler.invokeDefault(proxy, method, args);
                             throw new UnsupportedOperationException(method.toString());
@@ -457,9 +458,9 @@ public final class CornicePerformanceLaunchChecks {
                 }
         }
         VoxelShape shape(BlockState state) {
-            Direction facing = state.get(CorniceBlock.FACING);
-            CorniceBlock.CorniceShape shape = state.get(CorniceBlock.SHAPE);
-            String path = ErydonIdMigration.legacyResourcePath(Registries.BLOCK.getId(state.getBlock()).getPath());
+            Direction facing = state.getValue(CorniceBlock.FACING);
+            CorniceBlock.CorniceShape shape = state.getValue(CorniceBlock.SHAPE);
+            String path = ErydonIdMigration.legacyResourcePath(BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
             int profile = path.contains("_cornice_georgian") ? 1 : path.contains("_cornice_guilloche") ? 2
                     : path.contains("_cornice_gothic") ? 3 : 0;
             int kind = shape == CorniceBlock.CorniceShape.OUTER_CORNER ? 2
@@ -477,7 +478,7 @@ public final class CornicePerformanceLaunchChecks {
                 (double[][]) field.get(null));
     }
     private static CorniceBlock cornice(String style) {
-        var block = Registries.BLOCK.get(Identifier.of("erydon", "glacium_cornice_" + style));
+        var block = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_cornice_" + style));
         require(block instanceof CorniceBlock, "Missing performance representative: " + style);
         return (CorniceBlock) block;
     }

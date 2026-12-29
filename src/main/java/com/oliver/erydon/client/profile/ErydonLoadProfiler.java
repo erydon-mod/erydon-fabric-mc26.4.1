@@ -14,19 +14,18 @@ import com.oliver.erydon.client.model.SynapheiaRuleResources;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.registry.Registries;
-import net.minecraft.resource.Resource;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.resource.ResourcePack;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import com.oliver.erydon.client.model.ErydonModel;
+import com.oliver.erydon.client.model.BlockModelId;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.resources.Identifier;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -61,7 +60,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 public final class ErydonLoadProfiler {
-    private static final Identifier RELOAD_LISTENER_ID = Identifier.of(Erydon.MOD_ID, "load_profile");
+    private static final Identifier RELOAD_LISTENER_ID = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "load_profile");
     private static final String RUNTIME_REPORT_PATH_KEY = "erydon.model_performance.runtime_report";
     private static final String INVENTORY_VARIANT = "inventory";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -124,14 +123,14 @@ public final class ErydonLoadProfiler {
             return;
         }
 
-        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             @Override
             public Identifier getFabricId() {
                 return RELOAD_LISTENER_ID;
             }
 
             @Override
-            public void reload(ResourceManager manager) {
+            public void onResourceManagerReload(ResourceManager manager) {
                 if (!enabled()) {
                     return;
                 }
@@ -234,7 +233,7 @@ public final class ErydonLoadProfiler {
         };
     }
 
-    public static void inspectFinalModel(ModelIdentifier mid, BakedModel model) {
+    public static void inspectFinalModel(BlockModelId mid, ErydonModel model) {
         if (!enabled() || mid == null) {
             return;
         }
@@ -316,15 +315,15 @@ public final class ErydonLoadProfiler {
     }
 
     private static ResourceSnapshot scanResources(ResourceManager manager) {
-        String activeResourcePacks = manager.streamResourcePacks()
-                .map(ResourcePack::getId)
+        String activeResourcePacks = manager.listPacks()
+                .map(PackResources::packId)
                 .sorted()
                 .toList()
                 .toString();
-        Map<Identifier, Resource> itemModels = manager.findResources("models/item", id -> isErydonJson(id) && id.getPath().contains("slope"));
-        Map<Identifier, Resource> blockstates = manager.findResources("blockstates", id -> isErydonJson(id) && id.getPath().contains("slope"));
-        Map<Identifier, Resource> oldSlopeModels = manager.findResources("models/block/slope", ErydonLoadProfiler::isErydonJson);
-        Map<Identifier, Resource> internalWrappedModels = manager.findResources("models/block/internal/wrapped", id -> isErydonJson(id) && id.getPath().contains("slope"));
+        Map<Identifier, Resource> itemModels = manager.listResources("models/item", id -> isErydonJson(id) && id.getPath().contains("slope"));
+        Map<Identifier, Resource> blockstates = manager.listResources("blockstates", id -> isErydonJson(id) && id.getPath().contains("slope"));
+        Map<Identifier, Resource> oldSlopeModels = manager.listResources("models/block/slope", ErydonLoadProfiler::isErydonJson);
+        Map<Identifier, Resource> internalWrappedModels = manager.listResources("models/block/internal/wrapped", id -> isErydonJson(id) && id.getPath().contains("slope"));
 
         int oldItemParents = 0;
         int internalItemParents = 0;
@@ -365,15 +364,15 @@ public final class ErydonLoadProfiler {
         int otherRules = 0;
         int rulesHandledByErydon = 0;
 
-        var resources = manager.findAllResources(SynapheiaRuleResources.ROOT, SynapheiaRuleResources::isRule);
+        var resources = manager.listResourceStacks(SynapheiaRuleResources.ROOT, SynapheiaRuleResources::isRule);
         for (Map.Entry<Identifier, List<Resource>> entry : resources.entrySet()) {
             propertiesByNamespace.merge(entry.getKey().getNamespace(), entry.getValue().size(), Integer::sum);
             for (Resource resource : entry.getValue()) {
                 Properties properties = new Properties();
-                try (InputStream input = resource.getInputStream()) {
+                try (InputStream input = resource.open()) {
                     properties.load(input);
                 } catch (IOException exception) {
-                    Erydon.LOGGER.warn("[{}] Failed to read CTM properties from {}.", Erydon.MOD_ID, resource.getPackId(), exception);
+                    Erydon.LOGGER.warn("[{}] Failed to read CTM properties from {}.", Erydon.MOD_ID, resource.sourcePackId(), exception);
                     continue;
                 }
 
@@ -436,7 +435,7 @@ public final class ErydonLoadProfiler {
     }
 
     private static String readJsonParent(Resource resource) {
-        try (InputStream input = resource.getInputStream();
+        try (InputStream input = resource.open();
              InputStreamReader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
             JsonElement element = JsonParser.parseReader(reader);
             if (!element.isJsonObject()) {
@@ -447,7 +446,7 @@ public final class ErydonLoadProfiler {
             JsonElement parent = object.get("parent");
             return parent != null && parent.isJsonPrimitive() ? parent.getAsString() : null;
         } catch (RuntimeException | IOException exception) {
-            Erydon.LOGGER.warn("[{}] Failed to inspect model JSON from {}.", Erydon.MOD_ID, resource.getPackId(), exception);
+            Erydon.LOGGER.warn("[{}] Failed to inspect model JSON from {}.", Erydon.MOD_ID, resource.sourcePackId(), exception);
             return null;
         }
     }
@@ -632,7 +631,7 @@ public final class ErydonLoadProfiler {
         return CUSTOM_FAMILY_COUNTERS.computeIfAbsent(family, ignored -> new FamilyRuntimeCounters());
     }
 
-    private static WrapperInspection inspectModel(BakedModel model) {
+    private static WrapperInspection inspectModel(ErydonModel model) {
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         ArrayDeque<Object> stack = new ArrayDeque<>();
         stack.push(model);
@@ -654,7 +653,7 @@ public final class ErydonLoadProfiler {
             String lowerClassName = className.toLowerCase(Locale.ROOT);
             boolean continuityWrapper = lowerClassName.contains("continuity");
             boolean erydonWrapper = className.startsWith("com.oliver.erydon.client.model.")
-                    && className.endsWith("BakedModel");
+                    && className.endsWith("ErydonModel");
             if (visited == 1) {
                 outerContinuity = continuityWrapper;
             }
@@ -667,12 +666,12 @@ public final class ErydonLoadProfiler {
 
             for (Class<?> inspectType = type; inspectType != null && inspectType != Object.class; inspectType = inspectType.getSuperclass()) {
                 for (Field field : inspectType.getDeclaredFields()) {
-                    if (!BakedModel.class.isAssignableFrom(field.getType()) || !field.trySetAccessible()) {
+                    if (!ErydonModel.class.isAssignableFrom(field.getType()) || !field.trySetAccessible()) {
                         continue;
                     }
                     try {
                         Object child = field.get(current);
-                        if (child instanceof BakedModel) {
+                        if (child instanceof ErydonModel) {
                             stack.push(child);
                         }
                     } catch (IllegalAccessException ignored) {
@@ -803,7 +802,7 @@ public final class ErydonLoadProfiler {
         return snapshot;
     }
 
-    private static void trackFinalModelChain(ModelIdentifier id, WrapperInspection inspection) {
+    private static void trackFinalModelChain(BlockModelId id, WrapperInspection inspection) {
         String path = id.id().getPath();
         if (!INVENTORY_VARIANT.equals(id.variant()) && (
                 "aganite_block".equals(path)
@@ -838,16 +837,16 @@ public final class ErydonLoadProfiler {
         slices.put(blockPath, slice);
 
         try {
-            Block block = Registries.BLOCK.get(Identifier.of(Erydon.MOD_ID, blockPath));
-            BlockState state = block.getDefaultState();
-            Sprite sprite = MinecraftClient.getInstance()
-                    .getBakedModelManager()
-                    .getAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE)
-                    .getSprite(Identifier.of(Erydon.MOD_ID, texturePath));
+            Block block = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, blockPath));
+            BlockState state = block.defaultBlockState();
+            TextureAtlasSprite sprite = Minecraft.getInstance()
+                    .getAtlasManager()
+                    .getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS)
+                    .getSprite(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, texturePath));
 
             Class<?> quadProcessors = Class.forName("me.pepperbell.continuity.client.model.QuadProcessors");
             Method getCache = quadProcessors.getDeclaredMethod("getCache", BlockState.class);
-            Function<Sprite, Object> spriteCache = (Function<Sprite, Object>) getCache.invoke(null, state);
+            Function<TextureAtlasSprite, Object> spriteCache = (Function<TextureAtlasSprite, Object>) getCache.invoke(null, state);
             Object processorSlice = spriteCache.apply(sprite);
             Method processorsMethod = processorSlice.getClass().getDeclaredMethod("processors");
             Method multipassProcessorsMethod = processorSlice.getClass().getDeclaredMethod("multipassProcessors");
@@ -856,7 +855,7 @@ public final class ErydonLoadProfiler {
 
             Object[] processors = (Object[]) processorsMethod.invoke(processorSlice);
             Object[] multipassProcessors = (Object[]) multipassProcessorsMethod.invoke(processorSlice);
-            slice.put("state", Registries.BLOCK.getId(block).toString());
+            slice.put("state", BuiltInRegistries.BLOCK.getKey(block).toString());
             slice.put("sprite", Erydon.MOD_ID + ":" + texturePath);
             slice.put("processors", processors.length);
             slice.put("multipassProcessors", multipassProcessors.length);

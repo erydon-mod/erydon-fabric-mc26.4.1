@@ -1,7 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,22 +10,22 @@ final class CorniceOuterCornerGeometry {
     private CorniceOuterCornerGeometry() { }
 
     /** Common NORTH corner at (0,0), then rotated into the placed facing. */
-    static List<BakedQuad> outer(List<BakedQuad> straight, Direction facing) {
-        List<BakedQuad> result = new ArrayList<>();
+    static List<GeometryQuad> outer(List<GeometryQuad> straight, Direction facing) {
+        List<GeometryQuad> result = new ArrayList<>();
         result.addAll(arm(straight, false, facing));
         result.addAll(arm(straight, true, facing));
         return List.copyOf(result);
     }
 
     // Package-visible so the regression can independently inspect both sides of the join.
-    static List<BakedQuad> arm(List<BakedQuad> straight, boolean second, Direction facing) {
+    static List<GeometryQuad> arm(List<GeometryQuad> straight, boolean second, Direction facing) {
         int turns = switch (facing) {
             case NORTH -> 0; case EAST -> 1; case SOUTH -> 2; case WEST -> 3;
             default -> throw new IllegalArgumentException("Cornice facing must be horizontal");
         };
-        List<BakedQuad> result = new ArrayList<>();
-        for (BakedQuad source : straight) {
-            int[] packed = source.getVertexData(); int stride = packed.length / 4;
+        List<GeometryQuad> result = new ArrayList<>();
+        for (GeometryQuad source : straight) {
+            int[] packed = source.getVertices(); int stride = packed.length / 4;
             if (stride < 8) throw new IllegalArgumentException("Incomplete cornice vertex data");
             List<Vertex> polygon = new ArrayList<>(4);
             for (int i = 0; i < 4; i++) {
@@ -38,8 +37,8 @@ final class CorniceOuterCornerGeometry {
             polygon = clip(polygon, second);
             if (polygon.size() < 3) continue;
             int rotation = Math.floorMod(turns + (second ? 3 : 0), 4);
-            Direction face = source.getFace();
-            for (int i = 0; i < rotation; i++) if (face.getAxis() != Direction.Axis.Y) face = face.rotateYClockwise();
+            Direction face = source.direction();
+            for (int i = 0; i < rotation; i++) if (face.getAxis() != Direction.Axis.Y) face = face.getClockWise();
             double nx = normal[0], nz = normal[2];
             for (int i = 0; i < rotation; i++) { double oldX = nx; nx = -nz; nz = oldX; }
             int fallbackNormal = packedNormal(nx, normal[1], nz);
@@ -95,12 +94,12 @@ final class CorniceOuterCornerGeometry {
         return new Vertex(data, vertex.seam);
     }
 
-    private static void add(List<BakedQuad> output, BakedQuad source, Direction face,
+    private static void add(List<GeometryQuad> output, GeometryQuad source, Direction face,
                             Vertex a, Vertex b, Vertex c, Vertex d) {
         if (triangleArea(a, b, c) + triangleArea(a, c, d) <= 1.0e-12) return;
         int stride = a.data.length; int[] data = new int[stride * 4]; Vertex[] vertices = {a, b, c, d};
         for (int i = 0; i < 4; i++) System.arraycopy(vertices[i].data, 0, data, i * stride, stride);
-        BakedQuad quad = new BakedQuad(data, source.getColorIndex(), face, source.getSprite(), source.hasShade());
+        GeometryQuad quad = new GeometryQuad(data, source.getTintIndex(), face, source.getSprite(), source.isShade());
         // The second profile and the placed corner both rotate after baking.
         // Use the same atlas-safe horizontal projection as the existing cornice children.
         output.add(HorizontalUvLock.projectFlatHorizontal(quad));

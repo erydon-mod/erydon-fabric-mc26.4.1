@@ -7,16 +7,15 @@ import com.oliver.erydon.block.AxiomBuilderRaycast;
 import com.oliver.erydon.block.CorniceAssemblyBlock;
 import com.oliver.erydon.client.ErydonBlockPick;
 import com.oliver.erydon.item.PickedBlockProperties;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.WorldView;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,19 +29,19 @@ abstract class PropertyPickMixin {
     // Only the active Builder Tool branch cancels vanilla picking, after setting either a hit or a miss.
     @Inject(method = "injectPickHead", at = @At(value = "INVOKE",
             target = "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;cancel()V"), require = 0)
-    private static void erydon$pickProjectedParts(MinecraftClient client, float tickDelta, CallbackInfo vanilla, CallbackInfo ci) {
+    private static void erydon$pickProjectedParts(Minecraft client, float tickDelta, CallbackInfo vanilla, CallbackInfo ci) {
         var camera = client.getCameraEntity();
-        if (client.world == null || camera == null || !(client.crosshairTarget instanceof BlockHitResult hit)) return;
-        client.crosshairTarget = AxiomBuilderRaycast.correct(client.world, ShapeContext.of(camera),
-                camera.getCameraPosVec(tickDelta), camera.getRotationVec(1.0F), hit);
+        if (client.level == null || camera == null || !(client.hitResult instanceof BlockHitResult hit)) return;
+        client.hitResult = AxiomBuilderRaycast.correct(client.level, CollisionContext.of(camera),
+                camera.getEyePosition(tickDelta), camera.getViewVector(1.0F), hit);
     }
 
-    @WrapOperation(method = "tryAxiomPickBlock", at = @At(value = "INVOKE", remap = true,
-            target = "Lnet/minecraft/block/Block;getPickStack(Lnet/minecraft/world/WorldView;Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/block/BlockState;)Lnet/minecraft/item/ItemStack;"))
-    private static ItemStack erydon$pickStack(Block block, WorldView world, BlockPos pos, BlockState state,
+    @WrapOperation(method = "tryAxiomPickBlock", at = @At(value = "INVOKE", remap = false,
+            target = "Lnet/minecraft/world/level/block/state/BlockState;getCloneItemStack(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;Z)Lnet/minecraft/world/item/ItemStack;"))
+    private static ItemStack erydon$pickStack(BlockState state, LevelReader world, BlockPos pos, boolean includeData,
                                               Operation<ItemStack> original, @Local(argsOnly = true, ordinal = 2) boolean copy) {
         return PickedBlockProperties.owns(state) ? ErydonBlockPick.pick(world, pos, state, copy)
-                : original.call(block, world, pos, state);
+                : original.call(state, world, pos, includeData);
     }
 
     // Both Axiom 5 and 6 test this argument after creating the stack. The carrier
@@ -52,9 +51,9 @@ abstract class PropertyPickMixin {
         return copy && !PickedBlockProperties.owns(state);
     }
 
-    @WrapOperation(method = "tryAxiomPickBlock", at = @At(value = "INVOKE", remap = true,
-            target = "Lnet/minecraft/world/World;getBlockEntity(Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/block/entity/BlockEntity;"))
-    private static BlockEntity erydon$skipCarrierData(World world, BlockPos pos, Operation<BlockEntity> original) {
+    @WrapOperation(method = "tryAxiomPickBlock", at = @At(value = "INVOKE", remap = false,
+            target = "Lnet/minecraft/world/level/Level;getBlockEntity(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/entity/BlockEntity;"))
+    private static BlockEntity erydon$skipCarrierData(Level world, BlockPos pos, Operation<BlockEntity> original) {
         return world.getBlockState(pos).getBlock() instanceof CorniceAssemblyBlock ? null : original.call(world, pos);
     }
 }

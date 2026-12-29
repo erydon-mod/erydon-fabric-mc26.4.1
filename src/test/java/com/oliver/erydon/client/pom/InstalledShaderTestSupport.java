@@ -81,7 +81,7 @@ final class InstalledShaderTestSupport {
 
     static String source(ZipFile zip, String dimension, String file, Options options,
                          List<StringPair> extraDefines, java.util.Map<String, String> optionOverrides) throws Exception {
-        String expanded = HighPolishShaderPackTest.expand(zip, "shaders/" + dimension + "/" + file, 0);
+        String expanded = HighPolishShaderPackTest.inflate(zip, "shaders/" + dimension + "/" + file, 0);
         expanded = option(expanded, "RP_MODE", "3");
         expanded = option(expanded, "ANISOTROPIC_FILTER", Integer.toString(options.filtering()));
         expanded = option(expanded, "NORMAL_MAP_STRENGTH", Integer.toString(options.normalStrength()));
@@ -115,14 +115,14 @@ final class InstalledShaderTestSupport {
         // CU's AF path, for example, uses inverse() despite its authored #version 130.
         var patched = label.contains("/gbuffers_block/")
                 ? TransformPatcher.patchVanilla(label, vertex, null, null, null, fragment,
-                    AlphaTest.ALWAYS, false, false, new ShaderAttributeInputs(true, true, true, true, true),
-                    new Object2ObjectOpenHashMap<>())
+                    AlphaTest.ALWAYS, false, false, false, new ShaderAttributeInputs(true, true, true, true, true),
+                    new Object2ObjectOpenHashMap<>(), java.util.Set.of())
                 : vertex.contains("mc_Entity")
                 ? TransformPatcher.patchSodium(label, vertex, null, null, null, fragment, AlphaTest.ALWAYS,
-                    new Object2ObjectOpenHashMap<>())
+                    new Object2ObjectOpenHashMap<>(), java.util.Set.of(), false, false)
                 : TransformPatcher.patchComposite(label, vertex, null, fragment,
                     label.contains("deferred") ? TextureStage.DEFERRED : TextureStage.COMPOSITE_AND_FINAL,
-                    new Object2ObjectOpenHashMap<>());
+                    new Object2ObjectOpenHashMap<>(), java.util.Set.of());
         vertex = patched.get(PatchShaderType.VERTEX);
         fragment = patched.get(PatchShaderType.FRAGMENT);
         int vertexShader = 0;

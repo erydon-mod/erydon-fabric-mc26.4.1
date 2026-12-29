@@ -1,7 +1,7 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.registries.BuiltInRegistries;
 
 /** The same placed component and rotation select the render template and the server shape. */
 public final class ColumnComponents {
@@ -21,7 +21,7 @@ public final class ColumnComponents {
     static final int FORM_COUNT = Form.values().length;
 
     static Family family(BlockState state) {
-        String path = Registries.BLOCK.getId(state.getBlock()).getPath();
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
         if (path.contains("column_gothic")) return Family.GOTHIC;
         return path.contains("column_circular") ? Family.CIRCULAR : Family.SQUARE;
     }
@@ -56,8 +56,8 @@ public final class ColumnComponents {
     }
 
     public static ColumnBlock.Orientation orientation(BlockState state) {
-        return orientationForPart(family(state), state.get(ColumnBlock.PART), state.get(ColumnBlock.CAPITAL),
-                state.get(ColumnBlock.CAPITAL_ORIENTATION), state.get(ColumnBlock.BASE_ORIENTATION));
+        return orientationForPart(family(state), state.getValue(ColumnBlock.PART), state.getValue(ColumnBlock.CAPITAL),
+                state.getValue(ColumnBlock.CAPITAL_ORIENTATION), state.getValue(ColumnBlock.BASE_ORIENTATION));
     }
 
     static Form capital(ColumnBlock.CapitalStyle capital, Family family) {
@@ -71,21 +71,21 @@ public final class ColumnComponents {
     }
 
     static Form form(BlockState state, Family family) {
-        return switch (state.get(ColumnBlock.PART)) {
+        return switch (state.getValue(ColumnBlock.PART)) {
             case PLINTH -> Form.PLINTH;
             case PILLAR -> Form.SHAFT;
-            case BASE -> family != Family.GOTHIC && state.get(ColumnBlock.BASE) == ColumnBlock.BaseStyle.NARROW
+            case BASE -> family != Family.GOTHIC && state.getValue(ColumnBlock.BASE) == ColumnBlock.BaseStyle.NARROW
                     ? Form.NARROW_BASE : Form.BASE;
-            case CAPITAL -> capital(state.get(ColumnBlock.CAPITAL), family);
+            case CAPITAL -> capital(state.getValue(ColumnBlock.CAPITAL), family);
         };
     }
 
     static Form largeForm(BlockState state) {
-        return switch (state.get(DoubleCircularColumnBlock.SECTION)) {
-            case BASE_LOWER, BASE_UPPER -> state.get(DoubleCircularColumnBlock.BASE) == ColumnBlock.BaseStyle.NARROW
+        return switch (state.getValue(DoubleCircularColumnBlock.SECTION)) {
+            case BASE_LOWER, BASE_UPPER -> state.getValue(DoubleCircularColumnBlock.BASE) == ColumnBlock.BaseStyle.NARROW
                     ? Form.NARROW_BASE : Form.BASE;
             case SHAFT -> Form.SHAFT;
-            case CAPITAL_LOWER, CAPITAL_UPPER -> capital(state.get(DoubleCircularColumnBlock.CAPITAL), Family.CIRCULAR);
+            case CAPITAL_LOWER, CAPITAL_UPPER -> capital(state.getValue(DoubleCircularColumnBlock.CAPITAL), Family.CIRCULAR);
         };
     }
 

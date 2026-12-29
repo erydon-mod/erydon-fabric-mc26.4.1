@@ -1,6 +1,6 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -16,7 +16,7 @@ class CorniceRunTest {
     };
 
     @Test void allSlopeHandsKeepTheRearFaceAndProfileThickness() {
-        for (CorniceRun base : SLOPES) for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (CorniceRun base : SLOPES) for (Direction facing : Direction.Plane.HORIZONTAL) {
             CorniceRun run = base.rotate(facing).translated(-7, 11);
             for (double u : new double[]{0, .2, .5, .8, 1}) {
                 CorniceRun.Point rear = run.point(u, 0);
@@ -46,8 +46,8 @@ class CorniceRunTest {
     }
 
     @Test void diagonalAndCardinalMitresMeetAcrossEveryProfileDepthAndRotation() {
-        for (CorniceRun slope : SLOPES) for (Direction facing : Direction.Type.HORIZONTAL) {
-            for (int end : new int[]{-1, 1}) for (Direction cardinal : Direction.Type.HORIZONTAL) {
+        for (CorniceRun slope : SLOPES) for (Direction facing : Direction.Plane.HORIZONTAL) {
+            for (int end : new int[]{-1, 1}) for (Direction cardinal : Direction.Plane.HORIZONTAL) {
                 CorniceRun target = cardinalAt(slope, end, cardinal);
                 CorniceRun.Join join = CorniceRun.join(slope, end, target, -end);
                 if (join == null) continue;
@@ -81,7 +81,7 @@ class CorniceRunTest {
 
     @Test void slopePairsMeetWithoutMovingTheirRearEndpoints() {
         for (CorniceRun source : SLOPES) for (CorniceRun baseTarget : SLOPES) {
-            for (Direction facing : Direction.Type.HORIZONTAL) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
                 CorniceRun target = baseTarget.rotate(facing);
                 target = target.translated(source.b().x() - target.a().x(), source.b().z() - target.a().z());
                 CorniceRun.Join join = CorniceRun.join(source, 1, target, -1);

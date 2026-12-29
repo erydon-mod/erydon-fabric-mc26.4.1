@@ -2,8 +2,8 @@ package com.oliver.erydon.mixin.compat.axiom;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.oliver.erydon.state.AuthoredBlockSettings;
-import net.minecraft.block.Block;
-import net.minecraft.registry.Registries;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.core.registries.BuiltInRegistries;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,7 +20,7 @@ abstract class AuthoredSettingsConfigMixin {
             target = "Ljava/util/Set;of()Ljava/util/Set;"))
     private static Set<Block> erydon$advertiseAuthoredControls(Set<Block> original) {
         var blocks = new HashSet<>(original);
-        for (Block block : Registries.BLOCK) {
+        for (Block block : BuiltInRegistries.BLOCK) {
             if (AuthoredBlockSettings.supports(block)) blocks.add(block);
         }
         return Set.copyOf(blocks);

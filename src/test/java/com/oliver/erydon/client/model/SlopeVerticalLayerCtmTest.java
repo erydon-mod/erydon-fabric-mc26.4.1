@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;
@@ -49,6 +49,6 @@ final class SlopeVerticalLayerCtmTest {
     }
 
     private static Identifier id(String path) {
-        return Identifier.of("erydon", path);
+        return Identifier.fromNamespaceAndPath("erydon", path);
     }
 }

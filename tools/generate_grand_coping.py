@@ -209,7 +209,7 @@ def outputs():
         result[ASSETS / f"models/{wrapper}.json"] = encoded({"parent": "minecraft:block/block", "textures": {"particle": "erydon:block/" + texture}})
         result[ASSETS / f"models/item/{block_id}.json"] = encoded({"parent": "erydon:" + wrapper,
                     "display": {"gui": {"rotation": [30, 225, 0], "translation": [0, 3, 0], "scale": [.6, .6, .6]}}})
-        result[RESOURCES / f"data/erydon/loot_table/blocks/{block_id}.json"] = encoded({"type": "minecraft:block", "pools": [{"rolls": 1, "entries": [{"type": "minecraft:item", "name": "erydon:" + block_id}], "conditions": [{"condition": "minecraft:survives_explosion"}]}]})
+        result[RESOURCES / f"data/erydon/loot_table/blocks/{block_id}.json"] = encoded({"type": "minecraft:block", "pools": [{"rolls": 1, "entries": [{"type": "minecraft:item", "name": "erydon:" + block_id}], "condition": {"type": "minecraft:survives_explosion"}}]})
         prefix = material + ("_" + finish if finish else "")
         native = RESOURCES / f"assets/minecraft/synapheia/erydon/{prefix}/coping.properties"
         source = native.read_bytes()

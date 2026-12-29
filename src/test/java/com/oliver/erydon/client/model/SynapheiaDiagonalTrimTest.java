@@ -2,9 +2,9 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.ShallowStairProfile;
 import com.oliver.erydon.client.model.SynapheiaDiagonalTrim.Vertex;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -22,7 +22,7 @@ class SynapheiaDiagonalTrimTest {
     @AfterEach void clear() { SynapheiaDiagonalTrim.clear(); }
 
     private static Point point(Direction face, float s, float y) {
-        float boundary = face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+        float boundary = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
         return face.getAxis() == Direction.Axis.X ? new Point(boundary, y, s) : new Point(s, y, boundary);
     }
 
@@ -42,7 +42,7 @@ class SynapheiaDiagonalTrimTest {
             for (String suffix : List.of("slope", "slope_shallow_lower", "slope_shallow_upper",
                     "slope_steep_lower", "slope_steep_upper", "slope_vertical", "slope_vertical_shallow_broad",
                     "slope_vertical_shallow_narrow")) {
-                Identifier id = Identifier.of("erydon", "glacium_trim_" + metal + "_" + suffix);
+                Identifier id = Identifier.fromNamespaceAndPath("erydon", "glacium_trim_" + metal + "_" + suffix);
                 for (Direction face : Direction.values()) {
                     assertEquals(!suffix.startsWith("slope_vertical") && face.getAxis() != Direction.Axis.Y,
                             SynapheiaDiagonalTrim.eligible(id, overlay, face), id + " " + face);
@@ -50,13 +50,13 @@ class SynapheiaDiagonalTrimTest {
             }
         }
         for (String motif : List.of("guilloche", "quatrefoil", "rosette")) {
-            assertFalse(SynapheiaDiagonalTrim.eligible(Identifier.of("erydon",
+            assertFalse(SynapheiaDiagonalTrim.eligible(Identifier.fromNamespaceAndPath("erydon",
                     "glacium_" + motif + "_bronze_slope_steep_upper"), trim, Direction.NORTH));
-            assertFalse(SynapheiaDiagonalTrim.eligible(Identifier.of("erydon",
+            assertFalse(SynapheiaDiagonalTrim.eligible(Identifier.fromNamespaceAndPath("erydon",
                     "glacium_trim_bronze_slope_steep_lower"), rule(motif), Direction.NORTH));
         }
-        assertFalse(SynapheiaDiagonalTrim.eligible(Identifier.of("erydon", "glacium_guilloche_bronze_slope"), trim, Direction.NORTH));
-        assertFalse(SynapheiaDiagonalTrim.eligible(Identifier.of("erydon", "glacium_trim_bronze_slope"), rule("guilloche"), Direction.NORTH));
+        assertFalse(SynapheiaDiagonalTrim.eligible(Identifier.fromNamespaceAndPath("erydon", "glacium_guilloche_bronze_slope"), trim, Direction.NORTH));
+        assertFalse(SynapheiaDiagonalTrim.eligible(Identifier.fromNamespaceAndPath("erydon", "glacium_trim_bronze_slope"), rule("guilloche"), Direction.NORTH));
     }
 
     @Test void triangleRibbonsStayInsideThePhysicalFaceAndTheSpriteForEveryFacingAndHalf() {
@@ -212,12 +212,12 @@ class SynapheiaDiagonalTrimTest {
                 for (int dz = -1; dz <= 1; dz++) {
                     int dy = upper && dz == -1 ? 1 : !upper && dz == 1 ? -1 : 0;
                     for (var part : ShallowStairGeometry.physicalSurfaces(dz == 0 ? upper : !upper,
-                            Direction.NORTH, StairShape.STRAIGHT)) {
+                            Direction.NORTH, StairsShape.STRAIGHT)) {
                         if (part.face == face) neighbours.add(new SynapheiaDiagonalTrim.PlacedSurface(part, 0, dy, dz));
                     }
                 }
                 var pieces = new ArrayList<List<Vertex>>();
-                for (var side : ShallowStairGeometry.surfaces(upper, Direction.NORTH, StairShape.STRAIGHT)) {
+                for (var side : ShallowStairGeometry.surfaces(upper, Direction.NORTH, StairsShape.STRAIGHT)) {
                     if (side.face != face) continue;
                     var composed = SynapheiaDiagonalTrim.compose(face, side, neighbours);
                     pieces.addAll(SynapheiaDiagonalTrim.clipToVisibleFace(face, composed, side));
@@ -466,7 +466,7 @@ class SynapheiaDiagonalTrimTest {
                 "A far diagonal does not affect a cube merely because its face touches one corner");
         assertTrue(SynapheiaDiagonalTrim.affects(face,cube,new SynapheiaDiagonalTrim.PlacedSurface(slope,0,1,0)));
         assertTrue(SynapheiaDiagonalTrim.affects(face,cube,new SynapheiaDiagonalTrim.PlacedSurface(slope,1,0,0)));
-        Identifier id=Identifier.of("erydon","glacium_trim_bronze_block"),air=Identifier.of("minecraft","air");
+        Identifier id=Identifier.fromNamespaceAndPath("erydon","glacium_trim_bronze_block"),air=Identifier.fromNamespaceAndPath("minecraft","air");
         var base=rule("trim");
         var seamRule=new SynapheiaManifest.Rule(base.resourceId(),base.sourcePack(),base.method(),base.tiles(),base.faces(),
                 Set.of(id),Set.of(),base.overlayShape(),base.overlayConnection(),true,20);
@@ -539,9 +539,9 @@ class SynapheiaDiagonalTrimTest {
         var a = primitive.get(0); var b = primitive.get(1); var c = primitive.get(2);
         float x1 = b.x() - a.x(), y1 = b.y() - a.y(), z1 = b.z() - a.z();
         float x2 = c.x() - a.x(), y2 = c.y() - a.y(), z2 = c.z() - a.z();
-        float dot = face.getOffsetX() * (y1 * z2 - z1 * y2)
-                + face.getOffsetY() * (z1 * x2 - x1 * z2)
-                + face.getOffsetZ() * (x1 * y2 - y1 * x2);
+        float dot = face.getStepX() * (y1 * z2 - z1 * y2)
+                + face.getStepY() * (z1 * x2 - x1 * z2)
+                + face.getStepZ() * (x1 * y2 - y1 * x2);
         assertTrue(dot > 0, "Border quads must face outwards");
     }
 
@@ -550,9 +550,9 @@ class SynapheiaDiagonalTrimTest {
     }
 
     private static SynapheiaManifest.Rule rule(String motif, String metal) {
-        var tiles = IntStream.range(0, 47).mapToObj(index -> Identifier.of("minecraft",
+        var tiles = IntStream.range(0, 47).mapToObj(index -> Identifier.fromNamespaceAndPath("minecraft",
                 "textures/optifine/ctm/overlay/" + motif + "/" + metal + "/" + index)).toList();
-        return new SynapheiaManifest.Rule(Identifier.of("erydon", "diagonal_test"), "fixture",
+        return new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("erydon", "diagonal_test"), "fixture",
                 SynapheiaManifest.Method.OVERLAY_CTM, tiles, Set.of(Direction.values()), Set.of(), Set.of(),
                 SynapheiaManifest.OverlayShape.SOURCE, SynapheiaManifest.OverlayConnection.RULE, false, 20);
     }

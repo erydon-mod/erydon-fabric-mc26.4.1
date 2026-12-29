@@ -1,6 +1,6 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 /** Rear wall edge and outward profile depth, shared by placed meshes and interaction shapes. */
 public record CorniceRun(Point a, Point b) {

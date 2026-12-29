@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -65,9 +65,9 @@ class SynapheiaCellGeometryTest {
                 case EAST, WEST -> -2;
                 default -> 0;
             };
-            assertEquals(expectedX, cell.offsetX(face));
+            assertEquals(expectedX, cell.getX(face));
             assertEquals(expectedY, cell.offsetY(face));
-            assertEquals(expectedZ, cell.offsetZ(face));
+            assertEquals(expectedZ, cell.getZ(face));
         }
     }
 

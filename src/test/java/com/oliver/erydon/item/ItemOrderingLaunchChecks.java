@@ -1,12 +1,12 @@
 package com.oliver.erydon.item;
 
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.Block;
-import net.minecraft.item.Item;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.core.registries.BuiltInRegistries;
 
 import java.util.Arrays;
 import java.util.List;
@@ -21,8 +21,8 @@ public final class ItemOrderingLaunchChecks implements PreLaunchEntrypoint {
     @Override
     public void onPreLaunch() {
         try {
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             com.oliver.erydon.ModBlocks.registerModBlocks();
             checkCircularPilasters();
             checkGothicWindows();
@@ -39,13 +39,13 @@ public final class ItemOrderingLaunchChecks implements PreLaunchEntrypoint {
 
     private static void checkGothicWindows() {
         var expected = new java.util.TreeSet<String>();
-        for (var id : Registries.BLOCK.getIds()) {
+        for (var id : BuiltInRegistries.BLOCK.keySet()) {
             if (id.getNamespace().equals("erydon") && id.getPath().endsWith("_window_french_georgian")) {
                 expected.add(id.getPath().replace("_window_french_georgian", "_window_gothic"));
             }
         }
         require(expected.size() == 81, "Unexpected French Georgian material list");
-        for (var ids : List.of(Registries.BLOCK.getIds(), Registries.ITEM.getIds())) {
+        for (var ids : List.of(BuiltInRegistries.BLOCK.keySet(), BuiltInRegistries.ITEM.keySet())) {
             var found = new java.util.TreeSet<String>();
             for (var id : ids) {
                 if (id.getNamespace().equals("erydon") && id.getPath().endsWith("_window_gothic"))
@@ -54,12 +54,12 @@ public final class ItemOrderingLaunchChecks implements PreLaunchEntrypoint {
             require(found.equals(expected), "Gothic window registry mismatch: " + found);
         }
         for (String path : expected) {
-            var id = net.minecraft.util.Identifier.of("erydon", path);
-            Block block = Registries.BLOCK.get(id);
-            Item item = Registries.ITEM.get(id);
+            var id = net.minecraft.resources.Identifier.fromNamespaceAndPath("erydon", path);
+            Block block = BuiltInRegistries.BLOCK.getValue(id);
+            Item item = BuiltInRegistries.ITEM.getValue(id);
             require(block instanceof com.oliver.erydon.block.WindowGothicBlock
-                    && block.getStateManager().getStates().size() == 288, "Wrong Gothic window: " + id);
-            require(item instanceof net.minecraft.item.BlockItem bi && bi.getBlock() == block
+                    && block.getStateDefinition().getPossibleStates().size() == 288, "Wrong Gothic window: " + id);
+            require(item instanceof net.minecraft.world.item.BlockItem bi && bi.getBlock() == block
                     && block.asItem() == item, "Wrong window item: " + id);
             require(ErydonBlockCategories.isWindow(path)
                     && ErydonBlockCategories.searchTerms(path).contains("tracery"), "Window search: " + id);
@@ -70,13 +70,13 @@ public final class ItemOrderingLaunchChecks implements PreLaunchEntrypoint {
     private static void checkCircularPilasters() throws java.io.IOException {
         String suffix = "_column_circular_pilaster";
         var expected = new java.util.TreeSet<String>();
-        for (var id : Registries.BLOCK.getIds()) {
+        for (var id : BuiltInRegistries.BLOCK.keySet()) {
             if (id.getNamespace().equals("erydon") && id.getPath().endsWith("_column_circular")) {
                 expected.add(id.getPath() + "_pilaster");
             }
         }
         require(expected.size() == 54, "Circular column source registry changed");
-        for (var ids : List.of(Registries.BLOCK.getIds(), Registries.ITEM.getIds())) {
+        for (var ids : List.of(BuiltInRegistries.BLOCK.keySet(), BuiltInRegistries.ITEM.keySet())) {
             var found = new java.util.TreeSet<String>();
             for (var id : ids) if (id.getNamespace().equals("erydon") && id.getPath().contains(suffix)) {
                 found.add(id.getPath());
@@ -84,10 +84,10 @@ public final class ItemOrderingLaunchChecks implements PreLaunchEntrypoint {
             require(found.equals(expected), "Pilaster registry mismatch: " + found);
         }
         for (var path : expected) {
-            var id = net.minecraft.util.Identifier.of("erydon", path);
-            var item = Registries.ITEM.get(id);
-            var block = Registries.BLOCK.get(id);
-            require(item instanceof net.minecraft.item.BlockItem bi && bi.getBlock() == block
+            var id = net.minecraft.resources.Identifier.fromNamespaceAndPath("erydon", path);
+            var item = BuiltInRegistries.ITEM.getValue(id);
+            var block = BuiltInRegistries.BLOCK.getValue(id);
+            require(item instanceof net.minecraft.world.item.BlockItem bi && bi.getBlock() == block
                     && block.asItem() == item, "Wrong drop/item: " + id);
             var key = ErydonItemOrdering.sortKey(item);
             require(key.shapeName().equals("column_circular_pilaster") && key.shapeOrder() == 91
@@ -131,8 +131,8 @@ public final class ItemOrderingLaunchChecks implements PreLaunchEntrypoint {
     }
 
     private static List<Item> baseline(long[] comparisons) {
-        return StreamSupport.stream(Registries.BLOCK.spliterator(), false)
-                .filter(block -> "erydon".equals(Registries.BLOCK.getId(block).getNamespace()))
+        return StreamSupport.stream(BuiltInRegistries.BLOCK.spliterator(), false)
+                .filter(block -> "erydon".equals(BuiltInRegistries.BLOCK.getKey(block).getNamespace()))
                 .map(Block::asItem)
                 .filter(item -> item != Items.AIR)
                 .sorted((left, right) -> {

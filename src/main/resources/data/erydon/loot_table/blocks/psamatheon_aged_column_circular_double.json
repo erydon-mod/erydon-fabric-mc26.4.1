@@ -7,23 +7,19 @@
         {
           "type": "minecraft:item",
           "name": "erydon:psamatheon_aged_column_circular_double",
-          "conditions": [
-            {
-              "condition": "minecraft:block_state_property",
-              "block": "erydon:psamatheon_aged_column_circular_double",
-              "properties": {
-                "part_x": "0",
-                "part_z": "0"
-              }
+          "condition": {
+            "type": "minecraft:match_block",
+            "blocks": "erydon:psamatheon_aged_column_circular_double",
+            "state": {
+              "part_x": "0",
+              "part_z": "0"
             }
-          ]
+          }
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ]
 }

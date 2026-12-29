@@ -1,13 +1,14 @@
 package com.oliver.erydon.client.config;
 
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ConfirmLinkScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
 
 import java.util.List;
 
@@ -27,22 +28,22 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
 
     private static final List<Entry> ENTRIES = List.of(
             new Entry(
-                    Identifier.of("erydon", "textures/gui/inspiration/estate-approach.png"),
+                    Identifier.fromNamespaceAndPath("erydon", "textures/gui/inspiration/estate-approach.png"),
                     480,
                     134,
-                    Text.translatable("option.erydon.inspiration.4300.description")
+                    Component.translatable("option.erydon.inspiration.4300.description")
             ),
             new Entry(
-                    Identifier.of("erydon", "textures/gui/inspiration/columned-hall.png"),
+                    Identifier.fromNamespaceAndPath("erydon", "textures/gui/inspiration/columned-hall.png"),
                     480,
                     134,
-                    Text.translatable("option.erydon.inspiration.2806.description")
+                    Component.translatable("option.erydon.inspiration.2806.description")
             ),
             new Entry(
-                    Identifier.of("erydon", "textures/gui/inspiration/pool-sculpture.png"),
+                    Identifier.fromNamespaceAndPath("erydon", "textures/gui/inspiration/pool-sculpture.png"),
                     480,
                     134,
-                    Text.translatable("option.erydon.inspiration.1440.description")
+                    Component.translatable("option.erydon.inspiration.1440.description")
             ),
             photograph("spiral-stair-tower"),
             photograph("garden-pavilion"),
@@ -64,7 +65,7 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
     private ErydonConfigUi.ScrollBar scrollBar;
 
     public ErydonInspirationConfigScreen(Screen parent) {
-        super(Text.translatable("screen.erydon.inspiration.title"));
+        super(Component.translatable("screen.erydon.inspiration.title"));
         this.parent = parent;
     }
 
@@ -80,41 +81,41 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
         for (int i = 0; i < ENTRIES.size(); i++) {
             entryOffsets[i + 1] = entryOffsets[i] + entryHeight(ENTRIES.get(i));
         }
-        creditsHeight = ErydonConfigUi.wrapReadable(Text.translatable("screen.erydon.inspiration.credits"),
+        creditsHeight = ErydonConfigUi.wrapReadable(Component.translatable("screen.erydon.inspiration.credits"),
                 listWidth() - LIST_SCROLL_GUTTER - 8, ErydonConfigUi.BODY_TEXT_SCALE).size()
                 * ErydonConfigUi.lineHeight(ErydonConfigUi.BODY_TEXT_SCALE);
 
-        addDrawableChild(new ErydonConfigUi.Button(
+        addRenderableWidget(new ErydonConfigUi.Button(
                 contentLeft,
                 panelTop + 22,
                 BACK_BUTTON_WIDTH,
                 BUTTON_HEIGHT,
-                Text.translatable("gui.back"),
+                Component.translatable("gui.back"),
                 16,
                 42,
-                button -> close()
+                button -> onClose()
         ).withStyle(ErydonConfigUi.Button.Style.QUIET));
 
-        showcaseLink = addDrawableChild(new ErydonConfigUi.TextLink(
+        showcaseLink = addRenderableWidget(new ErydonConfigUi.TextLink(
                 showcaseTextLeft() - 2,
                 rewardLinksTop() - 3,
                 rewardLinkWidth("button.erydon.showcase") + 4,
                 BUTTON_HEIGHT,
-                Text.translatable("button.erydon.showcase"),
-                button -> ConfirmLinkScreen.open(this, COMMUNITY_SHOWCASE_URL, false)
+                Component.translatable("button.erydon.showcase"),
+                button -> ConfirmLinkScreen.confirmLinkNow(this, java.net.URI.create(COMMUNITY_SHOWCASE_URL), false)
         ));
-        showcaseLink.setTooltip(Tooltip.of(Text.literal(COMMUNITY_SHOWCASE_URL)));
-        shareBuildLink = addDrawableChild(new ErydonConfigUi.TextLink(
+        showcaseLink.setTooltip(Tooltip.create(Component.literal(COMMUNITY_SHOWCASE_URL)));
+        shareBuildLink = addRenderableWidget(new ErydonConfigUi.TextLink(
                 shareBuildTextLeft() - 2,
                 rewardLinksTop() - 3,
                 rewardLinkWidth("button.erydon.share_build") + 4,
                 BUTTON_HEIGHT,
-                Text.translatable("button.erydon.share_build"),
-                button -> ConfirmLinkScreen.open(this, SHARE_BUILD_URL, false)
+                Component.translatable("button.erydon.share_build"),
+                button -> ConfirmLinkScreen.confirmLinkNow(this, java.net.URI.create(SHARE_BUILD_URL), false)
         ));
-        shareBuildLink.setTooltip(Tooltip.of(Text.literal(SHARE_BUILD_URL)));
+        shareBuildLink.setTooltip(Tooltip.create(Component.literal(SHARE_BUILD_URL)));
 
-        scrollBar = addDrawableChild(new ErydonConfigUi.ScrollBar(
+        scrollBar = addRenderableWidget(new ErydonConfigUi.ScrollBar(
                 listRight() - 7,
                 listTop(),
                 listBottom() - listTop(),
@@ -125,14 +126,15 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
                 Math.max(56, listBottom() - listTop())
         ));
 
-        scrollY = MathHelper.clamp(scrollY, 0, maxScroll());
+        scrollY = Math.clamp(scrollY, 0, maxScroll());
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX(), mouseY = context.mouseY();
         ErydonConfigUi.drawBlackBackground(context, width, height);
         drawPanel(context, mouseX, mouseY);
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context);
     }
 
     @Override
@@ -145,27 +147,28 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyEvent input) {
+        int keyCode = input.key();
         switch (keyCode) {
-            case GLFW.GLFW_KEY_PAGE_UP -> setScrollY(scrollY - Math.max(56, listBottom() - listTop()));
-            case GLFW.GLFW_KEY_PAGE_DOWN -> setScrollY(scrollY + Math.max(56, listBottom() - listTop()));
-            case GLFW.GLFW_KEY_HOME -> setScrollY(0);
-            case GLFW.GLFW_KEY_END -> setScrollY(maxScroll());
+            case InputConstants.KEY_PAGEUP -> setScrollY(scrollY - Math.max(56, listBottom() - listTop()));
+            case InputConstants.KEY_PAGEDOWN -> setScrollY(scrollY + Math.max(56, listBottom() - listTop()));
+            case InputConstants.KEY_HOME -> setScrollY(0);
+            case InputConstants.KEY_END -> setScrollY(maxScroll());
             default -> {
-                return super.keyPressed(keyCode, scanCode, modifiers);
+                return super.keyPressed(input);
             }
         }
         return true;
     }
 
     @Override
-    public void close() {
-        if (client != null) {
-            client.setScreen(parent);
+    public void onClose() {
+        if (minecraft != null) {
+            minecraft.gui.setScreen(parent);
         }
     }
 
-    private void drawPanel(DrawContext context, int mouseX, int mouseY) {
+    private void drawPanel(GuiGraphicsExtractor context, int mouseX, int mouseY) {
         int left = panelLeft();
         int top = panelTop();
         int right = left + panelWidth();
@@ -175,7 +178,7 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
         ErydonConfigUi.drawPageTitle(context, title, left + panelWidth() / 2, pageTitleY());
         ErydonConfigUi.drawWrappedScaledText(
                 context,
-                Text.translatable("screen.erydon.inspiration.subtitle"),
+                Component.translatable("screen.erydon.inspiration.subtitle"),
                 listLeft(),
                 subtitleTop(),
                 listWidth(),
@@ -191,7 +194,7 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
 
     }
 
-    private void drawEntries(DrawContext context) {
+    private void drawEntries(GuiGraphicsExtractor context) {
         for (int index = 0; index < ENTRIES.size(); index++) {
             int top = listTop() - scrollY + entryOffsets[index];
             int height = entryOffsets[index + 1] - entryOffsets[index];
@@ -202,13 +205,13 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
         int creditsTop = entriesHeight() + listTop() - scrollY + 6;
         if (creditsTop < listBottom()) {
             ErydonConfigUi.drawWrappedReadableText(context,
-                    Text.translatable("screen.erydon.inspiration.credits"), listLeft() + 4, creditsTop,
+                    Component.translatable("screen.erydon.inspiration.credits"), listLeft() + 4, creditsTop,
                     listWidth() - LIST_SCROLL_GUTTER - 8, Integer.MAX_VALUE,
                     ErydonConfigUi.BODY_TEXT_SCALE, ErydonConfigUi.MUTED_TEXT_COLOR);
         }
     }
 
-    private void drawEntry(DrawContext context, Entry entry, int top, int entryHeight) {
+    private void drawEntry(GuiGraphicsExtractor context, Entry entry, int top, int entryHeight) {
         int cardRight = listRight() - LIST_SCROLL_GUTTER;
         context.fill(
                 listLeft(),
@@ -240,19 +243,8 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
             textWidth = Math.max(1, listRight() - LIST_SCROLL_GUTTER - textX);
         }
 
-        context.drawTexture(
-                entry.texture(),
-                imageX,
-                imageY,
-                imageWidth,
-                imageHeight,
-                0.0F,
-                0.0F,
-                entry.textureWidth(),
-                entry.textureHeight(),
-                entry.textureWidth(),
-                entry.textureHeight()
-        );
+        context.blit(GuiPipeline.TEXTURED, entry.texture(), imageX, imageY, 0.0F, 0.0F,
+                    imageWidth, imageHeight, entry.textureWidth(), entry.textureHeight(), entry.textureWidth(), entry.textureHeight());
         ErydonConfigUi.drawSolidBronzeOutline(context, imageX, imageY, imageX + imageWidth, imageY + imageHeight);
         ErydonConfigUi.drawWrappedScaledText(
                 context,
@@ -310,12 +302,12 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
         return listWidth() < 280;
     }
 
-    private void drawRewardLine(DrawContext context) {
+    private void drawRewardLine(GuiGraphicsExtractor context) {
         int y = rewardLineTop();
         int linksY = rewardLinksTop();
         int prefixX = listLeft();
-        Text prefix = Text.translatable("screen.erydon.inspiration.share");
-        Text divider = Text.translatable("text.erydon.or");
+        Component prefix = Component.translatable("screen.erydon.inspiration.share");
+        Component divider = Component.translatable("text.erydon.or");
 
         ErydonConfigUi.drawWrappedScaledText(
                 context,
@@ -344,15 +336,15 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
 
     private int wrappedLineCount(String key) {
         return Math.max(1, ErydonConfigUi.wrapReadable(
-                Text.translatable(key), listWidth(),
+                Component.translatable(key), listWidth(),
                 ErydonConfigUi.BODY_TEXT_SCALE
         ).size());
     }
 
     private int rewardLinkWidth(String key) {
-        int budget = Math.max(1, (listWidth() - scaledTextWidth(Text.translatable("text.erydon.or"))
+        int budget = Math.max(1, (listWidth() - scaledTextWidth(Component.translatable("text.erydon.or"))
                 - 2 * LINK_TEXT_SPACING - 4) / 2);
-        return Math.min(budget, scaledTextWidth(Text.translatable(key)));
+        return Math.min(budget, scaledTextWidth(Component.translatable(key)));
     }
 
     private int showcaseTextLeft() {
@@ -367,11 +359,11 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
 
     private int shareBuildTextLeft() {
         return dividerLeft()
-                + scaledTextWidth(Text.translatable("text.erydon.or"))
+                + scaledTextWidth(Component.translatable("text.erydon.or"))
                 + LINK_TEXT_SPACING;
     }
 
-    private int scaledTextWidth(Text text) {
+    private int scaledTextWidth(Component text) {
         return Math.round(ErydonConfigUi.textWidth(ErydonConfigUi.readable(text)) * ErydonConfigUi.BODY_TEXT_SCALE);
     }
 
@@ -412,7 +404,7 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
     }
 
     private void setScrollY(int value) {
-        scrollY = MathHelper.clamp(value, 0, maxScroll());
+        scrollY = Math.clamp(value, 0, maxScroll());
     }
 
     private int panelHeight() {
@@ -446,10 +438,10 @@ public final class ErydonInspirationConfigScreen extends ErydonConfigUi.PanelScr
     }
 
     private static Entry photograph(String name) {
-        var texture = Identifier.of("erydon", "textures/gui/inspiration/" + name + ".png");
-        return new Entry(texture, 480, 134, Text.translatable("option.erydon.inspiration." + name + ".description"));
+        var texture = Identifier.fromNamespaceAndPath("erydon", "textures/gui/inspiration/" + name + ".png");
+        return new Entry(texture, 480, 134, Component.translatable("option.erydon.inspiration." + name + ".description"));
     }
 
-    private record Entry(Identifier texture, int textureWidth, int textureHeight, Text description) {
+    private record Entry(Identifier texture, int textureWidth, int textureHeight, Component description) {
     }
 }

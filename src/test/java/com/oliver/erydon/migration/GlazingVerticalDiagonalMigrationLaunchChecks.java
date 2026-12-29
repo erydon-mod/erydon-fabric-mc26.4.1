@@ -3,77 +3,82 @@ package com.oliver.erydon.migration;
 import com.oliver.erydon.block.GlazingVerticalSlopeBlock;
 import com.oliver.erydon.client.migration.IdAliasSearchVocabulary;
 import com.oliver.erydon.item.GlazingVerticalDiagonalItem;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.command.argument.BlockArgumentParser;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtHelper;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.util.List;
 
 /** Actual permanent aliases, command lookup and saved block/item data for the four renamed panes. */
 public final class GlazingVerticalDiagonalMigrationLaunchChecks {
     public static void run() throws Exception {
+        var finishes = List.of("tinted", "silver", "crystal", "bronze");
+        for (String finish : finishes) {
+            var id = Identifier.fromNamespaceAndPath("erydon", "glazing_framed_" + finish + "_vertical_diagonal");
+            if (BuiltInRegistries.BLOCK.containsKey(id)) continue;
+            var settings = BlockBehaviour.Properties.ofFullCopy(Blocks.GLASS).setId(ResourceKey.create(Registries.BLOCK, id));
+            var block = Registry.register(BuiltInRegistries.BLOCK, id, new GlazingVerticalSlopeBlock(settings));
+            Registry.register(BuiltInRegistries.ITEM, id,
+                    new GlazingVerticalDiagonalItem(block, com.oliver.erydon.FixtureProperties.item(id)));
+        }
+        com.oliver.erydon.FixtureProperties.bindComponents();
         int states = 0;
-        for (String finish : List.of("tinted", "silver", "crystal", "bronze")) {
+        for (String finish : finishes) {
             String oldPath = "glazing_framed_" + finish + "_slope_vertical";
             String path = "glazing_framed_" + finish + "_vertical_diagonal";
-            Identifier oldId = Identifier.of("erydon", oldPath), id = Identifier.of("erydon", path);
+            Identifier oldId = Identifier.fromNamespaceAndPath("erydon", oldPath), id = Identifier.fromNamespaceAndPath("erydon", path);
             var entry = ErydonIdMigration.findByCanonicalId(id);
             require(entry != null && entry.permanentAlias() && entry.oldId().equals(oldId), "Missing published glazing migration: " + id);
-            Block block;
-            if (Registries.BLOCK.containsId(id)) {
-                block = Registries.BLOCK.get(id);
-                require(block instanceof GlazingVerticalSlopeBlock, "Vertical diagonal changed its block geometry");
-            } else {
-                block = Registry.register(Registries.BLOCK, id, new GlazingVerticalSlopeBlock(AbstractBlock.Settings.copy(Blocks.GLASS)));
-                Registry.register(Registries.ITEM, id, new GlazingVerticalDiagonalItem(block, new Item.Settings()));
-            }
+            Block block = BuiltInRegistries.BLOCK.getValue(id);
+            require(block instanceof GlazingVerticalSlopeBlock, "Vertical diagonal changed its block geometry");
             // Invoke exactly the registration used by the complete production startup loop.
             ErydonIdMigration.registerAlias(entry);
-            Item item = Registries.ITEM.get(id);
-            require(Registries.BLOCK.get(oldId) == block && Registries.ITEM.get(oldId) == item, "Published block/item alias did not resolve");
-            var itemLookup = Registries.ITEM.getReadOnlyWrapper();
-            require(itemLookup.getOptional(RegistryKey.of(RegistryKeys.ITEM, oldId)).orElseThrow().value() == item,
+            Item item = BuiltInRegistries.ITEM.getValue(id);
+            require(BuiltInRegistries.BLOCK.getValue(oldId) == block && BuiltInRegistries.ITEM.getValue(oldId) == item, "Published block/item alias did not resolve");
+            var itemLookup = BuiltInRegistries.ITEM;
+            require(itemLookup.getOptional(ResourceKey.create(Registries.ITEM, oldId)).orElseThrow() == item,
                     "Registry-key lookup lost a published item alias " + oldId);
-            require(itemLookup.getOptional(RegistryKey.of(RegistryKeys.ITEM, Identifier.of("erydon", oldPath + "_unknown"))).isEmpty(),
+            require(itemLookup.getOptional(ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("erydon", oldPath + "_unknown"))).isEmpty(),
                     "Unknown IDs must not resolve to the default item");
-            require(!Registries.BLOCK.getIds().contains(oldId) && !Registries.ITEM.getIds().contains(oldId), "Legacy glazing leaked duplicate catalogue entries");
-            require(Registries.BLOCK.getId(block).equals(id) && Registries.ITEM.getId(item).equals(id), "Alias replaced canonical glazing identity");
-            for (Direction facing : Direction.Type.HORIZONTAL) for (boolean wet : new boolean[]{false, true}) {
-                var expected = block.getDefaultState().with(GlazingVerticalSlopeBlock.FACING, facing).with(GlazingVerticalSlopeBlock.WATERLOGGED, wet);
-                NbtCompound saved = NbtHelper.fromBlockState(expected);
-                saved.putString("Name", oldId.toString());
-                var restored = NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), saved);
+            require(!BuiltInRegistries.BLOCK.keySet().contains(oldId) && !BuiltInRegistries.ITEM.keySet().contains(oldId), "Legacy glazing leaked duplicate catalogue entries");
+            require(BuiltInRegistries.BLOCK.getKey(block).equals(id) && BuiltInRegistries.ITEM.getKey(item).equals(id), "Alias replaced canonical glazing identity");
+            for (Direction facing : Direction.Plane.HORIZONTAL) for (boolean wet : new boolean[]{false, true}) {
+                var expected = block.defaultBlockState().setValue(GlazingVerticalSlopeBlock.FACING, facing).setValue(GlazingVerticalSlopeBlock.WATERLOGGED, wet);
+                CompoundTag saved = NbtUtils.writeBlockState(expected);
+                saved.putString("id", oldId.toString());
+                var restored = NbtUtils.readBlockState(BuiltInRegistries.BLOCK, saved);
                 require(restored == expected, "Published world/structure palette lost glazing state: " + saved);
-                require(NbtHelper.fromBlockState(restored).getString("Name").equals(id.toString()), "Restored palette did not save canonical ID");
-                String command = oldId + "[facing=" + facing.asString() + ",waterlogged=" + wet + "]";
-                require(BlockArgumentParser.block(Registries.BLOCK.getReadOnlyWrapper(), command, false).blockState() == expected,
+                require(NbtUtils.writeBlockState(restored).getString("id").orElseThrow().equals(id.toString()), "Restored palette did not save canonical ID");
+                String command = oldId + "[facing=" + facing.getSerializedName() + ",waterlogged=" + wet + "]";
+                require(BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, command, false).blockState() == expected,
                         "Published command/tool block state no longer resolves: " + command);
                 states++;
             }
-            NbtCompound itemNbt = new NbtCompound();
+            CompoundTag itemNbt = new CompoundTag();
             itemNbt.putString("id", oldId.toString()); itemNbt.putByte("Count", (byte) 7);
-            NbtCompound custom = new NbtCompound(); custom.putString("migration_probe", "preserve"); itemNbt.put("tag", custom);
+            CompoundTag custom = new CompoundTag(); custom.putString("migration_probe", "preserve"); itemNbt.put("tag", custom);
             // Feed a real 1.20.1 inventory entry through Minecraft's component migration.
-            var updated = net.minecraft.datafixer.Schemas.getFixer().update(net.minecraft.datafixer.TypeReferences.ITEM_STACK,
+            var updated = net.minecraft.util.datafix.DataFixers.getDataFixer().update(net.minecraft.util.datafix.fixes.References.ITEM_STACK,
                     new com.mojang.serialization.Dynamic<>(net.minecraft.nbt.NbtOps.INSTANCE, itemNbt), 3465,
-                    net.minecraft.SharedConstants.getGameVersion().getSaveVersion().getId());
-            var registries = net.minecraft.registry.DynamicRegistryManager.of(Registries.REGISTRIES);
-            ItemStack stack = ItemStack.fromNbt(registries, updated.getValue()).orElseThrow();
-            require(stack.isOf(item) && stack.getCount() == 7
-                            && com.oliver.erydon.util.BlockStateTagHelper.customData(stack).getString("migration_probe").equals("preserve"),
+                    net.minecraft.SharedConstants.getCurrentVersion().dataVersion().version());
+            var registries = net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+            var ops = registries.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
+            ItemStack stack = ItemStack.CODEC.parse(ops, updated.getValue()).getOrThrow();
+            require(stack.is(item) && stack.getCount() == 7
+                            && com.oliver.erydon.util.BlockStateTagHelper.customData(stack).getString("migration_probe").orElseThrow().equals("preserve"),
                     "Published inventory item lost identity/count/custom data");
-            require(((NbtCompound) stack.encode(registries)).getString("id").equals(id.toString()), "Restored inventory did not save canonical ID");
+            require(((CompoundTag) ItemStack.CODEC.encodeStart(ops, stack).getOrThrow()).getString("id").orElseThrow().equals(id.toString()), "Restored inventory did not save canonical ID");
             List<String> vocabulary = IdAliasSearchVocabulary.terms(stack);
             require(vocabulary.containsAll(List.of(oldId.toString(), oldPath, oldPath.replace('_', ' '), entry.oldDisplayName(),
                             id.toString(), path, entry.canonicalDisplayName(), "vertical diagonal", "vertical slope", "ramp", "wedge", "roof", "glass", "pane")),

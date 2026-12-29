@@ -2,9 +2,8 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.WindowArchBlock.Glass;
 import com.oliver.erydon.block.WindowGothicBlock.Wing;
-import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import javax.imageio.ImageIO;
@@ -12,6 +11,8 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.fabricmc.fabric.api.util.TriState;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -80,20 +81,20 @@ class WindowArchGlassRenderingTest {
     @Test
     void glassKeepsExistingSaveNamesAndCycleOrder() {
         assertArrayEquals(new Glass[]{Glass.NORMAL, Glass.TWO_WAY, Glass.TWO_WAY_REVERSED}, Glass.values());
-        assertEquals("normal", Glass.NORMAL.asString());
-        assertEquals("two_way", Glass.TWO_WAY.asString());
-        assertEquals("two_way_reversed", Glass.TWO_WAY_REVERSED.asString());
+        assertEquals("normal", Glass.NORMAL.getSerializedName());
+        assertEquals("two_way", Glass.TWO_WAY.getSerializedName());
+        assertEquals("two_way_reversed", Glass.TWO_WAY_REVERSED.getSerializedName());
     }
 
     @Test
     void reversingGlassFlipsOnlyTheCoatingOnFixedAndHingedPanes() {
-        for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
             for (boolean inward : new boolean[]{false, true}) {
                 for (var wing : Wing.values()) {
                     Direction normal = switch (wing) {
                         case NONE -> facing;
-                        case LH -> facing.rotateYCounterclockwise();
-                        case RH -> facing.rotateYClockwise();
+                        case LH -> facing.getCounterClockWise();
+                        case RH -> facing.getClockWise();
                     };
                     Direction expected = inward ? normal.getOpposite() : normal;
                     var gothic = WindowGothicBakedModel.outside(facing, wing, inward);
@@ -112,31 +113,37 @@ class WindowArchGlassRenderingTest {
 
     @Test
     void twoWayGlassKeepsItsMaterialWithHighPolishOnAndOff() {
-        RenderMaterial solid = material();
-        RenderMaterial translucent = material();
+        RenderMaterial solid = new RenderMaterial(ChunkSectionLayer.SOLID, TriState.DEFAULT, false);
+        RenderMaterial translucent = new RenderMaterial(ChunkSectionLayer.TRANSLUCENT, TriState.DEFAULT, false);
         for (RenderMaterial mirrorMaterial : new RenderMaterial[]{solid, translucent}) {
             for (RenderMaterial stone : new RenderMaterial[]{solid, translucent}) {
                 for (Glass glass : Glass.values()) {
-                    for (Direction outside : Direction.Type.HORIZONTAL) {
+                    for (Direction outside : Direction.Plane.HORIZONTAL) {
                         for (Direction face : Direction.values()) {
                             for (int originalTint : new int[]{-1, 0, 1}) {
                                 AtomicInteger tint = new AtomicInteger(originalTint);
                                 AtomicInteger rebakes = new AtomicInteger();
-                                AtomicReference<RenderMaterial> assigned = new AtomicReference<>();
+                                AtomicReference<ChunkSectionLayer> assigned = new AtomicReference<>();
                                 MutableQuadView quad = (MutableQuadView) Proxy.newProxyInstance(getClass().getClassLoader(),
                                         new Class<?>[]{MutableQuadView.class}, (proxy, method, args) -> {
                                             switch (method.getName()) {
                                                 case "lightFace": return face;
-                                                case "colorIndex":
+                                                case "tintIndex":
                                                     if (args == null) return tint.get();
                                                     tint.set((Integer) args[0]);
                                                     return proxy;
-                                                case "spriteBake":
+                                                case "materialBake":
                                                     assertEquals(MutableQuadView.BAKE_LOCK_UV, args[1]);
                                                     rebakes.incrementAndGet();
                                                     return proxy;
-                                                case "material":
-                                                    assigned.set((RenderMaterial) args[0]);
+                                                case "ambientOcclusion":
+                                                    assertSame(TriState.DEFAULT, args[0]);
+                                                    return proxy;
+                                                case "emissive":
+                                                    assertEquals(false, args[0]);
+                                                    return proxy;
+                                                case "chunkLayer":
+                                                    assigned.set((ChunkSectionLayer) args[0]);
                                                     return proxy;
                                                 default: throw new AssertionError("Glass finish must not modify geometry: " + method.getName());
                                             }
@@ -151,7 +158,7 @@ class WindowArchGlassRenderingTest {
                                 assertEquals(mirrored ? -1 : originalTint, tint.get());
                                 RenderMaterial expected = mirrored ? mirrorMaterial : originalTint == 0 ? translucent
                                         : originalTint < 0 ? stone : solid;
-                                assertSame(expected, assigned.get());
+                                assertSame(expected.layer(), assigned.get());
                             }
                         }
                     }
@@ -192,10 +199,5 @@ class WindowArchGlassRenderingTest {
                     models.resolve(parent.substring("erydon:block/".length()) + ".json"))).getAsJsonObject();
         }
         throw new AssertionError("Window geometry parent chain did not terminate");
-    }
-
-    private RenderMaterial material() {
-        return (RenderMaterial) Proxy.newProxyInstance(getClass().getClassLoader(),
-                new Class<?>[]{RenderMaterial.class}, (proxy, method, args) -> null);
     }
 }

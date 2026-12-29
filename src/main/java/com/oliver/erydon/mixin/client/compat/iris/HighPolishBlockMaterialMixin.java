@@ -11,11 +11,9 @@ import com.oliver.erydon.block.WindowArchBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
 import com.oliver.erydon.block.WindowGothicBlock;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
@@ -34,9 +32,9 @@ abstract class HighPolishBlockMaterialMixin {
         // Iris uses the owner's block-state ID for its animated block-entity draw.
         // Preserve explicit pack mappings. Never classify an unrelated entity by colour.
         if (HighPolishShaderAdapter.glauxIdFree() && HighPolishShaderAdapter.labPbrEnabled()) {
-            var owl = Registries.BLOCK.getOrEmpty(Identifier.of("daedalon", "glaux"));
+            var owl = BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("daedalon", "glaux"));
             if (owl.isPresent() && !ids.containsValue(HighPolishShaderAdapter.GLAUX_ID)) {
-                for (var state : owl.get().getStateManager().getStates()) {
+                for (var state : owl.get().getStateDefinition().getPossibleStates()) {
                     ids.putIfAbsent(state, HighPolishShaderAdapter.GLAUX_ID);
                 }
             }
@@ -63,8 +61,8 @@ abstract class HighPolishBlockMaterialMixin {
             }
         }
         int count = 0;
-        for (var block : Registries.BLOCK) {
-            var id = Registries.BLOCK.getId(block);
+        for (var block : BuiltInRegistries.BLOCK) {
+            var id = BuiltInRegistries.BLOCK.getKey(block);
             boolean erydon = Erydon.MOD_ID.equals(id.getNamespace());
             // Cover material IDs preserve paper-thin geometry, including lit covers.
             // It must not inherit the player's stone, glazing or two-way options.
@@ -74,8 +72,8 @@ abstract class HighPolishBlockMaterialMixin {
                     case "cover_silver" -> HighPolishShaderAdapter.COVER_SILVER_GLOSS_ID;
                     default -> HighPolishShaderAdapter.COVER_GLOSS_ID;
                 };
-                for (BlockState state : block.getStateManager().getStates()) {
-                    ids.put(state, state.get(CoverBlock.FINISH) == CoverBlock.CoverFinish.GLOSS
+                for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                    ids.put(state, state.getValue(CoverBlock.FINISH) == CoverBlock.CoverFinish.GLOSS
                             ? coverMaterial : HighPolishShaderAdapter.COVER_MATTE_ID);
                     count++;
                 }
@@ -94,11 +92,11 @@ abstract class HighPolishBlockMaterialMixin {
             if (!stone && !mirror && !column && !glazing) continue;
             boolean spiral = erydon && id.getPath().endsWith("_stairs_spiral_large");
             boolean fillable = erydon && ComplementaryStoneLightVoxels.canFillCell(block);
-            for (BlockState state : block.getStateManager().getStates()) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 // Preserve specialised light-source shader classifications.
                 // Preserve the saved light mode even when its configured maximum is currently zero.
                 // Raising that maximum later must not require rebuilding Iris's material map.
-                if (ErydonLightUpdateQueue.isConfiguredLight(state) || state.getLuminance() > 0) continue;
+                if (ErydonLightUpdateQueue.isConfiguredLight(state) || state.getLightEmission() > 0) continue;
                 if (column) {
                     ids.put(state, HighPolishShaderAdapter.columnMaterialId(level));
                     count++;
@@ -106,7 +104,7 @@ abstract class HighPolishBlockMaterialMixin {
                 }
                 // Keep frames separate from inlay-bearing shapes even with glass polish off.
                 if ((stone || glazing) && window
-                        || mirror && state.get(WindowArchBlock.GLASS).isTwoWay()) {
+                        || mirror && state.getValue(WindowArchBlock.GLASS).isTwoWay()) {
                     ids.put(state, stone ? HighPolishShaderAdapter.mirrorFrameId(level)
                             : HighPolishShaderAdapter.MIRROR_NORMAL_FRAME_ID);
                     count++;
@@ -119,7 +117,7 @@ abstract class HighPolishBlockMaterialMixin {
                 }
                 if (!stone) continue;
                 int material = HighPolishShaderAdapter.materialId(level,
-                        state.isOpaqueFullCube(EmptyBlockView.INSTANCE, BlockPos.ORIGIN), spiral);
+                        state.isSolidRender(), spiral);
                 if (fillable && !ids.containsKey(state)) {
                     material = ComplementaryStoneLightVoxels.withFilledShapeBarrier(state, material);
                 }

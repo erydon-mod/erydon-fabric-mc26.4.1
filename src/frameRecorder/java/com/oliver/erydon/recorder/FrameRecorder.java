@@ -10,7 +10,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -65,7 +65,7 @@ public final class FrameRecorder implements ClientModInitializer {
         worker.scheduleWithFixedDelay(this::poll, 1, 1, TimeUnit.SECONDS);
     }
 
-    public static void frame(MinecraftClient client) {
+    public static void frame(Minecraft client) {
         GpuStageRecorder.endFrame();
         completedFrames++;
         FrameRecorder recorder = instance;
@@ -238,19 +238,19 @@ public final class FrameRecorder implements ClientModInitializer {
             session.requireStartPermission();
         }
 
-        void frame(MinecraftClient client) throws Exception {
+        void frame(Minecraft client) throws Exception {
             if (session.finished()) { captureEnd(client); return; }
             String unavailable = unavailable(client);
             if (!startReady && unavailable == null) {
                 before = RecorderInventory.configuration(client);
-                packs = List.copyOf(client.getResourcePackManager().getEnabledNames());
+                packs = List.copyOf(client.getResourcePackRepository().getEnabledNames());
                 metadataWorld = client.world;
                 viewDistance = client.options.getViewDistance().getValue();
                 simulationDistance = client.options.getSimulationDistance().getValue();
                 maxFps = client.options.getMaxFps().getValue(); fov = client.options.getFov().getValue();
                 vsync = client.options.getEnableVsync().getValue();
                 hudHidden = client.options.hudHidden; debugEnabled = client.options.debugEnabled;
-                anchor.dimension = client.world.getRegistryKey().getValue().toString();
+                anchor.dimension = client.world.dimension().getValue().toString();
                 startReady = true;
             }
             if (!filesReady) unavailable = "Waiting for initial runtime fingerprints";
@@ -271,7 +271,7 @@ public final class FrameRecorder implements ClientModInitializer {
             if (session.finished()) captureEnd(client);
         }
 
-        private boolean sameSettings(MinecraftClient client) {
+        private boolean sameSettings(Minecraft client) {
             return viewDistance == client.options.getViewDistance().getValue()
                     && simulationDistance == client.options.getSimulationDistance().getValue()
                     && maxFps == client.options.getMaxFps().getValue() && fov == client.options.getFov().getValue()
@@ -279,23 +279,23 @@ public final class FrameRecorder implements ClientModInitializer {
                     && hudHidden == client.options.hudHidden && debugEnabled == client.options.debugEnabled;
         }
 
-        private void captureEnd(MinecraftClient client) throws Exception {
+        private void captureEnd(Minecraft client) throws Exception {
             if (endReady) return;
             if (gpu != null) {
                 finishGpu(this);
                 if (gpuOwner == this) gpuOwner = null;
             }
             after = RecorderInventory.configuration(client);
-            if (client.world != null) { endScene.dimension = client.world.getRegistryKey().getValue().toString(); endScene.read(client); }
+            if (client.world != null) { endScene.dimension = client.world.dimension().getValue().toString(); endScene.read(client); }
             endReady = true;
         }
 
-        private static String unavailable(MinecraftClient client) {
+        private static String unavailable(Minecraft client) {
             if (client.world == null || client.player == null) return "World or player not loaded";
             if (client.currentScreen != null) return "A menu or screen is open";
             if (client.getOverlay() != null) return "A loading overlay is open";
             if (client.isPaused()) return "Game is paused";
-            if (!client.isWindowFocused()) return "Minecraft does not have window focus";
+            if (!client.isWindowActive()) return "Minecraft does not have window focus";
             if (client.skipGameRender) return "World rendering is disabled";
             if (!client.worldRenderer.isTerrainRenderComplete()) return "Terrain rendering is incomplete";
             return TerrainGuard.unavailableReason(client);
@@ -311,19 +311,19 @@ public final class FrameRecorder implements ClientModInitializer {
         int width, height;
         long time, timeOfDay;
         boolean focused;
-        boolean matches(MinecraftClient client) {
-            var camera = client.gameRenderer.getCamera(); var position = camera.getPos();
+        boolean matches(Minecraft client) {
+            var camera = client.gameRenderer.getCamera(); var position = camera.getBlockPos();
             return world == client.world && cameraEntity == client.getCameraEntity()
-                    && x == position.x && y == position.y && z == position.z && yaw == camera.getYaw() && pitch == camera.getPitch()
+                    && x == position.x && y == position.y && z == position.z && yaw == camera.getYRot() && pitch == camera.getXRot()
                     && width == client.getWindow().getFramebufferWidth() && height == client.getWindow().getFramebufferHeight();
         }
-        void read(MinecraftClient client) {
-            var camera = client.gameRenderer.getCamera(); var position = camera.getPos();
+        void read(Minecraft client) {
+            var camera = client.gameRenderer.getCamera(); var position = camera.getBlockPos();
             world = client.world; cameraEntity = client.getCameraEntity();
-            x = position.x; y = position.y; z = position.z; yaw = camera.getYaw(); pitch = camera.getPitch();
+            x = position.x; y = position.y; z = position.z; yaw = camera.getYRot(); pitch = camera.getXRot();
             width = client.getWindow().getFramebufferWidth(); height = client.getWindow().getFramebufferHeight();
-            time = client.world.getTime(); timeOfDay = client.world.getTimeOfDay();
-            rain = client.world.getRainGradient(1); thunder = client.world.getThunderGradient(1); focused = client.isWindowFocused();
+            time = client.world.getGameTime(); timeOfDay = client.world.getDayTime();
+            rain = client.world.getRainLevel(1); thunder = client.world.getThunderLevel(1); focused = client.isWindowActive();
         }
         void copy(Scene other) {
             world = other.world; cameraEntity = other.cameraEntity; dimension = other.dimension;

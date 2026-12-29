@@ -1,10 +1,10 @@
 package com.oliver.erydon.state;
 
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.PersistentState;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,9 +12,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-public final class ClusterMigrationState extends PersistentState {
+public final class ClusterMigrationState extends SavedData {
 
     private static final String DATA_KEY = "erydon_cluster_migration";
+    private static final net.minecraft.world.level.saveddata.SavedDataType<ClusterMigrationState> TYPE =
+            new net.minecraft.world.level.saveddata.SavedDataType<>(
+                    net.minecraft.resources.Identifier.fromNamespaceAndPath("erydon", DATA_KEY),
+                    ClusterMigrationState::new, CompoundTag.CODEC.xmap(
+                            ClusterMigrationState::parse, state -> state.save(new CompoundTag())),
+                    null);
     private static final String VERSION_TAG = "version";
     private static final String CHUNKS_TAG = "processed_chunks";
 
@@ -22,20 +28,17 @@ public final class ClusterMigrationState extends PersistentState {
     private final Map<String, Set<Long>> processedChunksByDimension = new HashMap<>();
 
     public static ClusterMigrationState get(MinecraftServer server) {
-        ServerWorld overworld = server.getOverworld();
-        return overworld.getPersistentStateManager().getOrCreate(
-                new PersistentState.Type<>(ClusterMigrationState::new, (nbt, registries) -> ClusterMigrationState.fromNbt(nbt), null),
-                DATA_KEY
-        );
+        ServerLevel overworld = server.overworld();
+        return overworld.getDataStorage().computeIfAbsent(TYPE);
     }
 
-    public static ClusterMigrationState fromNbt(NbtCompound nbt) {
+    public static ClusterMigrationState parse(CompoundTag nbt) {
         ClusterMigrationState state = new ClusterMigrationState();
-        state.version = nbt.getInt(VERSION_TAG);
+        state.version = nbt.getIntOr(VERSION_TAG, 0);
 
-        NbtCompound processedChunks = nbt.getCompound(CHUNKS_TAG);
-        for (String dimension : processedChunks.getKeys()) {
-            long[] encodedChunks = processedChunks.getLongArray(dimension);
+        CompoundTag processedChunks = nbt.getCompoundOrEmpty(CHUNKS_TAG);
+        for (String dimension : processedChunks.keySet()) {
+            long[] encodedChunks = processedChunks.getLongArray(dimension).orElseGet(() -> new long[0]);
             if (encodedChunks.length == 0) {
                 continue;
             }
@@ -57,31 +60,30 @@ public final class ClusterMigrationState extends PersistentState {
 
         version = targetVersion;
         processedChunksByDimension.clear();
-        markDirty();
+        setDirty();
         return true;
     }
 
-    public boolean isChunkProcessed(ServerWorld world, ChunkPos chunkPos) {
+    public boolean isChunkProcessed(ServerLevel world, ChunkPos chunkPos) {
         Set<Long> processedChunks = processedChunksByDimension.get(dimensionKey(world));
-        return processedChunks != null && processedChunks.contains(chunkPos.toLong());
+        return processedChunks != null && processedChunks.contains(chunkPos.pack());
     }
 
-    public void markChunkProcessed(ServerWorld world, ChunkPos chunkPos) {
+    public void markChunkProcessed(ServerLevel world, ChunkPos chunkPos) {
         Set<Long> processedChunks = processedChunksByDimension.computeIfAbsent(
                 dimensionKey(world),
                 ignored -> new HashSet<>()
         );
 
-        if (processedChunks.add(chunkPos.toLong())) {
-            markDirty();
+        if (processedChunks.add(chunkPos.pack())) {
+            setDirty();
         }
     }
 
-    @Override
-    public NbtCompound writeNbt(NbtCompound nbt, net.minecraft.registry.RegistryWrapper.WrapperLookup registries) {
+    public CompoundTag save(CompoundTag nbt) {
         nbt.putInt(VERSION_TAG, version);
 
-        NbtCompound processedChunks = new NbtCompound();
+        CompoundTag processedChunks = new CompoundTag();
         for (Map.Entry<String, Set<Long>> entry : new TreeMap<>(processedChunksByDimension).entrySet()) {
             if (entry.getValue().isEmpty()) {
                 continue;
@@ -98,7 +100,7 @@ public final class ClusterMigrationState extends PersistentState {
         return nbt;
     }
 
-    private static String dimensionKey(ServerWorld world) {
-        return world.getRegistryKey().getValue().toString();
+    private static String dimensionKey(ServerLevel world) {
+        return world.dimension().identifier().toString();
     }
 }

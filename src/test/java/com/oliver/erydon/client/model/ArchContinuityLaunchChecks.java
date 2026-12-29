@@ -2,63 +2,51 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.ArchRomanesqueBlock;
 import com.oliver.erydon.block.EktabronBlock;
+import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.render.block.BlockModels;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.lang.reflect.Proxy;
-import java.util.Map;
 
-/** Exercises Continuity's real reload map and foreign CTM wrappers, without a graphics window. */
+/** Exercises Continuity's block-state callback and the narrow Synapheia ownership filter. */
 public final class ArchContinuityLaunchChecks {
-    private ArchContinuityLaunchChecks() { }
-
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new AssertionError(message);
-    }
+    private ArchContinuityLaunchChecks() {}
 
     public static void run() throws Exception {
         if (!FabricLoader.getInstance().isModLoaded("continuity")) return;
-        Class<?> type = Class.forName("me.pepperbell.continuity.client.resource.ModelWrappingHandler");
-        // Emissive models require MinecraftClient's block colors during static
-        // initialization, so their rendering remains a live-client check.
-        Object handler = type.getMethod("create", boolean.class, boolean.class).invoke(null, true, false);
-        var field = type.getDeclaredField("blockStateModelIds");
-        field.setAccessible(true);
-        Map<?, ?> ids = (Map<?, ?>) field.get(handler);
-        int arches = 0, foreignStates = 0;
-        for (Block block : Registries.BLOCK) {
-            if (block instanceof ArchRomanesqueBlock || block instanceof EktabronBlock) {
-                require(ids.get(BlockModels.getModelId(block.getDefaultState())) == block.getDefaultState(),
-                        "Continuity lost the shared arch model: " + Registries.BLOCK.getId(block));
-                arches++;
-            } else {
-                for (BlockState state : block.getStateManager().getStates()) {
-                    require(ids.get(BlockModels.getModelId(state)) == state,
-                            "Continuity changed a foreign state: " + state);
-                    foreignStates++;
-                }
-            }
-        }
-        require(arches > 0 && ids.size() == arches + foreignStates, "Continuity model map grew with arch states");
-        BakedModel base = (BakedModel) Proxy.newProxyInstance(BakedModel.class.getClassLoader(),
-                new Class<?>[]{BakedModel.class}, (proxy, method, args) -> {
+        var type = Class.forName("me.pepperbell.continuity.client.resource.ModelWrappingHandler");
+        var wrap = type.getDeclaredMethod("lambda$init$3", boolean.class, boolean.class,
+                BlockStateModel.class, ModelModifier.AfterBakeBlock.Context.class);
+        wrap.setAccessible(true);
+        BlockStateModel base = (BlockStateModel) Proxy.newProxyInstance(type.getClassLoader(),
+                new Class<?>[]{BlockStateModel.class}, (proxy, method, args) -> {
                     if (method.getReturnType() == boolean.class) return false;
+                    if (method.getReturnType() == int.class) return 0;
                     throw new AssertionError("Unexpected model query: " + method.getName());
                 });
-        var wrap = type.getMethod("wrap", BakedModel.class, Identifier.class);
-        Object foreign = wrap.invoke(handler, base, BlockModels.getModelId(Blocks.STONE.getDefaultState()));
-        require(foreign.getClass().getName().endsWith(".CtmBakedModel"), "Foreign CTM wrapping was disabled");
-        Object inventory = wrap.invoke(handler, base, new ModelIdentifier(Registries.BLOCK.getId(Blocks.STONE), "inventory"));
-        require(inventory == base,
-                "Inventory wrapping acquired a block-state CTM processor");
-        System.out.println("ERYDON_ARCH_CONTINUITY_OK arches=" + arches + " foreignStates=" + foreignStates
-                + " modelEntries=" + ids.size() + " foreignCtm=true");
+
+        int arches = 0;
+        for (Block block : BuiltInRegistries.BLOCK) {
+            if (block != Blocks.STONE && !(block instanceof ArchRomanesqueBlock || block instanceof EktabronBlock)) continue;
+            BlockState state = block.defaultBlockState();
+            var context = Proxy.newProxyInstance(type.getClassLoader(),
+                    new Class<?>[]{ModelModifier.AfterBakeBlock.Context.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("state")) return state;
+                        throw new AssertionError(method.getName());
+                    });
+            if (wrap.invoke(null, false, false, base, context) != base) throw new AssertionError("Disabled CTM changed " + state);
+            Object wrapped = wrap.invoke(null, true, false, base, context);
+            boolean owned = SynapheiaModelLoadingPlugin.ownsCtmModel(BlockModelId.of(state));
+            if (owned ? wrapped != base : !wrapped.getClass().getName().endsWith(".CtmBlockStateModel")) {
+                throw new AssertionError("Unexpected Continuity wrapping for " + state);
+            }
+            if (block != Blocks.STONE) arches++;
+        }
+        if (arches == 0) throw new AssertionError("Missing registered arches");
+        System.out.println("ERYDON_ARCH_CONTINUITY_OK arches=" + arches + " foreignCtm=true");
     }
 }

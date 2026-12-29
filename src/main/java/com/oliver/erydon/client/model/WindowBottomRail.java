@@ -2,24 +2,16 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.WindowArchBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
-import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BasicBakedModel;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelBakeSettings;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.render.model.json.ModelElement;
-import net.minecraft.client.render.model.json.ModelElementFace;
-import net.minecraft.client.render.model.json.ModelElementTexture;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.util.SpriteIdentifier;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.CuboidFace;
+import net.minecraft.client.resources.model.cuboid.CuboidModelElement;
+import net.minecraft.client.renderer.block.dispatch.ModelState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +32,7 @@ public final class WindowBottomRail {
     private WindowBottomRail() { }
 
     /** Cut only the bottom cell where its rail is present. Middle cells stay reusable. */
-    static List<BakedQuad> gothicBase(List<BakedQuad> source, String suffix) {
+    static List<GeometryQuad> gothicBase(List<GeometryQuad> source, String suffix) {
         return clipChild(source, suffix.equals("lower")
                 ? new Box(.012F / 16, 0, .012F / 16, 15.988F / 16, 1.5F / 16, 3.988F / 16)
                 : suffix.endsWith("_lh") ? LEFT_SASH : RIGHT_SASH);
@@ -49,9 +41,9 @@ public final class WindowBottomRail {
     /** Cut reciprocal halves of a corner at model load, before any world rotation.
      * For a projecting sill, extend the end back to the same diagonal instead of
      * leaving a square notch. The inward sill will be reversed after this cut. */
-    static List<BakedQuad> gothicMitre(List<BakedQuad> source, boolean right, boolean sill, boolean inward) {
-        List<BakedQuad> result = new ArrayList<>(source.size());
-        for (BakedQuad quad : source) {
+    static List<GeometryQuad> gothicMitre(List<GeometryQuad> source, boolean right, boolean sill, boolean inward) {
+        List<GeometryQuad> result = new ArrayList<>(source.size());
+        for (GeometryQuad quad : source) {
             List<Vertex> polygon = vertices(quad);
             if (sill) {
                 int moved = 0;
@@ -97,22 +89,22 @@ public final class WindowBottomRail {
 
     /** The parent has the render view. A vanilla child receives only the saved state,
      * so it must be handed its authored geometry above the bottom row. */
-    static BakedModel georgianRow(BakedModel child, boolean bottom) {
+    static ErydonModel georgianRow(ErydonModel child, boolean bottom) {
         if (bottom) return child;
         if (child instanceof VariantModel variant) child = variant.original;
         return WindowBottomCaps.withoutGeorgianCaps(child);
     }
 
     /** The two ends of a turn are reused by both the world and Axiom. */
-    static final class CornerCuts extends ForwardingBakedModel {
+    static final class CornerCuts extends ForwardingModel {
         enum Kind { OPEN, CLOSED, SILL }
         final Kind kind;
-        final BakedModel left, right, alternateLeft, alternateRight;
+        final ErydonModel left, right, alternateLeft, alternateRight;
 
-        CornerCuts(BakedModel original, Kind kind) {
+        CornerCuts(ErydonModel original, Kind kind) {
             wrapped = original;
             this.kind = kind;
-            List<BakedQuad> source = sourceQuads(original, null);
+            List<GeometryQuad> source = sourceQuads(original, null);
             if (kind == Kind.OPEN) {
                 // A single solid four-by-four post owns the whole joint, including the glass behind it.
                 left = piece(clipChild(source, new Box(0, 0, 0, FRAME_DEPTH, 1, 1)));
@@ -128,30 +120,30 @@ public final class WindowBottomRail {
             } else {
                 left = piece(gothicMitre(source, false, false, false));
                 right = piece(gothicMitre(source, true, false, false));
-                List<BakedQuad> base = clipChild(source, CLOSED_SASH);
+                List<GeometryQuad> base = clipChild(source, CLOSED_SASH);
                 alternateLeft = piece(gothicMitre(base, false, false, false));
                 alternateRight = piece(gothicMitre(base, true, false, false));
             }
         }
 
-        private BakedModel piece(List<BakedQuad> quads) {
-            return new BasicBakedModel(quads, WindowGothicBakedModel.Parts.emptySides(), wrapped.useAmbientOcclusion(),
-                    wrapped.hasDepth(), wrapped.isSideLit(), wrapped.getParticleSprite(),
-                    wrapped.getTransformation(), wrapped.getOverrides());
+        private ErydonModel piece(List<GeometryQuad> quads) {
+            return new SimpleBakedModel(quads, WindowGothicBakedModel.Parts.emptySides(), wrapped.useAmbientOcclusion(),
+                    wrapped.isGui3d(), wrapped.usesBlockLight(), wrapped.getParticleIcon(),
+                    wrapped.getTransform(), wrapped.getOverrides());
         }
     }
 
-    static BakedModel georgianArm(BakedModel child, boolean bottom, BlockState state, Direction facing) {
-        var corner = state.get(WindowFrenchGeorgianBlock.CORNER);
-        BakedModel unwrapped = georgianRow(child, false);
+    static ErydonModel georgianArm(ErydonModel child, boolean bottom, BlockState state, Direction facing) {
+        var corner = state.getValue(WindowFrenchGeorgianBlock.CORNER);
+        ErydonModel unwrapped = georgianRow(child, false);
         if (corner == WindowFrenchGeorgianBlock.Corner.NONE || !(unwrapped instanceof CornerCuts cuts))
             return bottom ? child : unwrapped;
         boolean right = (corner == WindowFrenchGeorgianBlock.Corner.RIGHT)
-                == (state.get(WindowFrenchGeorgianBlock.FACING) == facing);
+                == (state.getValue(WindowFrenchGeorgianBlock.FACING) == facing);
         if (cuts.kind == CornerCuts.Kind.SILL) {
             // With no projecting sill the existing union rail supplies both arms in one pass.
             if (noSill(state, false)) return child;
-            if (state.get(WindowFrenchGeorgianBlock.SILL_SIDE) == WindowFrenchGeorgianBlock.SillSide.INWARD)
+            if (state.getValue(WindowFrenchGeorgianBlock.SILL_SIDE) == WindowFrenchGeorgianBlock.SillSide.INWARD)
                 return right ? cuts.alternateRight : cuts.alternateLeft;
         } else if (bottom && noSill(state, false)) {
             return right ? cuts.alternateRight : cuts.alternateLeft;
@@ -160,16 +152,16 @@ public final class WindowBottomRail {
     }
 
     /** The input has already received conditional missing-bottom caps. */
-    public static BakedModel wrapChild(BakedModel originalAlreadyCaps, BlockState seed) {
+    public static ErydonModel wrapChild(ErydonModel originalAlreadyCaps, BlockState seed) {
         if (!(seed.getBlock() instanceof WindowFrenchGeorgianBlock)) return originalAlreadyCaps;
-        BlockState sample = seed.with(WindowFrenchGeorgianBlock.OPEN, true)
-                .with(WindowFrenchGeorgianBlock.SILL_SIDE, WindowFrenchGeorgianBlock.SillSide.NONE);
-        List<BakedQuad> stream = sourceQuads(originalAlreadyCaps, sample);
+        BlockState sample = seed.setValue(WindowFrenchGeorgianBlock.OPEN, true)
+                .setValue(WindowFrenchGeorgianBlock.SILL_SIDE, WindowFrenchGeorgianBlock.SillSide.NONE);
+        List<GeometryQuad> stream = sourceQuads(originalAlreadyCaps, sample);
         Box sash = movingRail(stream);
         if (sash != null) return new VariantModel(originalAlreadyCaps, clipChild(stream, sash), false);
         // A closed base pane spans X and remains inside the frame.
         // Its lower rail has the same height/depth as the accepted opened sash.
-        if (stream.stream().anyMatch(quad -> quad.getColorIndex() == 0
+        if (stream.stream().anyMatch(quad -> quad.getTintIndex() == 0
                 && vertices(quad).stream().anyMatch(v -> v.coordinate(1) <= .02F / 16)
                 && vertices(quad).stream().allMatch(v -> v.coordinate(2) >= 0 && v.coordinate(2) <= FRAME_DEPTH)))
             return new VariantModel(originalAlreadyCaps, clipChild(stream, CLOSED_SASH), false, true, List.of());
@@ -177,14 +169,14 @@ public final class WindowBottomRail {
     }
 
     /** Retain existing sill choices; a closed no-sill sash gets its own shallow bottom frame. */
-    public static BakedModel wrapSill(BakedModel original, JsonUnbakedModel source,
-                                      Function<SpriteIdentifier, Sprite> textures, ModelBakeSettings settings,
+    public static ErydonModel wrapSill(ErydonModel original, ArchitecturalModel source,
+                                      Function<Material, TextureAtlasSprite> textures, ModelState properties,
                                       Identifier id, BlockState seed) {
         if (!(seed.getBlock() instanceof WindowArchBlock) && !(seed.getBlock() instanceof WindowFrenchGeorgianBlock)) return original;
         if (seed.getBlock() instanceof WindowFrenchGeorgianBlock) {
-            Sprite stone = textures.apply(source.resolveSprite("#stone"));
-            List<List<BakedQuad>> rails = new ArrayList<>();
-            for (var corner : WindowFrenchGeorgianBlock.Corner.values()) rails.add(closedRail(stone, settings, id, corner));
+            TextureAtlasSprite stone = textures.apply(source.resolveSprite("#stone"));
+            List<List<GeometryQuad>> rails = new ArrayList<>();
+            for (var corner : WindowFrenchGeorgianBlock.Corner.values()) rails.add(closedRail(source, stone, properties, id, corner));
             return new VariantModel(original, List.of(), true, false, List.copyOf(rails));
         }
         // The native arch frame already ends in complete jamb feet.
@@ -192,7 +184,7 @@ public final class WindowBottomRail {
     }
 
     /** A union boundary, baked once; two corner arms never leave coplanar duplicate bottoms. */
-    private static List<BakedQuad> closedRail(Sprite stone, ModelBakeSettings settings, Identifier id,
+    private static List<GeometryQuad> closedRail(ArchitecturalModel source, TextureAtlasSprite stone, ModelState properties, Identifier id,
                                              WindowFrenchGeorgianBlock.Corner corner) {
         float[] xs = corner == WindowFrenchGeorgianBlock.Corner.NONE ? new float[]{0, 16}
                 : corner == WindowFrenchGeorgianBlock.Corner.LEFT ? new float[]{0, FRAME_DEPTH_PIXELS, 16}
@@ -203,27 +195,27 @@ public final class WindowBottomRail {
         for (int x = 0; x < occupied.length; x++) for (int z = 0; z < occupied[x].length; z++)
             occupied[x][z] = z == 0 || corner == WindowFrenchGeorgianBlock.Corner.LEFT && x == 0
                     || corner == WindowFrenchGeorgianBlock.Corner.RIGHT && x == occupied.length - 1;
-        List<BakedQuad> result = new ArrayList<>();
-        BakedQuadFactory factory = new BakedQuadFactory();
+        List<GeometryQuad> result = new ArrayList<>();
+        ArchitecturalModel factory = source;
         for (int x = 0; x < occupied.length; x++) for (int z = 0; z < occupied[x].length; z++) if (occupied[x][z]) {
-            var faces = new EnumMap<Direction, ModelElementFace>(Direction.class);
+            var faces = new EnumMap<Direction, CuboidFace>(Direction.class);
             for (Direction face : Direction.values()) {
-                int nx = x + face.getOffsetX(), nz = z + face.getOffsetZ();
+                int nx = x + face.getStepX(), nz = z + face.getStepZ();
                 if (face.getAxis() != Direction.Axis.Y && nx >= 0 && nx < occupied.length
                         && nz >= 0 && nz < occupied[nx].length && occupied[nx][nz]) continue;
-                faces.put(face, new ModelElementFace(null, -1, "#stone", new ModelElementTexture(null, 0)));
+                faces.put(face, new CuboidFace(null, -1, "#stone", null, com.mojang.math.Quadrant.R0));
             }
-            var element = new ModelElement(new Vector3f(xs[x], 0, zs[z]), new Vector3f(xs[x + 1], 1.5F, zs[z + 1]), faces, null, true);
-            for (var face : element.faces.entrySet()) result.add(factory.bake(element.from, element.to, face.getValue(),
-                    stone, face.getKey(), settings, null, true));
+            var element = new CuboidModelElement(new Vector3f(xs[x], 0, zs[z]), new Vector3f(xs[x + 1], 1.5F, zs[z + 1]), faces);
+            for (var face : element.faces().entrySet()) result.add(factory.bake(element.from(), element.to(), face.getValue(),
+                    stone, face.getKey(), properties, null, null));
         }
         return List.copyOf(result);
     }
 
-    private static Box movingRail(List<BakedQuad> source) {
+    private static Box movingRail(List<GeometryQuad> source) {
         float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
         float minZ = Float.POSITIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
-        for (BakedQuad quad : source) if (quad.getColorIndex() == 0) {
+        for (GeometryQuad quad : source) if (quad.getTintIndex() == 0) {
             List<Vertex> corners = vertices(quad);
             // Upper leaves also contain the fixed fanlight. Only the pane that
             // reaches the bottom can own this moving sash's lower rail.
@@ -237,17 +229,17 @@ public final class WindowBottomRail {
         return (minX + maxX) / 2 > .5F ? LEFT_SASH : RIGHT_SASH;
     }
 
-    private static List<BakedQuad> sourceQuads(BakedModel model, BlockState sample) {
-        List<BakedQuad> result = new ArrayList<>();
+    private static List<GeometryQuad> sourceQuads(ErydonModel model, BlockState sample) {
+        List<GeometryQuad> result = new ArrayList<>();
         for (Direction bucket : new Direction[]{null, Direction.DOWN, Direction.UP,
                 Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST})
-            result.addAll(model.getQuads(sample, bucket, Random.create(0)));
+            result.addAll(model.getQuads(sample, bucket, RandomSource.create(0)));
         return List.copyOf(result);
     }
 
-    private static List<BakedQuad> clipChild(List<BakedQuad> source, Box box) {
-        List<BakedQuad> result = new ArrayList<>();
-        for (BakedQuad quad : source) {
+    private static List<GeometryQuad> clipChild(List<GeometryQuad> source, Box box) {
+        List<GeometryQuad> result = new ArrayList<>();
+        for (GeometryQuad quad : source) {
             List<Vertex> polygon = vertices(quad);
             if (disjoint(polygon, box)) { result.add(quad); continue; }
             List<Vertex> remaining = polygon;
@@ -291,8 +283,8 @@ public final class WindowBottomRail {
         return result;
     }
 
-    private static List<Vertex> vertices(BakedQuad quad) {
-        int[] packed = quad.getVertexData(); int stride = packed.length / 4;
+    private static List<Vertex> vertices(GeometryQuad quad) {
+        int[] packed = quad.getVertices(); int stride = packed.length / 4;
         List<Vertex> result = new ArrayList<>(4);
         for (int i = 0; i < 4; i++) { int[] data = new int[stride]; System.arraycopy(packed, i * stride, data, 0, stride); result.add(new Vertex(data)); }
         return result;
@@ -306,18 +298,18 @@ public final class WindowBottomRail {
         return a.coordinate(0) == b.coordinate(0) && a.coordinate(1) == b.coordinate(1) && a.coordinate(2) == b.coordinate(2);
     }
 
-    private static void addQuads(List<BakedQuad> output, BakedQuad prototype, List<Vertex> polygon) {
+    private static void addQuads(List<GeometryQuad> output, GeometryQuad prototype, List<Vertex> polygon) {
         if (polygon.size() < 3) return;
         if (polygon.size() == 4) addQuad(output, prototype, polygon.get(0), polygon.get(1), polygon.get(2), polygon.get(3));
         else for (int i = 1; i + 1 < polygon.size(); i++)
             addQuad(output, prototype, polygon.get(0), polygon.get(i), polygon.get(i + 1), polygon.get(0));
     }
 
-    private static void addQuad(List<BakedQuad> output, BakedQuad prototype, Vertex a, Vertex b, Vertex c, Vertex d) {
+    private static void addQuad(List<GeometryQuad> output, GeometryQuad prototype, Vertex a, Vertex b, Vertex c, Vertex d) {
         if (area(a, b, c) + area(a, c, d) <= AREA_EPS) return;
         int stride = a.data.length; int[] data = new int[stride * 4]; Vertex[] vertices = {a, b, c, d};
         for (int i = 0; i < 4; i++) System.arraycopy(vertices[i].data, 0, data, i * stride, stride);
-        output.add(new BakedQuad(data, prototype.getColorIndex(), prototype.getFace(), prototype.getSprite(), prototype.hasShade()));
+        output.add(new GeometryQuad(data, prototype.getTintIndex(), prototype.direction(), prototype.getSprite(), prototype.isShade()));
     }
 
     private static double area(Vertex a, Vertex b, Vertex c) {
@@ -329,9 +321,9 @@ public final class WindowBottomRail {
 
     private static boolean noSill(BlockState state, boolean arch) {
         if (state == null) return false;
-        if (arch) return state.getBlock() instanceof WindowArchBlock && state.get(WindowArchBlock.SILL) && !state.get(WindowArchBlock.SILL_ENABLED);
+        if (arch) return state.getBlock() instanceof WindowArchBlock && state.getValue(WindowArchBlock.SILL) && !state.getValue(WindowArchBlock.SILL_ENABLED);
         return state.getBlock() instanceof WindowFrenchGeorgianBlock
-                && state.get(WindowFrenchGeorgianBlock.SILL_SIDE) == WindowFrenchGeorgianBlock.SillSide.NONE;
+                && state.getValue(WindowFrenchGeorgianBlock.SILL_SIDE) == WindowFrenchGeorgianBlock.SillSide.NONE;
     }
 
     private record Box(float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -353,36 +345,36 @@ public final class WindowBottomRail {
         }
     }
 
-    private static final class VariantModel implements BakedModel {
-        private final BakedModel original;
-        private final List<BakedQuad> quads;
+    private static final class VariantModel implements ErydonModel {
+        private final ErydonModel original;
+        private final List<GeometryQuad> quads;
         private final boolean sill;
         private final boolean closed;
-        private final List<List<BakedQuad>> cornerRails;
-        VariantModel(BakedModel original, List<BakedQuad> quads, boolean sill) {
+        private final List<List<GeometryQuad>> cornerRails;
+        VariantModel(ErydonModel original, List<GeometryQuad> quads, boolean sill) {
             this(original, quads, sill, false, List.of());
         }
-        VariantModel(BakedModel original, List<BakedQuad> quads, boolean sill, boolean closed, List<List<BakedQuad>> cornerRails) {
+        VariantModel(ErydonModel original, List<GeometryQuad> quads, boolean sill, boolean closed, List<List<GeometryQuad>> cornerRails) {
             this.original = original; this.quads = quads; this.sill = sill; this.closed = closed; this.cornerRails = cornerRails;
         }
-        @Override public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+        @Override public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
             boolean active = sill ? noSill(state, state != null && state.getBlock() instanceof WindowArchBlock)
                     : state != null && state.getBlock() instanceof WindowFrenchGeorgianBlock
-                    && (closed ? !state.get(WindowFrenchGeorgianBlock.OPEN) && noSill(state, false)
-                    : state.get(WindowFrenchGeorgianBlock.OPEN)
-                    && state.get(WindowFrenchGeorgianBlock.CORNER) == WindowFrenchGeorgianBlock.Corner.NONE);
-            if (!active) return original.getQuads(state, face, random);
+                    && (closed ? !state.getValue(WindowFrenchGeorgianBlock.OPEN) && noSill(state, false)
+                    : state.getValue(WindowFrenchGeorgianBlock.OPEN)
+                    && state.getValue(WindowFrenchGeorgianBlock.CORNER) == WindowFrenchGeorgianBlock.Corner.NONE);
+            if (!active) return original.getQuads(state, face, getRandom);
             if (face != null) return List.of();
-            if (sill && !cornerRails.isEmpty() && !state.get(WindowFrenchGeorgianBlock.OPEN))
-                return cornerRails.get(state.get(WindowFrenchGeorgianBlock.CORNER).ordinal());
+            if (sill && !cornerRails.isEmpty() && !state.getValue(WindowFrenchGeorgianBlock.OPEN))
+                return cornerRails.get(state.getValue(WindowFrenchGeorgianBlock.CORNER).ordinal());
             return quads;
         }
         @Override public boolean useAmbientOcclusion() { return original.useAmbientOcclusion(); }
-        @Override public boolean hasDepth() { return original.hasDepth(); }
-        @Override public boolean isSideLit() { return original.isSideLit(); }
-        @Override public boolean isBuiltin() { return original.isBuiltin(); }
-        @Override public Sprite getParticleSprite() { return original.getParticleSprite(); }
-        @Override public ModelTransformation getTransformation() { return original.getTransformation(); }
-        @Override public ModelOverrideList getOverrides() { return original.getOverrides(); }
+        @Override public boolean isGui3d() { return original.isGui3d(); }
+        @Override public boolean usesBlockLight() { return original.usesBlockLight(); }
+        @Override public boolean isCustomRenderer() { return original.isCustomRenderer(); }
+        @Override public TextureAtlasSprite getParticleIcon() { return original.getParticleIcon(); }
+        @Override public ItemTransforms getTransform() { return original.getTransform(); }
+        @Override public ItemOverrides getOverrides() { return original.getOverrides(); }
     }
 }

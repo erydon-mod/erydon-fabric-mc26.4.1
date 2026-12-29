@@ -1,11 +1,11 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import java.util.Map;
 import java.util.ArrayList;
@@ -28,32 +28,32 @@ final class WideArchShapes {
     }
 
     private static VoxelShape shape(BlockState state, boolean culling) {
-        Key key = new Key(state.getBlock().getClass(), state.get(ArchRomanesqueBlock.ARRANGEMENT),
-                state.get(ArchRomanesqueBlock.WIDTH), state.get(ArchRomanesqueBlock.FACING),
+        Key key = new Key(state.getBlock().getClass(), state.getValue(ArchRomanesqueBlock.ARRANGEMENT),
+                state.getValue(ArchRomanesqueBlock.WIDTH), state.getValue(ArchRomanesqueBlock.FACING),
                 ArchRomanesqueBlock.isReflected(state), culling);
         VoxelShape cached = CACHE.get(key);
         if (cached != null) return cached;
         // Resolve dependencies before computeIfAbsent: recursive map updates can share a hash bin.
         VoxelShape previous = key.facing == Direction.NORTH ? null
-                : shape(state.with(ArchRomanesqueBlock.FACING, key.facing.rotateYCounterclockwise()), culling);
+                : shape(state.setValue(ArchRomanesqueBlock.FACING, key.facing.getCounterClockWise()), culling);
         return CACHE.computeIfAbsent(key, ignored -> create(state, key, previous));
     }
 
     private static VoxelShape create(BlockState state, Key key, VoxelShape previous) {
         if (previous != null) {
             var boxes = new ArrayList<double[]>();
-            previous.forEachBox((x0, y0, z0, x1, y1, z1) -> boxes.add(
+            previous.forAllBoxes((x0, y0, z0, x1, y1, z1) -> boxes.add(
                     new double[]{1-z1, y0, x0, 1-z0, y1, x1}));
             return AlcoveVoxelShapes.fromBoxes(boxes);
         }
         var boxes = new ArrayList<double[]>();
         for (var component : WideArchLayout.components(key.arrangement)) {
-            BlockState source = state.with(ArchRomanesqueBlock.ARRANGEMENT, component.arrangement())
-                    .with(ArchRomanesqueBlock.WIDTH, 3).with(ArchRomanesqueBlock.FACING, Direction.NORTH);
+            BlockState source = state.setValue(ArchRomanesqueBlock.ARRANGEMENT, component.arrangement())
+                    .setValue(ArchRomanesqueBlock.WIDTH, 3).setValue(ArchRomanesqueBlock.FACING, Direction.NORTH);
             // Transform the exact source geometry before limiting the finished cell's collision.
             VoxelShape shape = key.culling ? ((ArchModernBlock) state.getBlock()).nativeCullingShape(source)
-                    : source.getBlock().getCollisionShape(source, EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent());
-            shape.forEachBox((x0, y0, z0, x1, y1, z1) -> {
+                    : source.getBlock().getCollisionShape(source, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
+            shape.forAllBoxes((x0, y0, z0, x1, y1, z1) -> {
                 double left = Math.max(0, WideArchLayout.x(x0, component, key.arrangement, key.width));
                 double right = Math.min(1, WideArchLayout.x(x1, component, key.arrangement, key.width));
                 double bottom = Math.max(0, WideArchLayout.y(y0, component, key.arrangement, key.width));

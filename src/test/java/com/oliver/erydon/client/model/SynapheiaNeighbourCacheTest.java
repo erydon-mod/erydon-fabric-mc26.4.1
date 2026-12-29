@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SynapheiaNeighbourCacheTest {
     private static final int CONNECTED = 1;
     private static final int DISCONNECTED = 0;
-    private static final BlockPos ORIGIN = new BlockPos(20, 64, -30);
+    private static final BlockPos ZERO = new BlockPos(20, 64, -30);
 
     @Test
     void cachedAndLegacyMasksMatchForEveryFace() {
@@ -28,9 +28,9 @@ class SynapheiaNeighbourCacheTest {
                         states[index(target.x(), target.y(), target.z())] = CONNECTED;
                     }
                     if ((seamPattern & (1 << bit)) != 0) {
-                        states[index(target.x() + face.getOffsetX(),
-                                target.y() + face.getOffsetY(),
-                                target.z() + face.getOffsetZ())] = CONNECTED;
+                        states[index(target.x() + face.getStepX(),
+                                target.y() + face.getStepY(),
+                                target.z() + face.getStepZ())] = CONNECTED;
                     }
                 }
 
@@ -52,7 +52,7 @@ class SynapheiaNeighbourCacheTest {
     void eachRelativeSlotIsReadAtMostOnce() {
         SyntheticView synthetic = new SyntheticView();
         SynapheiaNeighbourCache cache = new SynapheiaNeighbourCache(
-                synthetic.stateGetter(), ORIGIN);
+                synthetic.stateGetter(), ZERO);
 
         for (int pass = 0; pass < 2; pass++) {
             for (int dx = -1; dx <= 1; dx++) {
@@ -132,9 +132,9 @@ class SynapheiaNeighbourCacheTest {
             return false;
         }
         return !innerSeams || state(states,
-                target.x() + face.getOffsetX(),
-                target.y() + face.getOffsetY(),
-                target.z() + face.getOffsetZ()) != CONNECTED;
+                target.x() + face.getStepX(),
+                target.y() + face.getStepY(),
+                target.z() + face.getStepZ()) != CONNECTED;
     }
 
     private static Offset[] candidateOffsets(Direction face) {
@@ -152,9 +152,9 @@ class SynapheiaNeighbourCacheTest {
     private static Direction[] legacyFaceDirections(Direction face) {
         Direction vertical = face == Direction.UP ? Direction.NORTH
                 : face == Direction.DOWN ? Direction.SOUTH : Direction.UP;
-        Direction horizontal = face.getDirection() == Direction.AxisDirection.NEGATIVE
-                ? vertical.rotateClockwise(face.getAxis())
-                : vertical.rotateCounterclockwise(face.getAxis());
+        Direction horizontal = face.getAxisDirection() == Direction.AxisDirection.NEGATIVE
+                ? vertical.getClockWise(face.getAxis())
+                : vertical.getCounterClockWise(face.getAxis());
         return new Direction[]{
                 horizontal, vertical.getOpposite(), horizontal.getOpposite(), vertical
         };
@@ -177,11 +177,11 @@ class SynapheiaNeighbourCacheTest {
 
     private record Offset(int x, int y, int z) {
         private static Offset from(Direction direction) {
-            return new Offset(direction.getOffsetX(), direction.getOffsetY(), direction.getOffsetZ());
+            return new Offset(direction.getStepX(), direction.getStepY(), direction.getStepZ());
         }
 
-        private static Offset from(SynapheiaRepeatBakedModel.Offset offset) {
-            return new Offset(offset.x(), offset.y(), offset.z());
+        private static Offset from(SynapheiaRepeatBakedModel.Offset relative) {
+            return new Offset(relative.x(), relative.y(), relative.z());
         }
 
         private Offset plus(Offset other) {
@@ -192,8 +192,8 @@ class SynapheiaNeighbourCacheTest {
     private static final class SyntheticView {
         private final int[] readCounts = new int[27];
         private final SynapheiaNeighbourCache.StateGetter stateGetter = pos -> {
-            int slot = index(pos.getX() - ORIGIN.getX(),
-                    pos.getY() - ORIGIN.getY(), pos.getZ() - ORIGIN.getZ());
+            int slot = index(pos.getX() - ZERO.getX(),
+                    pos.getY() - ZERO.getY(), pos.getZ() - ZERO.getZ());
             readCounts[slot]++;
             return null;
         };

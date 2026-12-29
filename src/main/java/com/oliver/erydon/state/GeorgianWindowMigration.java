@@ -3,17 +3,17 @@ package com.oliver.erydon.state;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock.Piece;
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.block.BlockState;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.world.chunk.ProtoChunk;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.chunk.ProtoChunk;
 
 import java.util.function.Function;
 
@@ -23,10 +23,10 @@ public final class GeorgianWindowMigration {
 
     private GeorgianWindowMigration() {}
 
-    public static void capture(ServerWorld world, ChunkPos pos, NbtCompound nbt, ProtoChunk chunk) {
+    public static void capture(ServerLevel world, ChunkPos pos, CompoundTag nbt, ProtoChunk chunk) {
         // Vanilla decodes on the server executor. Keep persistent-state access
         // confined to it even when a mod has moved decoding to a worker.
-        if (!world.getServer().isOnThread()) {
+        if (!world.getServer().isSameThread()) {
             world.getServer().execute(() -> capture(world, pos, nbt, chunk));
             return;
         }
@@ -35,55 +35,55 @@ public final class GeorgianWindowMigration {
         capture(locks, pos, nbt, chunk::getBlockState);
     }
 
-    public static void capture(ClusterManualLockState locks, ChunkPos pos, NbtCompound nbt,
+    public static void capture(ClusterManualLockState locks, ChunkPos pos, CompoundTag nbt,
                                Function<BlockPos, BlockState> decoded) {
-        var positions = locks.authoredInChunk(pos.toLong());
+        var positions = locks.authoredInChunk(pos.pack());
         if (positions.isEmpty()) return;
-        NbtList sections = nbt.getList("sections", NbtElement.COMPOUND_TYPE);
+        ListTag sections = nbt.getListOrEmpty("sections");
         var entries = positions.iterator();
         while (entries.hasNext()) {
-            BlockPos at = BlockPos.fromLong(entries.nextLong());
+            BlockPos at = BlockPos.of(entries.nextLong());
             // Already migrated rows are authoritative, including after a partial save.
             if (locks.georgianLayout(at) != 17) continue;
             BlockState state = decoded.apply(at);
             if (!(state.getBlock() instanceof WindowFrenchGeorgianBlock)) continue;
             for (int i = 0; i < sections.size(); i++) {
-                NbtCompound section = sections.getCompound(i);
-                if (!section.contains("Y", NbtElement.NUMBER_TYPE) || section.getByte("Y") != (at.getY() >> 4)) continue;
-                int value = read(section.getCompound("block_states"), at, state);
+                CompoundTag section = sections.getCompoundOrEmpty(i);
+                if (!(section.get("Y") instanceof net.minecraft.nbt.NumericTag) || section.getByteOr("Y", (byte) 0) != (at.getY() >> 4)) continue;
+                int value = read(section.getCompoundOrEmpty("block_states"), at, state);
                 if (value != 0) locks.rememberGeorgianLayout(at, value);
                 break;
             }
         }
     }
 
-    private static int read(NbtCompound states, BlockPos pos, BlockState decoded) {
-        NbtList palette = states.getList("palette", NbtElement.COMPOUND_TYPE);
+    private static int read(CompoundTag states, BlockPos pos, BlockState decoded) {
+        ListTag palette = states.getListOrEmpty("palette");
         int count = palette.size();
         if (count < 1 || count > 4096) return 0;
         int index = 0;
         if (count > 1) {
             // 1.20.1 packs X fastest, then Z, then Y. Each long is padded
             // independently, even for the local palette of a global container.
-            int bits = Math.max(4, MathHelper.ceilLog2(count));
+            int bits = Math.max(4, Mth.ceillog2(count));
             int perWord = 64 / bits;
-            long[] words = states.getLongArray("data");
+            long[] words = states.getLongArray("data").orElseGet(() -> new long[0]);
             if (words.length != (4096 + perWord - 1) / perWord) return 0;
             int cell = (pos.getY() & 15) << 8 | (pos.getZ() & 15) << 4 | (pos.getX() & 15);
             index = (int) (words[cell / perWord] >>> (cell % perWord * bits)) & ((1 << bits) - 1);
             if (index >= count) return 0;
         }
-        NbtCompound entry = palette.getCompound(index);
-        NbtCompound properties = entry.getCompound("Properties");
-        String piece = properties.getString("piece");
-        String sill = properties.getString("sill");
+        CompoundTag entry = palette.getCompoundOrEmpty(index);
+        CompoundTag properties = entry.getCompound("properties").orElseGet(() -> entry.getCompoundOrEmpty("Properties"));
+        String piece = properties.getStringOr("piece", "");
+        String sill = properties.getStringOr("sill", "");
         if (piece.isEmpty() || !("true".equals(sill) || "false".equals(sill))) return 0;
-        Identifier old = Identifier.tryParse(entry.getString("Name"));
-        Identifier actual = Registries.BLOCK.getId(decoded.getBlock());
+        Identifier old = Identifier.tryParse(entry.getStringOr("id", entry.getStringOr("Name", "")));
+        Identifier actual = BuiltInRegistries.BLOCK.getKey(decoded.getBlock());
         if (old == null || !actual.getNamespace().equals(old.getNamespace())
                 || !actual.getPath().equals(ErydonIdMigration.canonicalPath(old.getPath()))) return 0;
         for (Piece value : PIECES) {
-            if (value.asString().equals(piece)) {
+            if (value.getSerializedName().equals(piece)) {
                 return WindowFrenchGeorgianBlock.layout(value, "true".equals(sill)).code();
             }
         }

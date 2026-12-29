@@ -1,6 +1,6 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -11,9 +11,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WindowFrenchGeorgianCornerTest {
     @Test
     void directTopClicksAlwaysExtendAndParallelFacingsNeverMerge() {
-        for (Direction primary : Direction.Type.HORIZONTAL) {
+        for (Direction primary : Direction.Plane.HORIZONTAL) {
             for (WindowFrenchGeorgianBlock.Piece piece : WindowFrenchGeorgianBlock.Piece.values()) {
-                for (Direction player : Direction.Type.HORIZONTAL) {
+                for (Direction player : Direction.Plane.HORIZONTAL) {
                     assertEquals(WindowFrenchGeorgianBlock.Corner.NONE,
                             WindowFrenchGeorgianBlock.Corner.forPlacement(primary, piece, player,
                                     Direction.UP, true, false));
@@ -21,7 +21,7 @@ class WindowFrenchGeorgianCornerTest {
                 for (Direction player : new Direction[]{primary, primary.getOpposite()}) {
                     assertEquals(WindowFrenchGeorgianBlock.Corner.NONE,
                             WindowFrenchGeorgianBlock.Corner.forPlacement(primary, piece, player,
-                                    primary.rotateYClockwise(), true, false));
+                                    primary.getClockWise(), true, false));
                 }
             }
         }
@@ -29,7 +29,7 @@ class WindowFrenchGeorgianCornerTest {
 
     @Test
     void supportAndPlayerFacingCanAddEitherCornerOnUpperAndLowerRows() {
-        for (Direction primary : Direction.Type.HORIZONTAL) {
+        for (Direction primary : Direction.Plane.HORIZONTAL) {
             for (WindowFrenchGeorgianBlock.Corner corner : new WindowFrenchGeorgianBlock.Corner[]{
                     WindowFrenchGeorgianBlock.Corner.LEFT, WindowFrenchGeorgianBlock.Corner.RIGHT}) {
                 Direction requested = corner.secondaryFacing(primary);
@@ -53,10 +53,10 @@ class WindowFrenchGeorgianCornerTest {
 
     @Test
     void cornerFaceTurnsPerpendicularlyForEveryFacing() {
-        for (Direction primary : Direction.Type.HORIZONTAL) {
-            assertEquals(primary.rotateYCounterclockwise(),
+        for (Direction primary : Direction.Plane.HORIZONTAL) {
+            assertEquals(primary.getCounterClockWise(),
                     WindowFrenchGeorgianBlock.Corner.LEFT.secondaryFacing(primary));
-            assertEquals(primary.rotateYClockwise(),
+            assertEquals(primary.getClockWise(),
                     WindowFrenchGeorgianBlock.Corner.RIGHT.secondaryFacing(primary));
             assertNull(WindowFrenchGeorgianBlock.Corner.NONE.secondaryFacing(primary));
         }
@@ -65,7 +65,7 @@ class WindowFrenchGeorgianCornerTest {
     @Test
     void reusedEndModelsMatchThePrimaryWindowHeightAndCornerSide() {
         for (WindowFrenchGeorgianBlock.Piece primary : WindowFrenchGeorgianBlock.Piece.values()) {
-            boolean upper = primary.asString().startsWith("upper");
+            boolean upper = primary.getSerializedName().startsWith("upper");
             assertEquals(upper ? WindowFrenchGeorgianBlock.Piece.UPPER_MULTI_LH
                             : WindowFrenchGeorgianBlock.Piece.LOWER_MULTI_LH,
                     WindowFrenchGeorgianBlock.Corner.LEFT.pieceFor(primary, false));

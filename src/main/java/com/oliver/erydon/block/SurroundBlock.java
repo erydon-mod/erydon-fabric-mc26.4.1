@@ -11,35 +11,35 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.HorizontalFacingBlock;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.text.Text;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Hand;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.tag.TagKey;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.TagKey;
+import net.minecraft.resources.Identifier;
 
 
 /**
@@ -53,28 +53,24 @@ import net.minecraft.util.Identifier;
  * We will fill in the cluster simulation and spreadsheet-driven layout logic
  * in later passes.
  */
-public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebuildableBlock {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends SurroundBlock> getCodec() {
-        return createCodec(SurroundBlock::new);
-    }
+public class SurroundBlock extends HorizontalDirectionalBlock implements ClusterRebuildableBlock {
 
 
     private static final String MANUAL_LOCK_SCOPE = ClusterManualLockState.SURROUND_SCOPE;
 
     // --- Blockstate properties ------------------------------------------------
 
-    // FACING comes from HorizontalFacingBlock.FACING
+    // FACING comes from HorizontalDirectionalBlock.FACING
 
     public static final EnumProperty<Section> SECTION =
-            EnumProperty.of("section", Section.class);
+            EnumProperty.create("section", Section.class);
 
     public static final TagKey<Block> SURROUND_PARTS_TAG =
-            TagKey.of(RegistryKeys.BLOCK, Identifier.of("erydon", "surround_parts"));
+            TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath("erydon", "surround_parts"));
 
     // --- Static voxel shapes (local, facing NORTH) ----------------------------
 
-    private static final VoxelShape SHAPE_EMPTY                = VoxelShapes.empty();
+    private static final VoxelShape SHAPE_EMPTY                = Shapes.empty();
 
     private static final VoxelShape SHAPE_CORBEL                = makeGeorgianCorbelShape();
     private static final VoxelShape SHAPE_HEARTH                = makeGeorgianHearthShape();
@@ -108,141 +104,141 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
     // --- Shape factories ------------------------------------------------------
 
     private static VoxelShape makeGeorgianCorbelShape(){
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.15625, 0.65625, 0, 0.84375, 0.78125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.09375, 0.78125, 0, 0.90625, 1, 0.5));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.21875, 0, 0, 0.78125, 0.65625, 0.375));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.15625, 0.65625, 0, 0.84375, 0.78125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0.09375, 0.78125, 0, 0.90625, 1, 0.5));
+        shape = Shapes.or(shape, Shapes.create(0.21875, 0, 0, 0.78125, 0.65625, 0.375));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianHearthShape(){
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
         // From surround_georgian_hearth.txt – slightly deeper and taller hearth
-        shape = VoxelShapes.union(shape,
-                VoxelShapes.cuboid(0.0, 0.0, 0.000625, 1.0, 0.125625, 0.635));
+        shape = Shapes.or(shape,
+                Shapes.create(0.0, 0.0, 0.000625, 1.0, 0.125625, 0.635));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianHearthStubLhShape(){
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
         // Left stub: same depth/height as hearth, only left 1/4 of the block
-        shape = VoxelShapes.union(shape,
-                VoxelShapes.cuboid(0.0, 0.0, 0.000625, 0.25, 0.125625, 0.635));
+        shape = Shapes.or(shape,
+                Shapes.create(0.0, 0.0, 0.000625, 0.25, 0.125625, 0.635));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianHearthStubRhShape(){
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
         // Right stub: same depth/height as hearth, right 1/4 of the block
-        shape = VoxelShapes.union(shape,
-                VoxelShapes.cuboid(0.75, 0.0, 0.000625, 1.0, 0.125625, 0.635));
+        shape = Shapes.or(shape,
+                Shapes.create(0.75, 0.0, 0.000625, 1.0, 0.125625, 0.635));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianMantleShape(){
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
 
         // From surround_georgian_mantle.txt – five stacked "steps" of mantel
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.0, 0.78125, 0.0, 1.0, 1.0, 0.5));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.0, 0.65625, 0.0, 1.0, 0.78125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.0, 0.53125, 0.0, 1.0, 0.65625, 0.375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.0, 0.421875, 0.0, 1.0, 0.53125, 0.328125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.0, 0.28125, 0.0, 1.0, 0.421875, 0.234375));
+        shape = Shapes.or(shape, Shapes.create(0.0, 0.78125, 0.0, 1.0, 1.0, 0.5));
+        shape = Shapes.or(shape, Shapes.create(0.0, 0.65625, 0.0, 1.0, 0.78125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0.0, 0.53125, 0.0, 1.0, 0.65625, 0.375));
+        shape = Shapes.or(shape, Shapes.create(0.0, 0.421875, 0.0, 1.0, 0.53125, 0.328125));
+        shape = Shapes.or(shape, Shapes.create(0.0, 0.28125, 0.0, 1.0, 0.421875, 0.234375));
 
         return shape;
     }
 
 
     private static VoxelShape makeGeorgianMantleStubLhShape(){
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.65625, 0, 0.25, 0.78125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.78125, 0, 0.25, 1, 0.5));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.046875, 0.484375, 0.421875, 0.25, 0.625, 0.484375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.1875, 0.1875, 0.421875, 0.28125, 0.546875, 0.484375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.21875, 0.25, 0.421875, 0.25, 0.484375, 0.484375));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0, 0.65625, 0, 0.25, 0.78125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0, 0.78125, 0, 0.25, 1, 0.5));
+        shape = Shapes.or(shape, Shapes.create(0.046875, 0.484375, 0.421875, 0.25, 0.625, 0.484375));
+        shape = Shapes.or(shape, Shapes.create(0.1875, 0.1875, 0.421875, 0.28125, 0.546875, 0.484375));
+        shape = Shapes.or(shape, Shapes.create(0.21875, 0.25, 0.421875, 0.25, 0.484375, 0.484375));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianMantleStubRhShape(){
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.75, 0.65625, 0, 1, 0.78125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.75, 0.78125, 0, 1, 1, 0.5));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.75, 0.484375, 0.421875, 0.953125, 0.625, 0.484375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.71875, 0.1875, 0.421875, 0.8125, 0.546875, 0.484375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.75, 0.25, 0.421875, 0.78125, 0.484375, 0.484375));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.75, 0.65625, 0, 1, 0.78125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0.75, 0.78125, 0, 1, 1, 0.5));
+        shape = Shapes.or(shape, Shapes.create(0.75, 0.484375, 0.421875, 0.953125, 0.625, 0.484375));
+        shape = Shapes.or(shape, Shapes.create(0.71875, 0.1875, 0.421875, 0.8125, 0.546875, 0.484375));
+        shape = Shapes.or(shape, Shapes.create(0.75, 0.25, 0.421875, 0.78125, 0.484375, 0.484375));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianPlinthShape(){
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.15625, 0, 0, 0.84375, 0.125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.21875, 0.125, 0, 0.78125, 1, 0.375));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.15625, 0, 0, 0.84375, 0.125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0.21875, 0.125, 0, 0.78125, 1, 0.375));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianShaftShape(){
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.21875, 0, 0, 0.78125, 1, 0.375));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.21875, 0, 0, 0.78125, 1, 0.375));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianShortJambShape(){
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.15625, -0.03125, 0, 0.84375, 0.125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.15625, 0.65625, 0, 0.84375, 0.78125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.09375, 0.78125, 0, 0.90625, 1, 0.5));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.21875, 0.125, 0, 0.78125, 0.65625, 0.375));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.15625, -0.03125, 0, 0.84375, 0.125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0.15625, 0.65625, 0, 0.84375, 0.78125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0.09375, 0.78125, 0, 0.90625, 1, 0.5));
+        shape = Shapes.or(shape, Shapes.create(0.21875, 0.125, 0, 0.78125, 0.65625, 0.375));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianShortMantleShape(){
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.65625, 0, 1, 0.78125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.78125, 0, 1, 1, 0.5));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0, 0.65625, 0, 1, 0.78125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0, 0.78125, 0, 1, 1, 0.5));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianShortMantleStubLhShape(){
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.65625, 0, 0.25, 0.78125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.78125, 0, 0.25, 1, 0.5));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0, 0.65625, 0, 0.25, 0.78125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0, 0.78125, 0, 0.25, 1, 0.5));
 
         return shape;
     }
 
     private static VoxelShape makeGeorgianShortMantleStubRhShape(){
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.75, 0.65625, 0, 1, 0.78125, 0.4375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.75, 0.78125, 0, 1, 1, 0.5));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.75, 0.65625, 0, 1, 0.78125, 0.4375));
+        shape = Shapes.or(shape, Shapes.create(0.75, 0.78125, 0, 1, 1, 0.5));
 
         return shape;
     }
 
 
-    public SurroundBlock(Settings settings) {
-        super(settings);
-        this.setDefaultState(this.stateManager.getDefaultState()
-                .with(FACING, Direction.NORTH)
+    public SurroundBlock(Properties properties) {
+        super(properties);
+        this.registerDefaultState(this.stateDefinition.any()
+                .setValue(FACING, Direction.NORTH)
                 // Default visual: 1×1 short surround (from the spreadsheet)
-                .with(SECTION, Section.SHORT_JAMB));
+                .setValue(SECTION, Section.SHORT_JAMB));
     }
 
     private static Direction[] getPlaneAdjacencyDirs(Direction facing) {
         // Surround is a 2D vertical plane:
         //  - vertical neighbours: UP/DOWN
         //  - horizontal neighbours: left/right relative to facing (perpendicular to facing)
-        Direction left  = facing.rotateYClockwise();
-        Direction right = facing.rotateYCounterclockwise();
+        Direction left  = facing.getClockWise();
+        Direction right = facing.getCounterClockWise();
         return new Direction[] { Direction.UP, Direction.DOWN, left, right };
     }
 
@@ -252,7 +248,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
      * All individual physical pieces the surround block can represent
      * in either its outer or inner slot.
      */
-    public enum PieceType implements StringIdentifiable {
+    public enum PieceType implements StringRepresentable {
         NONE("none"),
 
         CORBEL("corbel"),
@@ -287,7 +283,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return this.name;
         }
     }
@@ -295,7 +291,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
     /**
      * Concrete outer/inner combinations serialized into blockstate.
      */
-    public enum Section implements StringIdentifiable {
+    public enum Section implements StringRepresentable {
         EMPTY("empty", PieceType.NONE, PieceType.NONE),
 
         CORBEL("corbel", PieceType.CORBEL, PieceType.NONE),
@@ -356,7 +352,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return this.name;
         }
 
@@ -367,8 +363,8 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
         public static Section fromPieces(PieceType outerPiece, PieceType innerPiece) {
             Section section = BY_PIECES.get(pieceKey(outerPiece, innerPiece));
             if (section == null) {
-                throw new IllegalArgumentException("Unsupported surround section: outer=" + outerPiece.asString()
-                        + ", inner=" + innerPiece.asString());
+                throw new IllegalArgumentException("Unsupported surround section: outer=" + outerPiece.getSerializedName()
+                        + ", inner=" + innerPiece.getSerializedName());
             }
             return section;
         }
@@ -427,7 +423,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
             return this.kind == LayoutKind.INVALID;
         }
 
-        public boolean isValid() {
+        public boolean isInSpawnableBounds() {
             return this.kind == LayoutKind.VALID;
         }
     }
@@ -488,64 +484,64 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
     // --- Blockstate / placement plumbing -------------------------------------
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, SECTION);
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        Direction facing = state.get(FACING);
-        Section section = state.get(SECTION);
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        Direction facing = state.getValue(FACING);
+        Section section = state.getValue(SECTION);
 
-        if (mirror != BlockMirror.NONE) {
+        if (mirror != Mirror.NONE) {
             section = mirrorSection(section);
         }
 
-        return rotate(state, mirror.getRotation(facing)).with(SECTION, section);
+        return rotate(state, mirror.getRotation(facing)).setValue(SECTION, section);
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
         // Default: place facing the player
-        Direction facing = ctx.getHorizontalPlayerFacing();
+        Direction facing = ctx.getHorizontalDirection();
 
         // If we're attaching to an existing surround cluster, inherit its facing
-        World world = ctx.getWorld();
-        BlockPos pos = ctx.getBlockPos();
+        Level world = ctx.getLevel();
+        BlockPos pos = ctx.getClickedPos();
         for (Direction dir : EnumSet.of(Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.UP, Direction.DOWN)) {
-            BlockState neighbour = world.getBlockState(pos.offset(dir));
+            BlockState neighbour = world.getBlockState(pos.relative(dir));
             if (isSurroundBlock(neighbour)) {
-                facing = neighbour.get(FACING);
+                facing = neighbour.getValue(FACING);
                 break;
             }
         }
 
-        return this.getDefaultState()
-                .with(FACING, facing)
+        return this.defaultBlockState()
+                .setValue(FACING, facing)
                 // 1×1 short surround as the starting layout; auto-reflow will overwrite as needed.
-                .with(SECTION, Section.SHORT_JAMB);
+                .setValue(SECTION, Section.SHORT_JAMB);
     }
 
     @Override
-    public boolean canReplace(BlockState state, ItemPlacementContext context) {
+    public boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
         // Any logical "empty" cell should be replaceable so players can build through the opening.
         if (isEmptyState(state)) {
             return true;
         }
-        return super.canReplace(state, context);
+        return super.canBeReplaced(state, context);
     }
 
 
     @Override
-    public void onPlaced(World world, BlockPos pos, BlockState state,
+    public void setPlacedBy(Level world, BlockPos pos, BlockState state,
                          LivingEntity placer, ItemStack itemStack) {
-        super.onPlaced(world, pos, state, placer, itemStack);
-        if (!world.isClient) {
+        super.setPlacedBy(world, pos, state, placer, itemStack);
+        if (!world.isClientSide()) {
             clearManualLock(world, pos);
             // We will later implement the simulation-first merging logic here.
             // For now this is just a hook.
@@ -554,11 +550,11 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos,
-                                BlockState newState, boolean moved) {
-        super.onStateReplaced(state, world, pos, newState, moved);
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
 
-        if (!world.isClient && !state.isOf(newState.getBlock())) {
+        if (!world.isClientSide() && !state.is(newState.getBlock())) {
             clearManualLock(world, pos);
             // A surround block was removed / changed into something else.
             // We need to re-evaluate the remaining neighbouring clusters.
@@ -567,25 +563,25 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
     }
 
     @Override
-    public BlockRenderType getRenderType(BlockState state) {
+    public RenderShape getRenderShape(BlockState state) {
         // Standard JSON/BakedModel rendering.
-        return BlockRenderType.MODEL;
+        return RenderShape.MODEL;
     }
 
     @Override
-    public boolean isSideInvisible(BlockState state, BlockState neighborState, Direction direction) {
+    public boolean skipRendering(BlockState state, BlockState neighborState, Direction direction) {
         // Only cull faces against blocks we explicitly tag as surround parts
-        if (!neighborState.isIn(SURROUND_PARTS_TAG)) {
-            return super.isSideInvisible(state, neighborState, direction);
+        if (!neighborState.is(SURROUND_PARTS_TAG)) {
+            return super.skipRendering(state, neighborState, direction);
         }
 
         // Don’t cull into the “opening”/empty cells (prevents weird see-through from the front)
         if (isEmptyState(state) || isEmptyState(neighborState)) {
-            return super.isSideInvisible(state, neighborState, direction);
+            return super.skipRendering(state, neighborState, direction);
         }
 
         // Only cull within the surround plane: UP/DOWN + left/right relative to FACING
-        Direction facing = state.get(FACING);
+        Direction facing = state.getValue(FACING);
 
         boolean inPlane = false;
         for (Direction d : getPlaneAdjacencyDirs(facing)) {
@@ -595,44 +591,44 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
             }
         }
         if (!inPlane) {
-            return super.isSideInvisible(state, neighborState, direction);
+            return super.skipRendering(state, neighborState, direction);
         }
 
         // Extra safety: only cull if the neighbour is aligned to the same plane system
-        if (neighborState.contains(FACING) && neighborState.get(FACING) == facing) {
+        if (neighborState.hasProperty(FACING) && neighborState.getValue(FACING) == facing) {
             return true;
         }
 
-        return super.isSideInvisible(state, neighborState, direction);
+        return super.skipRendering(state, neighborState, direction);
     }
 
     // --- Use / debug-stick hook ----------------------------------------------
 
     @Override
-    public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos,
-                              PlayerEntity player, Hand hand, BlockHitResult hit) {
-        ItemStack held = player.getStackInHand(hand);
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
+                              Player player, InteractionHand hand, BlockHitResult hit) {
+        ItemStack held = player.getItemInHand(hand);
 
         // Only care about debug stick
         if (!isDebugStick(held)) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
-        if (player.isSneaking()) {
-            if (world.isClient) {
-                return ItemActionResult.SUCCESS;
+        if (player.isShiftKeyDown()) {
+            if (world.isClientSide()) {
+                return InteractionResult.SUCCESS;
             }
 
             boolean locked = toggleManualLock(world, pos);
             if (!locked) {
                 handleClusterChangeOnPlaced(world, pos, state);
             }
-            player.sendMessage(Text.literal("Surround mode: " + (locked ? "manual" : "auto")), true);
-            return ItemActionResult.SUCCESS;
+            player.sendOverlayMessage(Component.literal("Surround mode: " + (locked ? "manual" : "auto")));
+            return InteractionResult.SUCCESS;
         }
 
         // Let the debug stick handle the visible properties; section is internal.
-        return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        return InteractionResult.TRY_WITH_EMPTY_HAND;
     }
 
     private boolean isDebugStick(ItemStack stack) {
@@ -649,20 +645,20 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
     // --- Collision / outline shapes ------------------------------------------
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world,
-                                      BlockPos pos, ShapeContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter world,
+                                      BlockPos pos, CollisionContext context) {
         // Even an "empty" surround cell should still be targetable so we can
         // interact with it (debug stick, F3, etc). Collision is handled separately.
         if (isEmptyState(state) || invisibleGeorgianSection(state)) {
-            return VoxelShapes.fullCube();
+            return Shapes.block();
         }
 
         return interactionShape(state);
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world,
-                                        BlockPos pos, ShapeContext context) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world,
+                                        BlockPos pos, CollisionContext context) {
         if (invisibleGeorgianSection(state)) return SHAPE_EMPTY;
         return interactionShape(state);
     }
@@ -670,7 +666,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
     private boolean invisibleGeorgianSection(BlockState state) {
         if (this instanceof HandedSurroundBlock) return false;
         // The Georgian renderer has no handed outer components and skips the entire section.
-        return switch (state.get(SECTION).outerPiece) {
+        return switch (state.getValue(SECTION).outerPiece) {
             case CORBEL_LH, CORBEL_RH, SHAFT_LH, SHAFT_RH,
                     PLINTH_LH, PLINTH_RH, SHORT_JAMB_LH, SHORT_JAMB_RH -> true;
             default -> false;
@@ -683,17 +679,17 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
     }
 
     @Override
-    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+    public VoxelShape getOcclusionShape(BlockState state) {
         // Keep render occlusion independent of fine selection and movement geometry.
-        return isEmptyState(state) ? VoxelShapes.fullCube() : getWorldSpaceShape(state);
+        return isEmptyState(state) ? Shapes.block() : getWorldSpaceShape(state);
     }
     private VoxelShape getWorldSpaceShape(BlockState state) {
         if (isEmptyState(state)) {
             return SHAPE_EMPTY;
         }
 
-        Direction facing = state.get(FACING);
-        Section section = state.get(SECTION);
+        Direction facing = state.getValue(FACING);
+        Section section = state.getValue(SECTION);
         int fi = facingIndex(facing);
 
         VoxelShape cached = this.shapeCache[section.ordinal()][fi];
@@ -706,10 +702,10 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
         VoxelShape baseOuter = getBaseShapeForPiece(outer);
         VoxelShape baseInner = getBaseShapeForPiece(inner);
 
-        VoxelShape combined = VoxelShapes.union(baseOuter, baseInner);
+        VoxelShape combined = Shapes.or(baseOuter, baseInner);
 
         // Rotate NORTH-authored shapes into the block's actual FACING.
-        VoxelShape rotated = rotateShapeFromNorthToFacing(combined, facing).simplify();
+        VoxelShape rotated = rotateShapeFromNorthToFacing(combined, facing).optimize();
 
         this.shapeCache[section.ordinal()][fi] = rotated;
         return rotated;
@@ -717,7 +713,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
 
 
     private static boolean isEmptyState(BlockState state) {
-        return state.get(SECTION).isEmpty();
+        return state.getValue(SECTION).isEmpty();
     }
 
     /**
@@ -802,9 +798,9 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
             return shape;
         }
 
-        final VoxelShape[] result = { VoxelShapes.empty() };
+        final VoxelShape[] result = { Shapes.empty() };
 
-        shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
+        shape.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
             // Rotate 90° clockwise around Y:
             // newX = 1 - z, newZ = x  (applied to both min/max)
             double newMinX = 1.0 - maxZ;
@@ -812,11 +808,11 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
             double newMinZ = minX;
             double newMaxZ = maxX;
 
-            VoxelShape rotatedBox = VoxelShapes.cuboid(
+            VoxelShape rotatedBox = Shapes.create(
                     newMinX, minY, newMinZ,
                     newMaxX, maxY, newMaxZ
             );
-            result[0] = VoxelShapes.union(result[0], rotatedBox);
+            result[0] = Shapes.or(result[0], rotatedBox);
         });
 
         return result[0];
@@ -835,7 +831,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
      * This is a minimal placeholder so the plumbing is in place.
      * We'll replace this with the full spreadsheet-driven layout logic later.
      */
-    private void handleClusterChangeOnPlaced(World world, BlockPos pos, BlockState state) {
+    private void handleClusterChangeOnPlaced(Level world, BlockPos pos, BlockState state) {
         ClusterInfo cluster = discoverCluster(world, pos);
         if (cluster == null || cluster.blocks.isEmpty()) {
             return;
@@ -856,12 +852,12 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
      * This keeps things deterministic without committing to the final spreadsheet
      * layout logic yet.
      */
-    private void handleClusterChangeOnRemoved(World world, BlockPos pos, BlockState oldState) {
+    private void handleClusterChangeOnRemoved(Level world, BlockPos pos, BlockState oldState) {
         // Removal can split a cluster into multiple components. Reflow each neighbouring component.
         Set<BlockPos> processed = new HashSet<>();
 
         for (Direction dir : new Direction[] { Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.UP, Direction.DOWN }) {
-            BlockPos neighbourPos = pos.offset(dir);
+            BlockPos neighbourPos = pos.relative(dir);
             if (processed.contains(neighbourPos)) {
                 continue;
             }
@@ -887,7 +883,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
      * Rules:
      *  - If any block maps to an INVALID layout cell, the entire reflow is aborted.
      */
-    private void reflowCluster(World world, ClusterInfo cluster) {
+    private void reflowCluster(Level world, ClusterInfo cluster) {
         computeLocalCoordinates(cluster);
 
         final int width = cluster.getWidth();
@@ -904,7 +900,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
 
         for (BlockPos p : cluster.blocks) {
             BlockState st = world.getBlockState(p);
-            if (!isSurroundBlock(st) || st.get(FACING) != cluster.facing) {
+            if (!isSurroundBlock(st) || st.getValue(FACING) != cluster.facing) {
                 continue;
             }
             if (isManualLocked(world, p)) {
@@ -924,7 +920,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
         // Apply to the full cluster
         for (BlockPos p : cluster.blocks) {
             BlockState st = world.getBlockState(p);
-            if (!isSurroundBlock(st) || st.get(FACING) != cluster.facing) {
+            if (!isSurroundBlock(st) || st.getValue(FACING) != cluster.facing) {
                 continue;
             }
             ClusterInfo.LocalPos lp = cluster.localCoords.get(p);
@@ -933,17 +929,17 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
             }
 
             LayoutCell cell = computeLayoutCell(width, height, lp.x(), lp.y(), hearthEnabled);
-            BlockState newState = st.with(SECTION, getSectionForCell(cell));
+            BlockState newState = st.setValue(SECTION, getSectionForCell(cell));
 
             if (!newState.equals(st)) {
-                world.setBlockState(p, newState,
-                        ClusterRecalcSafety.updateFlags(Block.NOTIFY_LISTENERS));
+                world.setBlock(p, newState,
+                        ClusterRecalcSafety.updateFlags(Block.UPDATE_CLIENTS));
             }
         }
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         ClusterInfo cluster = discoverCluster(world, seed);
         if (cluster == null || cluster.blocks.isEmpty()) {
             return ClusterRecalcResult.none();
@@ -961,10 +957,10 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
         return new ClusterRecalcResult(positions, true);
     }
 
-    private boolean hasUnlockedBlocks(World world, ClusterInfo cluster) {
+    private boolean hasUnlockedBlocks(Level world, ClusterInfo cluster) {
         for (BlockPos pos : cluster.blocks) {
             BlockState state = world.getBlockState(pos);
-            if (!isSurroundBlock(state) || state.get(FACING) != cluster.facing) {
+            if (!isSurroundBlock(state) || state.getValue(FACING) != cluster.facing) {
                 continue;
             }
             if (!isManualLocked(world, pos)) {
@@ -1018,13 +1014,13 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
      * NOTE: This method only discovers the set of block positions; the mapping into
      * local grid coordinates (x,y) is delegated to {@link #computeLocalCoordinates}.
      */
-    private ClusterInfo discoverCluster(WorldAccess world, BlockPos seedPos) {
+    private ClusterInfo discoverCluster(LevelAccessor world, BlockPos seedPos) {
         BlockState seedState = ClusterRecalcSafety.getBlockState(world, seedPos);
         if (!isSurroundBlock(seedState)) {
             return null;
         }
 
-        Direction facing = seedState.get(FACING);
+        Direction facing = seedState.getValue(FACING);
         ClusterInfo cluster = new ClusterInfo(facing);
 
         Set<BlockPos> visited = new HashSet<>();
@@ -1037,7 +1033,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
             BlockPos current = queue.remove();
             BlockState currentState = ClusterRecalcSafety.getBlockState(world, current);
 
-            if (!isSurroundBlock(currentState) || currentState.get(FACING) != facing) {
+            if (!isSurroundBlock(currentState) || currentState.getValue(FACING) != facing) {
                 continue;
             }
 
@@ -1050,7 +1046,7 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
             cluster.blocks.add(current);
 
             for (Direction dir : getPlaneAdjacencyDirs(facing)) {
-                BlockPos neighbourPos = current.offset(dir);
+                BlockPos neighbourPos = current.relative(dir);
                 if (!visited.contains(neighbourPos)) {
                     visited.add(neighbourPos);
                     queue.add(neighbourPos);
@@ -1088,9 +1084,9 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
         }
 
         // +X in grid space is "to the right" as the player faces the surround.
-        Direction rightDir = cluster.facing.rotateYClockwise();
-        int dx = rightDir.getOffsetX();
-        int dz = rightDir.getOffsetZ();
+        Direction rightDir = cluster.facing.getClockWise();
+        int dx = rightDir.getStepX();
+        int dz = rightDir.getStepZ();
 
         // Determine origin (top-left) in projected coordinates.
         int topY = Integer.MIN_VALUE;
@@ -1100,8 +1096,8 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
 
         // Also enforce the cluster is planar (1 block thick) in the facing axis.
         Direction forwardDir = cluster.facing;
-        int fx = forwardDir.getOffsetX();
-        int fz = forwardDir.getOffsetZ();
+        int fx = forwardDir.getStepX();
+        int fz = forwardDir.getStepZ();
         Integer depth = null;
 
         for (BlockPos p : positions) {
@@ -1352,15 +1348,15 @@ public class SurroundBlock extends HorizontalFacingBlock implements ClusterRebui
         return sections[nextIndex];
     }
 
-    private static boolean isManualLocked(World world, BlockPos pos) {
+    private static boolean isManualLocked(Level world, BlockPos pos) {
         return ClusterManualLockState.isLocked(world, MANUAL_LOCK_SCOPE, pos);
     }
 
-    private static boolean toggleManualLock(World world, BlockPos pos) {
+    private static boolean toggleManualLock(Level world, BlockPos pos) {
         return ClusterManualLockState.toggleLocked(world, MANUAL_LOCK_SCOPE, pos);
     }
 
-    private static void clearManualLock(World world, BlockPos pos) {
+    private static void clearManualLock(Level world, BlockPos pos) {
         if (ClusterManualLockState.isPreservedForSwap(pos)) {
             return;
         }

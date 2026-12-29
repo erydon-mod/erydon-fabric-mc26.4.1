@@ -2,7 +2,7 @@
 
 ## Repository
 
-- Canonical remote: `https://github.com/erydon-mod/erydon-fabric-mc1.21.1`
+- Canonical remote: `https://github.com/erydon-mod/erydon-fabric-mc26.4.1`
 - Default branch: `main`
 - This repository is the authoritative ERYDON source.
 - Derive exact build and validation commands from the current README and CI workflow rather than guessing.

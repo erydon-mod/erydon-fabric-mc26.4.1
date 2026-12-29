@@ -3,7 +3,7 @@ package com.oliver.erydon.state;
 import com.google.common.collect.ForwardingTable;
 import com.google.common.collect.ImmutableTable;
 import com.google.common.collect.Table;
-import net.minecraft.state.property.Property;
+import net.minecraft.world.level.block.state.properties.Property;
 
 import java.lang.ref.WeakReference;
 import java.util.Map;

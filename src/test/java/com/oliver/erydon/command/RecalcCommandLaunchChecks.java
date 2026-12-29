@@ -3,46 +3,46 @@ package com.oliver.erydon.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.oliver.erydon.ErydonConfig;
-import net.minecraft.server.command.CommandOutput;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec2f;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import static net.minecraft.server.command.CommandManager.literal;
+import static net.minecraft.commands.Commands.literal;
 
 /** Exercises the registered syntax and queue against the column probe's in-memory world. */
 public final class RecalcCommandLaunchChecks {
     private RecalcCommandLaunchChecks() {}
 
-    public static void selectColumns(ServerWorld world) throws Exception {
-        var dispatcher = new CommandDispatcher<ServerCommandSource>();
+    public static void selectColumns(ServerLevel world) throws Exception {
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
         dispatcher.register(literal("erydon").then(ErydonRecalcCommand.createRecalcCommand(false)));
         dispatcher.register(ErydonRecalcCommand.createRecalcCommand(true));
-        var source = new ServerCommandSource(CommandOutput.DUMMY, Vec3d.ZERO, Vec2f.ZERO, world,
-                2, "operator", Text.literal("operator"), null, null) {
-            Text feedback;
-            @Override public void sendFeedback(Supplier<Text> message, boolean broadcast) { feedback = message.get(); }
+        var source = new CommandSourceStack(CommandSource.NULL, Vec3.ZERO, Vec2.ZERO, world,
+                net.minecraft.server.permissions.PermissionSet.ALL_PERMISSIONS, Component.literal("operator"), null) {
+            Component feedback;
+            @Override public void sendSuccess(Supplier<Component> message, boolean broadcast) { feedback = message.get(); }
         };
-        require(!dispatcher.getRoot().getChild("recalc").canUse(source.withLevel(1)), "Lost level 2 requirement");
+        require(!dispatcher.getRoot().getChild("recalc").canUse(source.withPermission(net.minecraft.server.permissions.PermissionSet.NO_PERMISSIONS)), "Lost level 2 requirement");
         Set<String> expected = Set.of("alcoves", "arches", "ceilings", "chimneys", "columns", "cornices", "covers",
                 "ektabron", "lights", "spiral_stairs", "surrounds", "walls", "windows");
         for (String prefix : new String[] {"erydon recalc ", "recalc "}) {
             require(dispatcher.execute(prefix + "list", source) == 1, "Missing type list");
             Set<String> choices = new HashSet<>();
-            for (Text part : source.feedback.getSiblings()) {
+            for (Component part : source.feedback.getSiblings()) {
                 ClickEvent click = part.getStyle().getClickEvent();
                 if (click == null) continue;
-                require(click.getAction() == ClickEvent.Action.SUGGEST_COMMAND, "Click ran a command");
-                require(click.getValue().startsWith("/" + prefix) && click.getValue().endsWith(" "), "Bad prefix");
-                choices.add(click.getValue().substring(1 + prefix.length()).trim());
+                require(click.action() == ClickEvent.Action.SUGGEST_COMMAND, "Click ran a command");
+                require(((ClickEvent.SuggestCommand) click).command().startsWith("/" + prefix) && ((ClickEvent.SuggestCommand) click).command().endsWith(" "), "Bad prefix");
+                choices.add(((ClickEvent.SuggestCommand) click).command().substring(1 + prefix.length()).trim());
             }
             require(choices.equals(expected), "Wrong clickable types " + choices);
             require(suggestions(dispatcher, source, prefix).containsAll(expected), "Missing type suggestions");
@@ -70,8 +70,8 @@ public final class RecalcCommandLaunchChecks {
         require(dispatcher.execute("recalc cancel", source) == 0, "Selection did not finish");
     }
 
-    private static Set<String> suggestions(CommandDispatcher<ServerCommandSource> dispatcher,
-                                           ServerCommandSource source, String command) throws Exception {
+    private static Set<String> suggestions(CommandDispatcher<CommandSourceStack> dispatcher,
+                                           CommandSourceStack source, String command) throws Exception {
         return dispatcher.getCompletionSuggestions(dispatcher.parse(command, source)).get().getList().stream()
                 .map(Suggestion::getText).collect(Collectors.toSet());
     }

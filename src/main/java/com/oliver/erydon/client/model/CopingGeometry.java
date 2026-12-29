@@ -4,12 +4,12 @@ import com.google.gson.JsonObject;
 import com.oliver.erydon.block.CopingBlock;
 import com.oliver.erydon.block.CopingConnections;
 import com.oliver.erydon.block.CopingHorizontalFit;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,17 +37,17 @@ public final class CopingGeometry {
     }
 
     /** Reuse a parsed profile at another support height without changing its texture plane or normals. */
-    CopingGeometry translatedY(float offset) {
-        if(offset==0) return this;
+    CopingGeometry translatedY(float move) {
+        if(move==0) return this;
         List<Surface> result=new ArrayList<>(surfaces.size());
         for(Surface surface:surfaces) result.add(new Surface(surface.vertices.stream()
-                .map(v -> translatedY(v,offset)).toList(),surface.edge,surface.face,surface.bandEnd,surface.normals,surface.band));
+                .map(v -> translatedY(v,move)).toList(),surface.edge,surface.face,surface.bandEnd,surface.normals,surface.band));
         return new CopingGeometry(result,bands.entrySet().stream().collect(java.util.stream.Collectors.toMap(
-                Map.Entry::getKey,e -> e.getValue().stream().map(v -> translatedY(v,offset)).toList())));
+                Map.Entry::getKey,e -> e.getValue().stream().map(v -> translatedY(v,move)).toList())));
     }
 
-    private static Vertex translatedY(Vertex v,float offset) {
-        return new Vertex(v.x,v.y+offset,v.z,v.u,v.v);
+    private static Vertex translatedY(Vertex v,float move) {
+        return new Vertex(v.x,v.y+move,v.z,v.u,v.v);
     }
 
     /** Resize the flat core; translate end bevels and preserve authored overhang distances. */
@@ -220,7 +220,7 @@ public final class CopingGeometry {
                 // Extend the longitudinal body only where needed, then clip all
                 // ports together. Clipping prevents a second port moving the first seam.
                 polygon=polygon.stream().map(v -> {
-                    var point=CopingConnections.expand(v.x,v.z,joins.horizontal());
+                    var point=CopingConnections.inflate(v.x,v.z,joins.horizontal());
                     return new Vertex((float)point.x(),v.y,(float)point.z(),v.u,v.v);
                 }).toList();
                 if(polygon.size()<3) continue;
@@ -329,15 +329,15 @@ public final class CopingGeometry {
         return t*t*(3-2*t);
     }
 
-    Mesh mesh(Sprite sprite, CopingBlock.Surface profile, CopingConnections.Joins joins, boolean offset) {
-        var builder = RendererAccess.INSTANCE.getRenderer().meshBuilder();
-        QuadEmitter emitter = builder.getEmitter();
+    Mesh mesh(TextureAtlasSprite sprite, CopingBlock.Surface profile, CopingConnections.Joins joins, boolean move) {
+        var builder = Renderer.get().mutableMesh();
+        QuadEmitter emitter = builder.emitter();
         for (Surface surface : joined(profile, joins)) {
             List<Vertex> v = surface.vertices;
-            if (v.size() == 4) emit(emitter,sprite,surface,offset,0,1,2,3);
-            else for (int i=1; i<v.size()-1; i++) emit(emitter,sprite,surface,offset,0,i,i+1,i+1);
+            if (v.size() == 4) emit(emitter,sprite,surface,move,0,1,2,3);
+            else for (int i=1; i<v.size()-1; i++) emit(emitter,sprite,surface,move,0,i,i+1,i+1);
         }
-        return builder.build();
+        return builder.immutableCopy();
     }
 
     /** Authored longitudinal coordinate before the profile group's pitch rotation. */
@@ -415,11 +415,11 @@ public final class CopingGeometry {
         return Math.abs(distance)<.000001 ? 0 : distance;
     }
 
-    static void positions(QuadEmitter emitter,Surface surface,boolean offset,int... indices) {
+    static void positions(QuadEmitter emitter,Surface surface,boolean move,int... indices) {
         emitter.cullFace(null).nominalFace(surface.face).tag(CopingTexturePlane.tag(surface.face));
         for (int i=0; i<4; i++) {
             Vertex v=surface.vertices.get(indices[i]);
-            emitter.pos(i,v.x-(offset ? 1 : 0),v.y,v.z);
+            emitter.pos(i,v.x-(move ? 1 : 0),v.y,v.z);
             if(!surface.normals.isEmpty()) {
                 Normal normal=surface.normals.get(indices[i]);
                 emitter.normal(i,normal.x,normal.y,normal.z);
@@ -427,11 +427,11 @@ public final class CopingGeometry {
         }
     }
 
-    private static void emit(QuadEmitter emitter,Sprite sprite,Surface surface,boolean offset,int... indices) {
-        positions(emitter,surface,offset,indices);
+    private static void emit(QuadEmitter emitter,TextureAtlasSprite sprite,Surface surface,boolean move,int... indices) {
+        positions(emitter,surface,move,indices);
         for(int i=0;i<4;i++) {
             Vertex v=surface.vertices.get(indices[i]);
-            emitter.sprite(i,0,sprite.getFrameU((v.u) / 16.0F),sprite.getFrameV((v.v) / 16.0F)).spriteColor(i,0,-1).lightmap(i,0);
+            emitter.uv(i,sprite.getU((v.u) / 16.0F),sprite.getV((v.v) / 16.0F)).color(i,-1).lightmap(i,0);
         }
         emitter.emit();
     }

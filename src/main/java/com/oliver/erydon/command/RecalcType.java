@@ -19,9 +19,9 @@ import com.oliver.erydon.block.WallLightBlock;
 import com.oliver.erydon.block.WindowArchBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
 import com.oliver.erydon.block.WindowGothicBlock;
-import net.minecraft.block.Block;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
 import java.util.function.Predicate;
@@ -51,7 +51,7 @@ enum RecalcType {
         this.filter = filter;
     }
 
-    MutableText label() {
-        return Text.translatable("command.erydon.recalc.type." + key);
+    MutableComponent label() {
+        return Component.translatable("command.erydon.recalc.type." + key);
     }
 }

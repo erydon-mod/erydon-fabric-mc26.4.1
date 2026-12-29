@@ -1,26 +1,27 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import com.oliver.erydon.command.RecalcCommandLaunchChecks;
 import com.oliver.erydon.util.ClusterRecalcSafety;
 import com.oliver.erydon.util.ClusterRecalcSupport;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.command.argument.BlockStateArgument;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.event.GameEvent;
-import net.minecraft.world.chunk.Chunk;
-import net.minecraft.world.chunk.ChunkStatus;
-import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.commands.arguments.blocks.BlockInput;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.LevelChunk;
 import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
@@ -42,27 +43,31 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
 
     @Override public void onPreLaunch() {
         try {
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
-            block = new DoubleCircularColumnBlock(AbstractBlock.Settings.create());
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+            block = new DoubleCircularColumnBlock(FixtureProperties.block());
+            // Vanilla checks GUARDED_BY_PIGLINS on break. Pre-launch has no datapack tag reload.
+            var bindTags = net.minecraft.core.Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
+            bindTags.setAccessible(true);
+            bindTags.invoke(block.builtInRegistryHolder(), List.of());
             for (int height : new int[]{4, 5, 8, 128}) {
                 TestWorld world = world();
-                column(world, BlockPos.ORIGIN, height, true);
+                column(world, BlockPos.ZERO, height, true);
                 require(selectionCells(world,new BlockPos(1,height-1,1)).size()==8,
                         "Selection split a newly pasted capital before repair");
                 settle(world);
                 assertLayout(world, height);
                 require(world.states.values().stream().allMatch(state ->
-                        state.get(BASE) == ColumnBlock.BaseStyle.NARROW
-                        && state.get(CAPITAL) == ColumnBlock.CapitalStyle.NONE), "Repair lost selected styles");
+                        state.getValue(BASE) == ColumnBlock.BaseStyle.NARROW
+                        && state.getValue(CAPITAL) == ColumnBlock.CapitalStyle.NONE), "Repair lost selected styles");
                 cases++;
             }
             for (int y : new int[]{0, 1, 2, 4, 5}) for (int x=0; x<2; x++) for (int z=0; z<2; z++) {
-                TestWorld world=world(); column(world, BlockPos.ORIGIN, 6, false);
+                TestWorld world=world(); column(world, BlockPos.ZERO, 6, false);
                 BlockPos hit=new BlockPos(x,y,z);
                 Set<BlockPos> removed=new HashSet<>(selectionCells(world,hit));
                 require(removed.size()==(y==2 ? 4 : 8),"Wrong indivisible break section");
-                block.onBreak(world,hit,world.getBlockState(hit),null);
+                block.playerWillDestroy(world,hit,world.getBlockState(hit),null);
                 world.removeBlock(hit,false); // Vanilla removes the originally targeted cell after onBreak.
                 require(world.states.size()==24-removed.size(),"Break removed another section");
                 for (BlockPos cell:removed) require(world.getBlockState(cell).isAir(),"Broken section survived");
@@ -72,35 +77,35 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
             }
             for (Section lower : new Section[]{Section.BASE_LOWER,Section.CAPITAL_LOWER}) {
                 TestWorld world=world();
-                pair(world,BlockPos.ORIGIN,lower);
+                pair(world,BlockPos.ZERO,lower);
                 settle(world);
-                require(world.states.size()==8 && world.getBlockState(BlockPos.ORIGIN).get(SECTION)==lower,
+                require(world.states.size()==8 && world.getBlockState(BlockPos.ZERO).getValue(SECTION)==lower,
                         "Detached decorative section changed on paste");
-                require(block.recalcCluster(world,BlockPos.ORIGIN).recalculated(),"Detached section cannot recalc");
-                require(world.getBlockState(BlockPos.ORIGIN).get(SECTION)==lower,"Recalc changed detached section");
+                require(block.recalcCluster(world,BlockPos.ZERO).recalculated(),"Detached section cannot recalc");
+                require(world.getBlockState(BlockPos.ZERO).getValue(SECTION)==lower,"Recalc changed detached section");
                 cases++;
             }
             TestWorld orphan=world();
-            layer(orphan,BlockPos.ORIGIN,Section.CAPITAL_UPPER);
+            layer(orphan,BlockPos.ZERO,Section.CAPITAL_UPPER);
             settle(orphan);
-            require(orphan.states.values().stream().allMatch(state -> state.get(SECTION)==Section.SHAFT),
+            require(orphan.states.values().stream().allMatch(state -> state.getValue(SECTION)==Section.SHAFT),
                     "An orphan half-capital was retained"); cases++;
-            TestWorld partial=world(); column(partial,BlockPos.ORIGIN,5,true);
-            partial.setBlockState(BlockPos.ORIGIN,Blocks.STONE.getDefaultState(),Block.NOTIFY_ALL);
+            TestWorld partial=world(); column(partial,BlockPos.ZERO,5,true);
+            partial.setBlock(BlockPos.ZERO,Blocks.STONE.defaultBlockState(),Block.UPDATE_ALL);
             settle(partial);
-            require(partial.getBlockState(BlockPos.ORIGIN).isOf(Blocks.STONE),"Repair overwrote an occupied corner");
-            require(partial.getBlockState(new BlockPos(1,0,1)).get(SECTION)==Section.SHAFT,
+            require(partial.getBlockState(BlockPos.ZERO).is(Blocks.STONE),"Repair overwrote an occupied corner");
+            require(partial.getBlockState(new BlockPos(1,0,1)).getValue(SECTION)==Section.SHAFT,
                     "An incomplete base retained a decorative section");
-            require(partial.getBlockState(BlockPos.ORIGIN.up()).get(SECTION)==Section.BASE_LOWER,
+            require(partial.getBlockState(BlockPos.ZERO.above()).getValue(SECTION)==Section.BASE_LOWER,
                     "A missing anchor prevented repair of the intact run above it"); cases++;
-            TestWorld adjacent=world(); column(adjacent,BlockPos.ORIGIN,6,false);
+            TestWorld adjacent=world(); column(adjacent,BlockPos.ZERO,6,false);
             column(adjacent,new BlockPos(2,0,0),6,false);
             // An overlapping cell belongs to a different anchor and must be left alone.
-            BlockState foreign=block.getDefaultState().with(X,0).with(Z,0).with(SECTION,Section.SHAFT);
+            BlockState foreign=block.defaultBlockState().setValue(X,0).setValue(Z,0).setValue(SECTION,Section.SHAFT);
             adjacent.states.put(new BlockPos(1,0,0),foreign);
-            Set<BlockPos> selected=new HashSet<>(selectionCells(adjacent,BlockPos.ORIGIN));
+            Set<BlockPos> selected=new HashSet<>(selectionCells(adjacent,BlockPos.ZERO));
             require(!selected.contains(new BlockPos(1,0,0)),"Selection pulled in a different anchor");
-            block.recalcCluster(adjacent,BlockPos.ORIGIN);
+            block.recalcCluster(adjacent,BlockPos.ZERO);
             require(adjacent.getBlockState(new BlockPos(1,0,0))==foreign,"Recalc merged a different anchor"); cases++;
             TestWorld unloaded=world(); column(unloaded,new BlockPos(15,0,0),6,true);
             unloaded.unloadedChunkX=1;
@@ -119,9 +124,9 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
             require(ClusterRecalcSafety.run(halo,()->block.recalcCluster(halo,new BlockPos(13,0,0)))
                     .status()==RecalcStatus.UNLOADED_EDGE,"Admin recalc ignored its unloaded read halo");
             require(halo.states.equals(before),"Admin recalc changed blocks before halo preflight"); cases++;
-            TestWorld oversized=world(); column(oversized,BlockPos.ORIGIN,129,true);
+            TestWorld oversized=world(); column(oversized,BlockPos.ZERO,129,true);
             before=Map.copyOf(oversized.states);
-            require(block.recalcCluster(oversized,BlockPos.ORIGIN).status()==RecalcStatus.TOO_LARGE,
+            require(block.recalcCluster(oversized,BlockPos.ZERO).status()==RecalcStatus.TOO_LARGE,
                     "Oversized recalc was not bounded");
             require(oversized.states.equals(before),"Oversized recalc partially changed the column"); cases++;
             commandScans();
@@ -140,13 +145,13 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
     private void commandScans() throws Exception {
         for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) {
             TestWorld world = world();
-            column(world, BlockPos.ORIGIN, 6, true);
+            column(world, BlockPos.ZERO, 6, true);
             Set<BlockPos> processed = new HashSet<>();
             var outcome = ClusterRecalcSupport.recalcAt(world, new BlockPos(x, 3, z), processed);
             require(outcome.rebuiltClusters() == 1 && outcome.touchedBlocks() == 24,
                     "Command dispatch omitted a large column when starting from a non-anchor cell");
             assertLayout(world, 6);
-            require(ClusterRecalcSupport.recalcAt(world, BlockPos.ORIGIN, processed).seenClusters() == 0,
+            require(ClusterRecalcSupport.recalcAt(world, BlockPos.ZERO, processed).seenClusters() == 0,
                     "Command counted the same large column twice");
             cases++;
         }
@@ -166,8 +171,8 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
                         && scan.outcome().skippedClusters() == 0,
                 "Queued /recalc omitted or duplicated a large column crossing chunk boundaries");
         assertLayout(world, origin, 6);
-        require(world.states.values().stream().allMatch(state -> state.get(BASE) == ColumnBlock.BaseStyle.NARROW
-                        && state.get(CAPITAL) == ColumnBlock.CapitalStyle.NONE),
+        require(world.states.values().stream().allMatch(state -> state.getValue(BASE) == ColumnBlock.BaseStyle.NARROW
+                        && state.getValue(CAPITAL) == ColumnBlock.CapitalStyle.NONE),
                 "Queued /recalc reset the selected large-column styles");
         cases++;
     }
@@ -176,9 +181,9 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
         TestWorld world = world();
         column(world, new BlockPos(2, 0, 0), 6, true);
         var adjacent = Map.copyOf(world.states);
-        column(world, BlockPos.ORIGIN, 6, true);
-        BlockState chimney = new ChimneyBlock(AbstractBlock.Settings.create()).getDefaultState()
-                .with(ChimneyBlock.PART, ChimneyBlock.ChimneyPart.LARGE_UPPER);
+        column(world, BlockPos.ZERO, 6, true);
+        BlockState chimney = new ChimneyBlock(FixtureProperties.block()).defaultBlockState()
+                .setValue(ChimneyBlock.PART, ChimneyBlock.ChimneyPart.LARGE_UPPER);
         BlockPos chimneyPos = new BlockPos(1, 3, 2);
         world.states.put(chimneyPos, chimney);
         RecalcCommandLaunchChecks.selectColumns(world);
@@ -218,13 +223,13 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
 
     /** Commands replace individual cells; they do not call the player's whole-section onBreak. */
     private void commandEdits() throws Exception {
-        for (BlockPos origin : List.of(BlockPos.ORIGIN, new BlockPos(15, 0, 15))) {
+        for (BlockPos origin : List.of(BlockPos.ZERO, new BlockPos(15, 0, 15))) {
             for (int cut : new int[]{0, 1, 4, 8, 9}) for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) {
                 for (boolean explicitRecalc : new boolean[]{false, true}) {
                     TestWorld world = world();
                     column(world, origin, 10, false);
                     settle(world);
-                    BlockPos hole = origin.add(x, cut, z);
+                    BlockPos hole = origin.offset(x, cut, z);
                     // Actual shared command writer, before the command's later neighbour notifications.
                     commandAir(world, hole);
                     if (explicitRecalc) {
@@ -250,11 +255,11 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
                 column(world, origin, 10, false);
                 settle(world);
                 for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++)
-                    commandAir(world, origin.add(x, 4, z));
+                    commandAir(world, origin.offset(x, 4, z));
                 if (explicitRecalc) {
                     world.scheduled.clear();
-                    require(world.getBlockState(origin.up(3)).get(SECTION) == Section.SHAFT
-                                    && world.getBlockState(origin.up(5)).get(SECTION) == Section.SHAFT,
+                    require(world.getBlockState(origin.above(3)).getValue(SECTION) == Section.SHAFT
+                                    && world.getBlockState(origin.above(5)).getValue(SECTION) == Section.SHAFT,
                             "Whole-plane fixture must start with stale surviving sections");
                     var scan = scan(world, origin, 10);
                     require(scan.rebuiltClusters() == 2 && scan.touchedBlocks() == 36
@@ -263,7 +268,7 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
                 } else settle(world);
                 require(world.states.size() == 36, "Whole-plane command removal changed other cells");
                 for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++)
-                    require(world.getBlockState(origin.add(x, 4, z)).isAir(), "Repair refilled a whole-plane gap");
+                    require(world.getBlockState(origin.offset(x, 4, z)).isAir(), "Repair refilled a whole-plane gap");
                 assertCutLayout(world, origin, 10, 4);
                 Map<BlockPos, BlockState> repaired = Map.copyOf(world.states);
                 var repeated = scan(world, origin, 10);
@@ -276,8 +281,8 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
     }
 
     private void commandAir(TestWorld world, BlockPos pos) {
-        require(new BlockStateArgument(Blocks.AIR.getDefaultState(), Set.of(), null)
-                        .setBlockState(world, pos, Block.NOTIFY_LISTENERS),
+        require(new BlockInput(Blocks.AIR.defaultBlockState(), Set.of(), null)
+                        .place(world, pos, Block.UPDATE_CLIENTS),
                 "Vanilla command writer failed to remove the selected cell");
     }
 
@@ -295,8 +300,8 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
 
     private void assertCutLayout(TestWorld world, BlockPos origin, int height, int cut) {
         for (int y = 0; y < height; y++) for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) {
-            BlockState state = world.getBlockState(origin.add(x, y, z));
-            if (!state.isOf(block)) continue;
+            BlockState state = world.getBlockState(origin.offset(x, y, z));
+            if (!state.is(block)) continue;
             Section expected = Section.SHAFT;
             if (y != cut) {
                 int first = y < cut ? 0 : cut + 1, last = y < cut ? cut - 1 : height - 1;
@@ -309,22 +314,22 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
                     expected = y == height - 2 ? Section.CAPITAL_LOWER : Section.CAPITAL_UPPER;
                 }
             }
-            require(state.get(SECTION) == expected, "Command left a damaged layer or neighbouring end misclassified at "
-                    + origin.add(x, y, z) + ": expected " + expected + ", got " + state.get(SECTION));
-            require(state.get(BASE) == ColumnBlock.BaseStyle.NARROW && state.get(CAPITAL) == ColumnBlock.CapitalStyle.NONE,
+            require(state.getValue(SECTION) == expected, "Command left a damaged layer or neighbouring end misclassified at "
+                    + origin.offset(x, y, z) + ": expected " + expected + ", got " + state.getValue(SECTION));
+            require(state.getValue(BASE) == ColumnBlock.BaseStyle.NARROW && state.getValue(CAPITAL) == ColumnBlock.CapitalStyle.NONE,
                     "Command repair reset the selected styles");
         }
     }
 
     private void transforms() throws Exception {
-        for (Section section:Section.values()) for (BlockRotation rotation:BlockRotation.values())
-            for (BlockMirror mirror:BlockMirror.values()) {
+        for (Section section:Section.values()) for (Rotation rotation:Rotation.values())
+            for (Mirror mirror:Mirror.values()) {
                 TestWorld world=world();
                 for (int x=0;x<2;x++) for (int z=0;z<2;z++) {
-                    BlockState state=block.getDefaultState().with(X,x).with(Z,z).with(SECTION,section);
+                    BlockState state=block.defaultBlockState().setValue(X,x).setValue(Z,z).setValue(SECTION,section);
                     BlockState transformed=state.rotate(rotation).mirror(mirror);
-                    world.states.put(new BlockPos(transformed.get(X),0,transformed.get(Z)),transformed);
-                    require(transformed.get(SECTION)==section,"Horizontal transform changed vertical section");
+                    world.states.put(new BlockPos(transformed.getValue(X),0,transformed.getValue(Z)),transformed);
+                    require(transformed.getValue(SECTION)==section,"Horizontal transform changed vertical section");
                     require(state.mirror(mirror).mirror(mirror)==state,"Mirror is not reversible");
                 }
                 for (BlockPos hit:world.states.keySet())
@@ -335,27 +340,27 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
     }
 
     private void assertLayout(TestWorld world,int height) {
-        assertLayout(world, BlockPos.ORIGIN, height);
+        assertLayout(world, BlockPos.ZERO, height);
     }
     private void assertLayout(TestWorld world,BlockPos origin,int height) {
         for (int y=0;y<height;y++) for(int x=0;x<2;x++) for(int z=0;z<2;z++) {
             Section expected=y==0 ? Section.BASE_LOWER : y==1 ? Section.BASE_UPPER
                     : y==height-2 ? Section.CAPITAL_LOWER : y==height-1 ? Section.CAPITAL_UPPER : Section.SHAFT;
-            require(world.getBlockState(origin.add(x,y,z)).get(SECTION)==expected,"Incorrect settled section");
+            require(world.getBlockState(origin.offset(x,y,z)).getValue(SECTION)==expected,"Incorrect settled section");
         }
     }
     private void column(TestWorld world,BlockPos origin,int height,boolean stale) {
-        for(int y=0;y<height;y++) layer(world,origin.up(y),stale ? Section.SHAFT
+        for(int y=0;y<height;y++) layer(world,origin.above(y),stale ? Section.SHAFT
                 : y==0 ? Section.BASE_LOWER : y==1 ? Section.BASE_UPPER
                 : y==height-2 ? Section.CAPITAL_LOWER : y==height-1 ? Section.CAPITAL_UPPER : Section.SHAFT);
     }
     private void pair(TestWorld world,BlockPos origin,Section lower) {
-        layer(world,origin,lower); layer(world,origin.up(),lower==Section.BASE_LOWER ? Section.BASE_UPPER : Section.CAPITAL_UPPER);
+        layer(world,origin,lower); layer(world,origin.above(),lower==Section.BASE_LOWER ? Section.BASE_UPPER : Section.CAPITAL_UPPER);
     }
     private void layer(TestWorld world,BlockPos origin,Section section) {
-        for(int x=0;x<2;x++) for(int z=0;z<2;z++) world.setBlockState(origin.add(x,0,z),
-                block.getDefaultState().with(X,x).with(Z,z).with(SECTION,section)
-                        .with(BASE,ColumnBlock.BaseStyle.NARROW).with(CAPITAL,ColumnBlock.CapitalStyle.NONE),Block.NOTIFY_ALL);
+        for(int x=0;x<2;x++) for(int z=0;z<2;z++) world.setBlock(origin.offset(x,0,z),
+                block.defaultBlockState().setValue(X,x).setValue(Z,z).setValue(SECTION,section)
+                        .setValue(BASE,ColumnBlock.BaseStyle.NARROW).setValue(CAPITAL,ColumnBlock.CapitalStyle.NONE),Block.UPDATE_ALL);
     }
     private void settle(TestWorld world) {
         int rounds=0;
@@ -364,7 +369,7 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
             Set<BlockPos> due=new LinkedHashSet<>(world.scheduled); world.scheduled.clear();
             for(BlockPos pos:due) {
                 BlockState state=world.getBlockState(pos);
-                if(state.isOf(block)) block.scheduledTick(state,world,pos,Random.create(0));
+                if(state.is(block)) block.tick(state,world,pos,RandomSource.create(0));
             }
         }
     }
@@ -380,16 +385,16 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
     static void require(boolean condition,String message) { if(!condition) throw new AssertionError(message); }
 
     /** Constructor bypass is confined to the test: only overridden in-memory operations are used. */
-    static final class TestWorld extends ServerWorld {
+    static final class TestWorld extends ServerLevel {
         Map<BlockPos,BlockState> states;
         Set<BlockPos> scheduled;
         int unloadedChunkX;
-        private TestWorld() { super(null,null,null,null,null,null,null,false,0,List.of(),false,null); }
-        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos,Blocks.AIR.getDefaultState()); }
-        @Override public int getBottomY() { return -64; }
+        private TestWorld() { super(null, null, null, null, null, null, java.util.List.of(), false); }
+        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos,Blocks.AIR.defaultBlockState()); }
+        @Override public int getMinY() { return -64; }
         @Override public int getHeight() { return 512; }
-        @Override public boolean isChunkLoaded(BlockPos pos) { return (pos.getX()>>4)!=unloadedChunkX; }
-        @Override public Chunk getChunk(int chunkX, int chunkZ, ChunkStatus status, boolean create) {
+        @Override public boolean isLoaded(BlockPos pos) { return (pos.getX()>>4)!=unloadedChunkX; }
+        @Override public ChunkAccess getChunk(int chunkX, int chunkZ, ChunkStatus status, boolean create) {
             if (chunkX == unloadedChunkX) return null;
             try {
                 TestChunk chunk = allocate(TestChunk.class);
@@ -399,26 +404,26 @@ public final class DoubleColumnRepairLaunchProbe implements PreLaunchEntrypoint 
                 return chunk;
             } catch (Exception exception) { throw new AssertionError(exception); }
         }
-        @Override public void scheduleBlockTick(BlockPos pos,Block block,int delay) { scheduled.add(pos.toImmutable()); }
-        @Override public boolean setBlockState(BlockPos pos,BlockState state,int flags) {
+        @Override public void scheduleTick(BlockPos pos,Block block,int delay) { scheduled.add(pos.immutable()); }
+        @Override public boolean setBlock(BlockPos pos,BlockState state,int flags) {
             BlockState old=getBlockState(pos);
             if(old==state) return false;
-            if(state.isAir()) states.remove(pos); else states.put(pos.toImmutable(),state);
-            old.onStateReplaced(this,pos,state,false);
-            if(old.getBlock()!=state.getBlock()) state.onBlockAdded(this,pos,old,false);
+            if(state.isAir()) states.remove(pos); else states.put(pos.immutable(),state);
+            old.affectNeighborsAfterRemoval(this, pos, false);
+            if(old.getBlock()!=state.getBlock()) state.onPlace(this,pos,old,false);
             return true;
         }
-        @Override public boolean removeBlock(BlockPos pos,boolean moved) { return setBlockState(pos,Blocks.AIR.getDefaultState(),Block.NOTIFY_ALL); }
-        @Override public void syncWorldEvent(PlayerEntity player,int id,BlockPos pos,int data) {}
-        @Override public void emitGameEvent(net.minecraft.registry.entry.RegistryEntry<GameEvent> event,BlockPos pos,GameEvent.Emitter emitter) {}
+        @Override public boolean removeBlock(BlockPos pos,boolean moved) { return setBlock(pos,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL); }
+        @Override public void levelEvent(net.minecraft.world.entity.Entity player,int id,BlockPos pos,int data) {}
+        @Override public void gameEvent(net.minecraft.core.Holder<GameEvent> event,BlockPos pos,GameEvent.Context emitter) {}
     }
 
     /** Palette enumeration fixture; production scan and block repair remain unchanged. */
-    static final class TestChunk extends WorldChunk {
+    static final class TestChunk extends LevelChunk {
         TestWorld testWorld;
         int chunkX, chunkZ;
-        private TestChunk() { super(null, new net.minecraft.util.math.ChunkPos(0, 0)); }
-        @Override public void forEachBlockMatchingPredicate(Predicate<BlockState> predicate,
+        private TestChunk() { super(null, new net.minecraft.world.level.ChunkPos(0, 0)); }
+        @Override public void findBlocks(Predicate<BlockState> predicate,
                 BiConsumer<BlockPos, BlockState> action) {
             Map.copyOf(testWorld.states).forEach((pos, state) -> {
                 if ((pos.getX() >> 4) == chunkX && (pos.getZ() >> 4) == chunkZ && predicate.test(state))

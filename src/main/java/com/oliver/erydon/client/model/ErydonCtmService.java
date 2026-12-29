@@ -4,16 +4,16 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.util.ErydonIdNaming;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.registry.Registries;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.List;
 import java.util.Map;
@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class ErydonCtmService {
     private static final ErydonCtmService INSTANCE = new ErydonCtmService();
-    private static final Identifier RELOAD_LISTENER_ID = Identifier.of(Erydon.MOD_ID, "ctm_service");
+    private static final Identifier RELOAD_LISTENER_ID = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "ctm_service");
     private static final int REPEAT_TILE_COUNT = 36;
     private static final String NO_CTM_SET = "<none>";
     private static final String MODERN_ARCH_SUFFIX = "_arch_modern";
@@ -39,7 +39,7 @@ public final class ErydonCtmService {
     };
 
     private final Map<String, String> slopeSetNames = new ConcurrentHashMap<>();
-    private final Map<String, Sprite[]> repeatSpritesBySet = new ConcurrentHashMap<>();
+    private final Map<String, TextureAtlasSprite[]> repeatSpritesBySet = new ConcurrentHashMap<>();
 
     private ErydonCtmService() {
     }
@@ -49,21 +49,21 @@ public final class ErydonCtmService {
     }
 
     public static void registerReloadListener() {
-        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             @Override
             public Identifier getFabricId() {
                 return RELOAD_LISTENER_ID;
             }
 
             @Override
-            public void reload(ResourceManager manager) {
+            public void onResourceManagerReload(ResourceManager manager) {
                 INSTANCE.clearSpriteCache();
             }
         });
     }
 
     public boolean handlesSlope(BlockState state) {
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         return blockId != null
                 && Erydon.MOD_ID.equals(blockId.getNamespace())
                 && slopeCtmSetName(blockId.getPath()) != null;
@@ -122,15 +122,15 @@ public final class ErydonCtmService {
         return NO_CTM_SET;
     }
 
-    public Sprite resolveSlopeRepeatSprite(BlockState state,
+    public TextureAtlasSprite resolveSlopeRepeatSprite(BlockState state,
                                            BlockPos pos,
                                            Direction face,
                                            String baseSetName) {
         return repeatSprites(baseSetName)[repeatTileIndex(pos, face)];
     }
 
-    static FaceSprites slopeSprites(BlockState state, BlockPos pos, Sprite fallback) {
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+    static FaceSprites slopeSprites(BlockState state, BlockPos pos, TextureAtlasSprite fallback) {
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         String ctmSet = blockId == null ? null : INSTANCE.slopeCtmSetName(blockId.getPath());
         if (ctmSet == null) {
             return face -> fallback;
@@ -140,13 +140,13 @@ public final class ErydonCtmService {
         SynapheiaService.Snapshot snapshot = SynapheiaService.current();
         SynapheiaBlockPlan plan = snapshot.planFor(blockId);
         boolean verticalLayer = ErydonSlopeModelClassifier.isVerticalLayerPath(blockId.getPath());
-        Identifier sourceSprite = fallback.getContents().getId();
-        Sprite[] spriteCache = new Sprite[SlopeQuadUtil.DIRECTION_COUNT];
+        Identifier sourceSprite = fallback.contents().name();
+        TextureAtlasSprite[] spriteCache = new TextureAtlasSprite[SlopeQuadUtil.DIRECTION_COUNT];
         return face -> {
             if (face == null) {
                 return fallback;
             }
-            Sprite cached = spriteCache[face.ordinal()];
+            TextureAtlasSprite cached = spriteCache[face.ordinal()];
             if (cached == null) {
                 SynapheiaManifest.Rule repeat = plan == null ? null : verticalLayer
                         ? plan.authoredRepeatRule(face, sourceSprite) : plan.staggeredRepeatRule(face, sourceSprite);
@@ -154,7 +154,7 @@ public final class ErydonCtmService {
                     cached = verticalLayer ? fallback : INSTANCE.resolveSlopeRepeatSprite(state, pos, face, ctmSet);
                 } else {
                     int index = repeat.repeatSelection().tileIndex(pos.getX(), pos.getY(), pos.getZ(), face);
-                    List<Sprite> tiles = SynapheiaService.sprites(snapshot, repeat);
+                    List<TextureAtlasSprite> tiles = SynapheiaService.sprites(snapshot, repeat);
                     cached = tiles == null ? fallback : tiles.get(index);
                 }
                 spriteCache[face.ordinal()] = cached;
@@ -165,19 +165,19 @@ public final class ErydonCtmService {
 
     @FunctionalInterface
     interface FaceSprites {
-        Sprite sprite(Direction face);
+        TextureAtlasSprite sprite(Direction face);
     }
 
-    Sprite[] repeatSprites(String baseSetName) {
+    TextureAtlasSprite[] repeatSprites(String baseSetName) {
         return repeatSpritesBySet.computeIfAbsent(baseSetName, ErydonCtmService::loadRepeatSprites);
     }
 
-    private static Sprite[] loadRepeatSprites(String baseSetName) {
-        var atlas = MinecraftClient.getInstance().getSpriteAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE);
-        Sprite[] sprites = new Sprite[REPEAT_TILE_COUNT];
+    private static TextureAtlasSprite[] loadRepeatSprites(String baseSetName) {
+        var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS);
+        TextureAtlasSprite[] sprites = new TextureAtlasSprite[REPEAT_TILE_COUNT];
         for (int index = 0; index < REPEAT_TILE_COUNT; index++) {
-            Identifier spriteId = Identifier.of("minecraft", "optifine/ctm/" + baseSetName + "/" + index);
-            sprites[index] = atlas.apply(spriteId);
+            Identifier spriteId = Identifier.fromNamespaceAndPath("minecraft", "optifine/ctm/" + baseSetName + "/" + index);
+            sprites[index] = atlas.getSprite(spriteId);
         }
         return sprites;
     }

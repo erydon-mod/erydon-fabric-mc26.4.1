@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 import java.util.AbstractList;
 import java.util.HashMap;
@@ -35,11 +35,11 @@ final class SynapheiaTileSequencePool {
     private static final class InternedSequence extends AbstractList<Identifier>
             implements RandomAccess {
         private final List<Identifier> values;
-        private final int hashCode;
+        private final int getSeed;
 
         private InternedSequence(List<Identifier> values) {
             this.values = values;
-            this.hashCode = values.hashCode();
+            this.getSeed = values.hashCode();
         }
 
         @Override
@@ -54,7 +54,7 @@ final class SynapheiaTileSequencePool {
 
         @Override
         public int hashCode() {
-            return hashCode;
+            return getSeed;
         }
     }
 }

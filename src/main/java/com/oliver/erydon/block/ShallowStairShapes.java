@@ -1,9 +1,9 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.BitSetVoxelSet;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Shared collision and selection for the two fixed stair sections. */
 final class ShallowStairShapes {
@@ -19,23 +19,23 @@ final class ShallowStairShapes {
         private static final VoxelShape[] TABLE = buildTable();
     }
 
-    static VoxelShape get(boolean upper, Direction facing, StairShape shape) {
-        return Shared.TABLE[StairShapeSlots.index(upper, facing.getHorizontal(), shape.ordinal())];
+    static VoxelShape get(boolean upper, Direction facing, StairsShape shape) {
+        return Shared.TABLE[StairShapeSlots.index(upper, facing.get2DDataValue(), shape.ordinal())];
     }
 
     private static VoxelShape[] buildTable() {
         var table = new VoxelShape[StairShapeSlots.COUNT];
         for (boolean upper : new boolean[]{false, true}) {
-            for (Direction facing : Direction.Type.HORIZONTAL) {
-                int slot = facing.getHorizontal();
-                for (StairShape shape : StairShape.values()) {
-                    if (shape == StairShape.INNER_RIGHT || shape == StairShape.OUTER_RIGHT) continue;
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                int slot = facing.get2DDataValue();
+                for (StairsShape shape : StairsShape.values()) {
+                    if (shape == StairsShape.INNER_RIGHT || shape == StairsShape.OUTER_RIGHT) continue;
                     VoxelShape volume = create(upper, facing, shape);
                     table[StairShapeSlots.index(upper, slot, shape.ordinal())] = volume;
                     // North + west and west + north are the same corner.
-                    if (shape != StairShape.STRAIGHT) {
-                        int other = facing.rotateYCounterclockwise().getHorizontal();
-                        StairShape right = shape == StairShape.INNER_LEFT ? StairShape.INNER_RIGHT : StairShape.OUTER_RIGHT;
+                    if (shape != StairsShape.STRAIGHT) {
+                        int other = facing.getCounterClockWise().get2DDataValue();
+                        StairsShape right = shape == StairsShape.INNER_LEFT ? StairsShape.INNER_RIGHT : StairsShape.OUTER_RIGHT;
                         table[StairShapeSlots.index(upper, other, right.ordinal())] = volume;
                     }
                 }
@@ -44,8 +44,8 @@ final class ShallowStairShapes {
         return table;
     }
 
-    static VoxelShape create(boolean upper, Direction facing, StairShape shape) {
-        boolean straight = shape == StairShape.STRAIGHT;
+    static VoxelShape create(boolean upper, Direction facing, StairsShape shape) {
+        boolean straight = shape == StairsShape.STRAIGHT;
         double[] xs = straight && facing.getAxis() == Direction.Axis.Z ? FULL : BANDS;
         double[] zs = straight && facing.getAxis() == Direction.Axis.X ? FULL : BANDS;
         double[] ys = new double[11];
@@ -55,18 +55,18 @@ final class ShallowStairShapes {
 
         // Fill the compact grid directly. Straight sections have one cell across
         // their width. No intermediate cuboid unions or rotated voxel copies.
-        var cells = new BitSetVoxelSet(xs.length - 1, ys.length - 1, zs.length - 1);
+        var cells = new BitSetDiscreteVoxelShape(xs.length - 1, ys.length - 1, zs.length - 1);
         for (int x = 0; x < xs.length - 1; x++) {
             for (int z = 0; z < zs.length - 1; z++) {
                 int slope = run(facing, shape, SAMPLES[x], SAMPLES[z]);
                 int tread = run(facing, shape, xs[x] < .5 ? 4 : 12, zs[z] < .5 ? 4 : 12);
-                for (int y = slope / 2; y < (tread < 8 ? 9 : 10); y++) cells.set(x, y, z);
+                for (int y = slope / 2; y < (tread < 8 ? 9 : 10); y++) cells.fill(x, y, z);
             }
         }
         return AlcoveVoxelShapes.fromGrid(cells, xs, ys, zs);
     }
 
-    private static int run(Direction facing, StairShape shape, int x, int z) {
+    private static int run(Direction facing, StairsShape shape, int x, int z) {
         return switch (facing) {
             case NORTH -> ShallowStairProfile.run(shape, x, z);
             case EAST -> ShallowStairProfile.run(shape, z, 16 - x);

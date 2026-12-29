@@ -1,11 +1,11 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -25,12 +25,12 @@ final class CorniceLightingLaunchChecks {
                 for (String style : List.of("modern", "georgian", "byzantine", "gothic")) {
                     CorniceBlock block = cornice(style);
                     for (CorniceBlock.CorniceShape shape : CorniceBlock.CorniceShape.values())
-                        for (Direction facing : Direction.Type.HORIZONTAL) {
-                            BlockState state = block.getDefaultState().with(CorniceBlock.SHAPE, shape).with(CorniceBlock.FACING, facing);
-                            var nativeShape = state.getOutlineShape(null, edge, ShapeContext.absent());
-                            require(state.getOutlineShape(world, edge, ShapeContext.absent()) == nativeShape,
+                        for (Direction facing : Direction.Plane.HORIZONTAL) {
+                            BlockState state = block.defaultBlockState().setValue(CorniceBlock.SHAPE, shape).setValue(CorniceBlock.FACING, facing);
+                            var nativeShape = state.getShape(null, edge, CollisionContext.empty());
+                            require(state.getShape(world, edge, CollisionContext.empty()) == nativeShape,
                                     "Lighting outline lost its cached native pose: " + state);
-                            require(block.getCollisionShape(state, world, edge, ShapeContext.absent()) == nativeShape,
+                            require(block.getCollisionShape(state, world, edge, CollisionContext.empty()) == nativeShape,
                                     "Lighting collision entered world-dependent joins: " + state);
                             checked++;
                         }
@@ -42,8 +42,8 @@ final class CorniceLightingLaunchChecks {
                 for (CorniceBlock.CorniceShape shape : List.of(CorniceBlock.CorniceShape.STRAIGHT, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY)) {
                     int before = world.reads;
                     CorniceBlock block = cornice(style);
-                    block.getOutlineShape(block.getDefaultState().with(CorniceBlock.SHAPE, shape), world,
-                            BlockPos.ORIGIN, ShapeContext.absent());
+                    block.getShape(block.defaultBlockState().setValue(CorniceBlock.SHAPE, shape), world,
+                            BlockPos.ZERO, CollisionContext.empty());
                     require(world.reads > before, "Main-thread interaction lost dynamic neighbour joins");
                 }
             System.out.println("ERYDON_CORNICE_LIGHTING_OK: 4 profiles x 72 saved poses; off-thread outline/collision use cached native geometry with zero world/chunk reads; main-thread joins remain dynamic");
@@ -53,7 +53,7 @@ final class CorniceLightingLaunchChecks {
     }
 
     private static CorniceBlock cornice(String style) {
-        var block = Registries.BLOCK.get(Identifier.of("erydon", "glacium_cornice_" + style));
+        var block = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_cornice_" + style));
         require(block instanceof CorniceBlock, "Missing lighting fixture: " + style);
         return (CorniceBlock) block;
     }

@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;

@@ -149,10 +149,12 @@ tasks.register('verifyCtmIsolation') {
                 }.sort()
 
         def registeredPlugins = []
-        def registeredMatcher = clientSource =~ /ModelLoadingPlugin\.register\(new\s+([A-Za-z0-9_]+)\(\)\)/
-        registeredMatcher.each { match -> registeredPlugins << match[1] }
-        def preparableRegisteredMatcher = clientSource =~ /PreparableModelLoadingPlugin\.register\([^,]+,\s*new\s+([A-Za-z0-9_]+)\(\)\)/
-        preparableRegisteredMatcher.each { match -> registeredPlugins << match[1] }
+        def registeredMatcher = clientSource =~ /(?:new\s+(?:[\w.]+\.)?|\b)([A-Z]\w*ModelLoadingPlugin)(?:\(|\.register\(\);)/
+        registeredMatcher.each { match ->
+            if (match[1] != 'PreparableModelLoadingPlugin' && !registeredPlugins.contains(match[1])) {
+                registeredPlugins << match[1]
+            }
+        }
 
         def modelPluginFiles = filesUnder(file('src/main/java/com/oliver/erydon/client/model')) {
             it.name.endsWith('ModelLoadingPlugin.java')
@@ -160,11 +162,11 @@ tasks.register('verifyCtmIsolation') {
         def modelModifierChecks = modelPluginFiles.collect { sourceFile ->
             def source = sourceFile.getText('UTF-8')
             def name = sourceFile.name.substring(0, sourceFile.name.length() - '.java'.length())
-            def registersModifier = source.contains('modifyModelAfterBake().register')
-            def hasOriginalReturn = source.contains('return model;')
+            def registersModifier = source.contains('modifyBlockModelAfterBake().register')
+            def hasOriginalReturn = source.contains('return model;') || source.contains('return nativeModel;')
             def hasNamespaceGuard = source.contains('!Erydon.MOD_ID.equals')
                     || source.contains('"erydon".equals')
-                    || source.contains('familyForId(mid)')
+                    || source.contains('!BlockModelId.owned(')
             def wrapsModel = source.contains('new ') && source.contains('BakedModel')
             def passed = !registersModifier || (hasOriginalReturn && hasNamespaceGuard)
             [
@@ -197,10 +199,11 @@ tasks.register('verifyCtmIsolation') {
                         'No ERYDON source edits Continuity emissive wrapping.'),
                 check(mixinsText.contains('client.compat.continuity.SynapheiaOwnershipMixin')
                                 && continuityOwnershipSource.contains('SynapheiaModelLoadingPlugin.ownsCtmModel')
-                                && continuityOwnershipSource.contains('return blockStateModelIds.get(modelId);')
-                                && continuityOwnershipSource.contains('return null;'),
+                                && continuityOwnershipSource.contains('if (!enabled || !BlockModelId.owned(context.state())) return enabled;')
+                                && continuityOwnershipSource.contains('if (!SynapheiaModelLoadingPlugin.ownsCtmModel(BlockModelId.of(context.state()))) return true;')
+                                && continuityOwnershipSource.contains('return false;'),
                         'Continuity compatibility skips only Synapheia-owned CTM models',
-                        'The narrow lookup redirect preserves Continuity for foreign models and leaves its emissive path intact.'),
+                        'The block-state modifier preserves Continuity for foreign models and leaves its emissive path intact.'),
                 check(modelModifierChecks.every { it.nonErydonReturnsOriginal },
                         'Every model modifier returns the original model for non-ERYDON IDs',
                         modelModifierChecks.findAll { !it.nonErydonReturnsOriginal }.collect { it.plugin }.join(', ') ?: 'All model loading plugins are namespace guarded.')
@@ -209,14 +212,14 @@ tasks.register('verifyCtmIsolation') {
         def forbiddenChecks = [
                 check(!allJavaSource.contains('ModelWrappingHandlerMixin')
                                 && !allJavaSource.replace(continuityOwnershipSource, '').contains('createBlockStateModelIdMap')
-                                && continuityOwnershipSource.contains('states.getOwner() instanceof ArchRomanesqueBlock || states.getOwner() instanceof EktabronBlock')
-                                && continuityOwnershipSource.contains('return ImmutableList.of(states.getOwner().getDefaultState());')
-                                && continuityOwnershipSource.contains('return states.getStates();')
+                                && continuityOwnershipSource.contains('@ModifyVariable(method = "lambda$init$3"')
+                                && continuityOwnershipSource.contains('ordinal = 0')
+                                && continuityOwnershipSource.contains('argsOnly = true')
                                 && !continuityOwnershipSource.contains('@Overwrite')
                                 && !continuityOwnershipSource.contains('@Inject')
                                 && !continuityOwnershipSource.contains('wrapEmissive'),
                         'No global Continuity model-map or emissive replacement remains',
-                        'Only shared arch/Ektabron model enumeration and Synapheia ownership lookups are redirected; foreign state lists and emissive wrapping are untouched.'),
+                        'Only the first CTM flag is filtered. Foreign states and the separate emissive flag remain untouched.'),
                 check(!allJavaSource.contains('erydon.continuity.mode')
                                 && !allJavaSource.contains('erydon.continuity.disable_global_emissive'),
                         'No ERYDON Continuity mode/emissive config path remains',

@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.particle;
 
-import net.minecraft.util.math.Box;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** One small debris cloud per broken block, independent of outline fragmentation. */
 public final class BlockBreakParticleBudget {
@@ -12,7 +12,7 @@ public final class BlockBreakParticleBudget {
     public static void emit(VoxelShape shape, SampleConsumer consumer) {
         if (shape.isEmpty()) return;
         // Bounds avoid enumerating the potentially thousands of boxes in a curved outline.
-        Box bounds = shape.getBoundingBox();
+        AABB bounds = shape.bounds();
         double dx = bounds.maxX - bounds.minX, dy = bounds.maxY - bounds.minY, dz = bounds.maxZ - bounds.minZ;
         int nx = divisions(dx), ny = divisions(dy), nz = divisions(dz);
         while (nx * ny * nz > MAX_PARTICLES) {

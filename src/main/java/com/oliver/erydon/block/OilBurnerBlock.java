@@ -1,28 +1,28 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.ErydonConfig;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
 import org.jetbrains.annotations.Nullable;
 
 public final class OilBurnerBlock extends Block implements ConfigurableLuminance {
 
-    public static final BooleanProperty OFFSET = BooleanProperty.of("offset");
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+    public static final BooleanProperty OFFSET = BooleanProperty.create("offset");
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
 
     private static final FireVesselShapes CENTERED = FireVesselShapes.load("oil_burner");
     private static final FireVesselShapes[] OFFSET_SHAPES = offsetShapes();
@@ -30,15 +30,15 @@ public final class OilBurnerBlock extends Block implements ConfigurableLuminance
     private static FireVesselShapes[] offsetShapes() {
         FireVesselShapes[] shapes = new FireVesselShapes[4];
         shapes[0] = FireVesselShapes.load("oil_burner_offset");
-        for (int i = 1; i < shapes.length; i++) shapes[i] = shapes[i - 1].rotateClockwise();
+        for (int i = 1; i < shapes.length; i++) shapes[i] = shapes[i - 1].getClockWise();
         return shapes;
     }
 
-    public OilBurnerBlock(Settings settings) {
-        super(settings);
-        this.setDefaultState(this.getStateManager().getDefaultState()
-                .with(OFFSET, false)
-                .with(FACING, Direction.NORTH));
+    public OilBurnerBlock(Properties properties) {
+        super(properties);
+        this.registerDefaultState(this.getStateDefinition().any()
+                .setValue(OFFSET, false)
+                .setValue(FACING, Direction.NORTH));
     }
 
     public static int luminance(BlockState state) {
@@ -51,55 +51,55 @@ public final class OilBurnerBlock extends Block implements ConfigurableLuminance
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(OFFSET, FACING);
     }
 
     @Override
-    public @Nullable BlockState getPlacementState(ItemPlacementContext ctx) {
-        return this.getDefaultState().with(FACING, ctx.getHorizontalPlayerFacing().getOpposite());
+    public @Nullable BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        return this.defaultBlockState().setValue(FACING, ctx.getHorizontalDirection().getOpposite());
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        return state.rotate(mirror.getRotation(state.get(FACING)));
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        return state.rotate(mirror.getRotation(state.getValue(FACING)));
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return outlineShapeFor(state.get(OFFSET), state.get(FACING));
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return outlineShapeFor(state.getValue(OFFSET), state.getValue(FACING));
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return collisionShapeFor(state.get(OFFSET), state.get(FACING));
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return collisionShapeFor(state.getValue(OFFSET), state.getValue(FACING));
     }
 
     @Override
-    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
-        return VoxelShapes.empty();
+    public VoxelShape getOcclusionShape(BlockState state) {
+        return Shapes.empty();
     }
 
     @Override
-    public BlockRenderType getRenderType(BlockState state) {
-        return BlockRenderType.MODEL;
+    public RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
     }
 
-    static VoxelShape collisionShapeFor(boolean offset, Direction facing) {
-        return shapes(offset, facing).body();
+    static VoxelShape collisionShapeFor(boolean move, Direction facing) {
+        return shapes(move, facing).body();
     }
 
-    static VoxelShape outlineShapeFor(boolean offset, Direction facing) {
-        return shapes(offset, facing).outline();
+    static VoxelShape outlineShapeFor(boolean move, Direction facing) {
+        return shapes(move, facing).outline();
     }
 
-    private static FireVesselShapes shapes(boolean offset, Direction facing) {
-        return offset ? OFFSET_SHAPES[Math.floorMod(facing.getHorizontal() - Direction.NORTH.getHorizontal(), 4)]
+    private static FireVesselShapes shapes(boolean move, Direction facing) {
+        return move ? OFFSET_SHAPES[Math.floorMod(facing.get2DDataValue() - Direction.NORTH.get2DDataValue(), 4)]
                 : CENTERED;
     }
 }

@@ -54,7 +54,7 @@ class GeorgianWallTransformTest {
                     + "(state, " + argument + ");", "")
                     .replace("return switch (" + argument + ")", "")
                     .replaceAll("case [A-Z_0-9]+ -> " + result, "")
-                    .replaceAll("\\.with\\((NORTH_EAST|SOUTH_EAST|SOUTH_WEST|NORTH_WEST), state\\.get\\((NORTH_EAST|SOUTH_EAST|SOUTH_WEST|NORTH_WEST)\\)\\)", "")
+                    .replaceAll("\\.setValue\\((NORTH_EAST|SOUTH_EAST|SOUTH_WEST|NORTH_WEST), state\\.getValue\\((NORTH_EAST|SOUTH_EAST|SOUTH_WEST|NORTH_WEST)\\)\\)", "")
                     .replaceAll("[\\s{};]", "");
             assertEquals("", remainder);
             assertTrue(body.contains("super." + method + "(state, " + argument + ")"));
@@ -65,7 +65,7 @@ class GeorgianWallTransformTest {
     private static int[] mapping(String source, String operation) {
         var branch = Pattern.compile("case " + operation + " -> [a-z]+(.*?);", Pattern.DOTALL).matcher(source);
         assertTrue(branch.find(), "Missing transform " + operation);
-        var assignments = Pattern.compile("\\.with\\(([A-Z_]+), state\\.get\\(([A-Z_]+)\\)\\)").matcher(branch.group(1));
+        var assignments = Pattern.compile("\\.setValue\\(([A-Z_]+), state\\.getValue\\(([A-Z_]+)\\)\\)").matcher(branch.group(1));
         Map<String, String> pairs = new HashMap<>();
         while (assignments.find()) pairs.put(assignments.group(1), assignments.group(2));
         assertEquals(4, pairs.size());

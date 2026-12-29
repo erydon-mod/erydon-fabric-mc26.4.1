@@ -2,8 +2,8 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -213,7 +213,7 @@ final class ErydonModelFamilyIndex {
         List<String> georgianArches = new ArrayList<>();
         List<String> alcoves = new ArrayList<>();
 
-        for (Identifier id : Registries.BLOCK.getIds()) {
+        for (Identifier id : BuiltInRegistries.BLOCK.keySet()) {
             if (!Erydon.MOD_ID.equals(id.getNamespace())) {
                 continue;
             }

@@ -1,33 +1,34 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.oliver.erydon.client.model.GeorgianWindowRenderingLaunchChecks;
 import com.oliver.erydon.state.ClusterManualLockState;
 import com.oliver.erydon.state.AuthoredBlockSettings;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.enums.DoorHinge;
-import net.minecraft.item.AutomaticItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtHelper;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.PersistentStateManager;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import net.minecraft.world.item.context.DirectionalPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.storage.SavedDataStorage;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,8 +43,9 @@ import static com.oliver.erydon.block.WindowFrenchGeorgianBlock.*;
 public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoint {
     @Override public void onPreLaunch() {
         try {
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+            FixtureProperties.bindComponents();
             run();
             System.exit(0);
         } catch (Throwable failure) {
@@ -53,8 +55,8 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
     }
 
     public static void run() throws Exception {
-        var block = Registry.register(Registries.BLOCK, Identifier.of("erydon", "aganite_window_french_georgian"),
-                new WindowFrenchGeorgianBlock(AbstractBlock.Settings.create().nonOpaque().dynamicBounds()));
+        var block = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon", "aganite_window_french_georgian"),
+                new WindowFrenchGeorgianBlock(FixtureProperties.block().noOcclusion().dynamicShape()));
         int legacyStates = states(block);
         GeorgianWindowMigrationChecks.run();
         int layouts = layouts(block);
@@ -65,18 +67,18 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
         WindowNoSillLaunchChecks.run();
         GeorgianWindowRenderingLaunchChecks.run(block);
         WindowGothicLaunchChecks.run();
-        System.out.println("ERYDON_GEORGIAN_WINDOWS_OK states=" + block.getStateManager().getStates().size()
+        System.out.println("ERYDON_GEORGIAN_WINDOWS_OK states=" + block.getStateDefinition().getPossibleStates().size()
                 + " oldStates=" + legacyStates + " layouts=" + layouts
                 + " independentKeys=preserved closedStraightCollision=single openClusterCentres=clear cornerOpenings=clear clusterSync=preserved cornerAttachment=runEnds sillSide=legacyDefault+clusterSync+placementInheritance+none");
     }
 
     private static void layerAlignment(WindowFrenchGeorgianBlock block) throws Exception {
-        BlockState vertical = new LayerVerticalBlock(AbstractBlock.Settings.copy(Blocks.STONE)).getDefaultState();
-        BlockState translucent = new LayerVerticalTranslucentBlock(AbstractBlock.Settings.copy(Blocks.GLASS)).getDefaultState();
-        BlockState multiface = new LayerMultifaceBlock(AbstractBlock.Settings.copy(Blocks.STONE)).getDefaultState();
+        BlockState vertical = new LayerVerticalBlock(FixtureProperties.copy(Blocks.STONE)).defaultBlockState();
+        BlockState translucent = new LayerVerticalTranslucentBlock(FixtureProperties.copy(Blocks.GLASS)).defaultBlockState();
+        BlockState multiface = new LayerMultifaceBlock(FixtureProperties.copy(Blocks.STONE)).defaultBlockState();
         BlockPos support = new BlockPos(15, 64, 15);
         int placements = 0;
-        for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
             var face = switch (facing) {
                 case NORTH -> LayerMultifaceBlock.NORTH;
                 case SOUTH -> LayerMultifaceBlock.SOUTH;
@@ -84,26 +86,26 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
                 default -> LayerMultifaceBlock.WEST;
             };
             BlockState[] layers = {
-                    vertical.with(LayerVerticalBlock.FACING, facing),
-                    translucent.with(LayerVerticalBlock.FACING, facing),
-                    multiface.with(face, true)
+                    vertical.setValue(LayerVerticalBlock.FACING, facing),
+                    translucent.setValue(LayerVerticalBlock.FACING, facing),
+                    multiface.setValue(face, true)
             };
             for (BlockState base : layers) for (Direction side : Direction.values()) {
                 if (side.getAxis() == facing.getAxis()) continue;
                 TestWorld world = world();
-                BlockState layer = base.with(LayerVerticalBlock.LAYERS, 2);
+                BlockState layer = base.setValue(LayerVerticalBlock.LAYERS, 2);
                 world.states.put(support, layer);
-                BlockPos owner = support.offset(side);
-                var context = new AutomaticItemPlacementContext(world, owner, side.getOpposite(),
+                BlockPos owner = support.relative(side);
+                var context = new DirectionalPlaceContext(world, owner, side.getOpposite(),
                         new ItemStack(Items.STONE), side);
-                BlockState placed = block.getPlacementState(context);
-                require(placed != null && placed.get(FACING) == facing, "Window did not inherit its 2/8 layer plane");
+                BlockState placed = block.getStateForPlacement(context);
+                require(placed != null && placed.getValue(FACING) == facing, "Window did not inherit its 2/8 layer plane");
                 var layerShape = layer.getCollisionShape(world, support);
                 same(layerShape, collision(block, placed), "Closed window and 2/8 layer collision planes differ");
-                same(layerShape, block.getCullingShape(placed, world, owner), "Culling plane extends past the adjoining layer");
+                same(layerShape, block.getOcclusionShape(placed), "Culling plane extends past the adjoining layer");
                 if (side.getAxis().isHorizontal()) {
-                    world.states.put(support, base.with(LayerVerticalBlock.LAYERS, 3));
-                    require(block.getPlacementState(context).get(FACING) == side,
+                    world.states.put(support, base.setValue(LayerVerticalBlock.LAYERS, 3));
+                    require(block.getStateForPlacement(context).getValue(FACING) == side,
                             "A different layer thickness changed ordinary face placement");
                 }
                 placements++;
@@ -113,22 +115,22 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
     }
 
     private static void cornerAttachment(WindowFrenchGeorgianBlock block) throws Exception {
-        for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
             TestWorld world = world();
-            Direction right = facing.rotateYClockwise();
+            Direction right = facing.getClockWise();
             for (Piece legacy : Piece.values()) {
-                BlockState state = loadLegacy(block.getDefaultState().with(FACING, facing), legacy, true);
-                for (int x = -1; x <= 1; x++) world.states.put(BlockPos.ORIGIN.offset(right, x), state);
+                BlockState state = loadLegacy(block.defaultBlockState().setValue(FACING, facing), legacy, true);
+                for (int x = -1; x <= 1; x++) world.states.put(BlockPos.ZERO.relative(right, x), state);
                 for (Corner corner : new Corner[]{Corner.LEFT, Corner.RIGHT}) {
                     Direction secondary = corner.secondaryFacing(facing);
-                    var middle = new AutomaticItemPlacementContext(world, BlockPos.ORIGIN,
+                    var middle = new DirectionalPlaceContext(world, BlockPos.ZERO,
                             secondary.getOpposite(), new ItemStack(Items.STONE), secondary);
-                    require(block.getPlacementState(middle) == null, "A one-wide column permitted an interior T junction");
-                    BlockPos end = BlockPos.ORIGIN.offset(secondary);
-                    var exterior = new AutomaticItemPlacementContext(world, end,
+                    require(block.getStateForPlacement(middle) == null, "A one-wide column permitted an interior T junction");
+                    BlockPos end = BlockPos.ZERO.relative(secondary);
+                    var exterior = new DirectionalPlaceContext(world, end,
                             secondary.getOpposite(), new ItemStack(Items.STONE), secondary);
-                    BlockState placed = block.getPlacementState(exterior);
-                    require(placed != null && placed.get(CORNER) == corner, "A real run end rejected a corner attachment");
+                    BlockState placed = block.getStateForPlacement(exterior);
+                    require(placed != null && placed.getValue(CORNER) == corner, "A real run end rejected a corner attachment");
                 }
             }
         }
@@ -136,21 +138,21 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
 
     private static int states(WindowFrenchGeorgianBlock block) throws Exception {
         require(Piece.values().length == 8, "Published piece schema changed");
-        require(SillSide.values().length == 3 && block.getDefaultState().get(SILL_SIDE) == SillSide.OUTWARD,
+        require(SillSide.values().length == 3 && block.defaultBlockState().getValue(SILL_SIDE) == SillSide.OUTWARD,
                 "The new sill side must default to the published outward appearance");
-        require(block.getStateManager().getStates().size() == 432, "Row geometry should not multiply persisted states");
+        require(block.getStateDefinition().getPossibleStates().size() == 432, "Row geometry should not multiply persisted states");
         TestWorld world = world();
         BlockPos pos = new BlockPos(15, 64, 15);
         int checked = 0;
-        for (BlockState state : block.getStateManager().getStates()) {
+        for (BlockState state : block.getStateDefinition().getPossibleStates()) {
             require(layout(state, null, null).equals(layout(Piece.UPPER_SINGLE, true)), "Wrong detached window layout");
             for (Piece piece : Piece.values()) for (boolean bottom : new boolean[]{false, true}) {
                 BlockState loaded = loadLegacy(state, piece, bottom);
-                var saved = NbtHelper.fromBlockState(loaded);
-                var properties = saved.getCompound("Properties");
-                require(properties.getKeys().equals(Set.of("facing", "open", "hinge", "glass", "corner", "sill_side")),
+                var saved = NbtUtils.writeBlockState(loaded);
+                var properties = saved.getCompound("properties").orElseThrow();
+                require(properties.keySet().equals(Set.of("facing", "open", "hinge", "glass", "corner", "sill_side")),
                         "Unexpected compact window keys");
-                require(NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), saved) == state,
+                require(NbtUtils.readBlockState(BuiltInRegistries.BLOCK, saved) == state,
                         "A compact window lost independent values on reload");
                 checkShapes(block, world, pos, loaded, piece, bottom);
                 checked++;
@@ -162,23 +164,23 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
 
     private static BlockState loadLegacy(BlockState state, Piece piece, boolean bottom) {
         // Spell out the historic palette entry independently of the current state manager.
-        NbtCompound saved = new NbtCompound();
-        saved.putString("Name", "erydon:aganite_window_french_georgian");
-        NbtCompound properties = new NbtCompound();
-        saved.put("Properties", properties);
+        CompoundTag saved = new CompoundTag();
+        saved.putString("id", "erydon:aganite_window_french_georgian");
+        CompoundTag properties = new CompoundTag();
+        saved.put("properties", properties);
         properties.putString("piece", piece.name().toLowerCase(Locale.ROOT));
         properties.putString("sill", Boolean.toString(bottom));
-        properties.putString("facing", state.get(FACING).name().toLowerCase(Locale.ROOT));
-        properties.putString("open", Boolean.toString(state.get(OPEN)));
-        properties.putString("hinge", state.get(HINGE).name().toLowerCase(Locale.ROOT));
-        properties.putString("glass", state.get(GLASS).name().toLowerCase(Locale.ROOT));
-        properties.putString("corner", state.get(CORNER).name().toLowerCase(Locale.ROOT));
-        properties.putString("sill_side", state.get(SILL_SIDE).name().toLowerCase(Locale.ROOT));
-        BlockState loaded = NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), saved);
+        properties.putString("facing", state.getValue(FACING).name().toLowerCase(Locale.ROOT));
+        properties.putString("open", Boolean.toString(state.getValue(OPEN)));
+        properties.putString("hinge", state.getValue(HINGE).name().toLowerCase(Locale.ROOT));
+        properties.putString("glass", state.getValue(GLASS).name().toLowerCase(Locale.ROOT));
+        properties.putString("corner", state.getValue(CORNER).name().toLowerCase(Locale.ROOT));
+        properties.putString("sill_side", state.getValue(SILL_SIDE).name().toLowerCase(Locale.ROOT));
+        BlockState loaded = NbtUtils.readBlockState(BuiltInRegistries.BLOCK, saved);
         require(loaded == state, "An old window lost independent values");
-        if (state.get(SILL_SIDE) == SillSide.OUTWARD) {
+        if (state.getValue(SILL_SIDE) == SillSide.OUTWARD) {
             properties.remove("sill_side");
-            require(NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), saved) == state,
+            require(NbtUtils.readBlockState(BuiltInRegistries.BLOCK, saved) == state,
                     "A published state without sill_side no longer loads as outward");
         }
         return loaded;
@@ -191,16 +193,16 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
     private static void arrange(TestWorld world, BlockPos pos, BlockState state, Piece piece, boolean bottom) {
         world.states.clear();
         world.states.put(pos, state);
-        BlockState neighbour = state.with(CORNER, Corner.NONE);
-        if (!bottom) world.states.put(pos.down(), neighbour);
-        if (piece.single() == Piece.LOWER_SINGLE) world.states.put(pos.up(), neighbour);
-        Direction right = state.get(FACING).rotateYClockwise();
+        BlockState neighbour = state.setValue(CORNER, Corner.NONE);
+        if (!bottom) world.states.put(pos.below(), neighbour);
+        if (piece.single() == Piece.LOWER_SINGLE) world.states.put(pos.above(), neighbour);
+        Direction right = state.getValue(FACING).getClockWise();
         if (piece == Piece.UPPER_MULTI_LH || piece == Piece.LOWER_MULTI_LH
                 || piece == Piece.UPPER_MULTI_MID || piece == Piece.LOWER_MULTI_MID)
-            world.states.put(pos.offset(right.getOpposite()), neighbour);
+            world.states.put(pos.relative(right.getOpposite()), neighbour);
         if (piece == Piece.UPPER_MULTI_RH || piece == Piece.LOWER_MULTI_RH
                 || piece == Piece.UPPER_MULTI_MID || piece == Piece.LOWER_MULTI_MID)
-            world.states.put(pos.offset(right), neighbour);
+            world.states.put(pos.relative(right), neighbour);
     }
 
     private static VoxelShape collision(TestWorld world, BlockPos pos) {
@@ -212,63 +214,63 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
         arrange(world, pos, state, piece, bottom);
         Layout actual = resolved(world, pos);
         require(actual.equals(layout(piece, bottom)), "Real neighbours did not produce the expected window layout");
-        Piece expected = state.get(CORNER) == Corner.NONE && !state.get(OPEN)
+        Piece expected = state.getValue(CORNER) == Corner.NONE && !state.getValue(OPEN)
                 ? piece.single() : piece;
         require(primaryPiece(state, actual) == expected, "Wrong effective primary piece");
         require(renderLayout(state, world, pos).equals(layout(expected, bottom)), "Wrong visible row");
         if (secondaryFacing(state) != null)
-            require(cornerPiece(state, actual) == state.get(CORNER).pieceFor(piece, state.get(OPEN)),
+            require(cornerPiece(state, actual) == state.getValue(CORNER).pieceFor(piece, state.getValue(OPEN)),
                     "Wrong effective corner piece");
         require(hasSill(state, actual) == expectedSillVisible(state, bottom), "Sill visibility ignored the saved none/row controls");
         VoxelShape shape = collision(world, pos);
-        VoxelShape selection = state.getOutlineShape(world, pos);
+        VoxelShape selection = state.getShape(world, pos);
         if (shape.isEmpty()) require(!selection.isEmpty(), "Empty French sash lost its closing target");
         else same(selection, shape, "French sash targeting missed its open leaves, rails or sill");
-        require(state.getRaycastShape(world, pos).isEmpty(),
+        require(state.getInteractionShape(world, pos).isEmpty(),
                 "French sash added a redundant ray-face override");
-        arrange(world, pos, state.with(SILL_SIDE, SillSide.OUTWARD), piece, false);
+        arrange(world, pos, state.setValue(SILL_SIDE, SillSide.OUTWARD), piece, false);
         VoxelShape frameOnly = collision(world, pos);
         arrange(world, pos, state, piece, bottom);
         VoxelShape expectedShape = frameOnly;
         if (expectedSillVisible(state, bottom)) {
-            expectedShape = VoxelShapes.combine(expectedShape, expectedSill(state.get(FACING)), BooleanBiFunction.OR);
-            if (secondaryFacing(state) != null) expectedShape = VoxelShapes.combine(expectedShape,
-                    expectedSill(secondaryFacing(state)), BooleanBiFunction.OR);
+            expectedShape = Shapes.joinUnoptimized(expectedShape, expectedSill(state.getValue(FACING)), BooleanOp.OR);
+            if (secondaryFacing(state) != null) expectedShape = Shapes.joinUnoptimized(expectedShape,
+                    expectedSill(secondaryFacing(state)), BooleanOp.OR);
         }
-        expectedShape = VoxelShapes.combine(expectedShape, expectedRail(state, piece, bottom), BooleanBiFunction.OR);
+        expectedShape = Shapes.joinUnoptimized(expectedShape, expectedRail(state, piece, bottom), BooleanOp.OR);
         same(expectedShape, shape, "Changing sill side changed collision outside the sill/rail or lost a corner arm");
-        if (bottom && !state.get(OPEN) && state.get(SILL_SIDE) == SillSide.NONE) {
-            require(contains(shape, rotate(.5, 1 / 16.0, 1 / 16.0, state.get(FACING))),
+        if (bottom && !state.getValue(OPEN) && state.getValue(SILL_SIDE) == SillSide.NONE) {
+            require(contains(shape, rotate(.5, 1 / 16.0, 1 / 16.0, state.getValue(FACING))),
                     "Closed bottom sash rail has no collision");
             require(shape == collision(world, pos), "Closed bottom collision was rebuilt per query");
         }
-        if (bottom && state.get(OPEN) && state.get(CORNER) == Corner.NONE) {
+        if (bottom && state.getValue(OPEN) && state.getValue(CORNER) == Corner.NONE) {
             VoxelShape sash = expectedRail(state, piece, bottom);
             if (!sash.isEmpty()) {
                 boolean left = piece == Piece.LOWER_SINGLE || piece == Piece.UPPER_SINGLE
-                        ? state.get(HINGE) == DoorHinge.LEFT
+                        ? state.getValue(HINGE) == DoorHingeSide.LEFT
                         : piece == Piece.LOWER_MULTI_LH || piece == Piece.UPPER_MULTI_LH;
-                require(contains(shape, rotate((left ? 13.1 : 2.9) / 16, .5 / 16, .5, state.get(FACING))),
+                require(contains(shape, rotate((left ? 13.1 : 2.9) / 16, .5 / 16, .5, state.getValue(FACING))),
                         "Moving sash bottom rail has no collision at its actual opened frame");
             }
-            if (state.get(SILL_SIDE) == SillSide.NONE && piece.single() == Piece.LOWER_SINGLE)
-                require(!contains(shape, rotate(.5, .5 / 16, 1.5 / 16, state.get(FACING))),
+            if (state.getValue(SILL_SIDE) == SillSide.NONE && piece.single() == Piece.LOWER_SINGLE)
+                require(!contains(shape, rotate(.5, .5 / 16, 1.5 / 16, state.getValue(FACING))),
                         "Invented threshold collision still crosses the open lower window");
             require(shape == collision(world, pos), "Sash bottom collision was rebuilt per query");
         }
-        if (state.get(CORNER) == Corner.NONE) {
-            if (!state.get(OPEN)) {
+        if (state.getValue(CORNER) == Corner.NONE) {
+            if (!state.getValue(OPEN)) {
                 arrange(world, pos, state, piece.single(), bottom);
                 same(shape, collision(world, pos),
                         "Closed straight collision differs from the authored one-wide window");
             } else {
                 // A wide cluster opens only at the ends. Its centre must be traversable,
                 // even when the wholly empty centre retains a selection plane.
-                Direction facing = state.get(FACING);
+                Direction facing = state.getValue(FACING);
                 if (piece == Piece.LOWER_MULTI_MID) {
                     if (!bottom) require(shape.isEmpty(), "Open lower centre retained collision");
-                    else require(shape.getBoundingBoxes().stream().allMatch(box -> box.maxY <=
-                                    (state.get(SILL_SIDE) == SillSide.NONE ? .062501 : .031251)),
+                    else require(shape.toAabbs().stream().allMatch(box -> box.maxY <=
+                                    (state.getValue(SILL_SIDE) == SillSide.NONE ? .062501 : .031251)),
                             "Open lower centre retained collision above the sill");
                 }
                 if (piece == Piece.LOWER_MULTI_MID || piece == Piece.UPPER_MULTI_MID) {
@@ -280,22 +282,22 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
                     require(contains(shape, rotate(wingX, .5, .75, facing)), "An open outer wing lost collision");
                 }
             }
-        } else if (!state.get(OPEN)) {
-            BlockState straight = state.with(CORNER, Corner.NONE);
+        } else if (!state.getValue(OPEN)) {
+            BlockState straight = state.setValue(CORNER, Corner.NONE);
             arrange(world, pos, straight, piece.single(), bottom);
             VoxelShape first = collision(world, pos);
-            arrange(world, pos, straight.with(FACING, secondaryFacing(state)), piece.single(), bottom);
+            arrange(world, pos, straight.setValue(FACING, secondaryFacing(state)), piece.single(), bottom);
             VoxelShape second = collision(world, pos);
-            VoxelShape cornerExpected = VoxelShapes.combine(first, second, BooleanBiFunction.OR);
+            VoxelShape cornerExpected = Shapes.joinUnoptimized(first, second, BooleanOp.OR);
             same(shape, cornerExpected, "Closed corner collision differs from its two one-wide panels");
         } else {
             require(shape == collision(world, pos), "Open corner collision was rebuilt per query");
-            Direction facing = state.get(FACING);
+            Direction facing = state.getValue(FACING);
             // Probe above the sill and below the fixed fanlight, away from either end jamb.
             double[] front = rotate(.5, .125, .0625, facing);
-            double[] side = rotate(state.get(CORNER) == Corner.LEFT ? .0625 : .9375, .125, .5, facing);
+            double[] side = rotate(state.getValue(CORNER) == Corner.LEFT ? .0625 : .9375, .125, .5, facing);
             require(!contains(shape, front) && !contains(shape, side), "An invisible hinged leaf blocks a corner opening");
-            double[] post = rotate(state.get(CORNER) == Corner.LEFT ? .125 : .875, .5, .125, facing);
+            double[] post = rotate(state.getValue(CORNER) == Corner.LEFT ? .125 : .875, .5, .125, facing);
             require(contains(shape, post), "Fixed corner mullion has no collision");
             if (piece.single() == Piece.UPPER_SINGLE) {
                 require(contains(shape, rotate(.5, .9, .0625, facing)), "Fixed upper fanlight lost collision");
@@ -311,45 +313,45 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
         }
         arrange(world, pos, state, piece, bottom);
         Map<BlockPos, BlockState> original = Map.copyOf(world.states);
-        Direction right = state.get(FACING).rotateYClockwise();
-        boolean hadLeft = original.containsKey(pos.offset(right.getOpposite()));
-        boolean hadRight = original.containsKey(pos.offset(right));
-        for (BlockMirror mirror : BlockMirror.values()) {
+        Direction right = state.getValue(FACING).getClockWise();
+        boolean hadLeft = original.containsKey(pos.relative(right.getOpposite()));
+        boolean hadRight = original.containsKey(pos.relative(right));
+        for (Mirror mirror : Mirror.values()) {
             BlockState mirrored = state.mirror(mirror);
             require(block.mirror(mirrored, mirror) == state, "Mirroring is not reversible");
-            require(mirrored.get(FACING) == mirror.apply(state.get(FACING)), "Wrong mirrored facing");
-            require(mirrored.get(SILL_SIDE) == state.get(SILL_SIDE), "Mirroring changed inward/outward sill selection");
+            require(mirrored.getValue(FACING) == mirror.mirror(state.getValue(FACING)), "Wrong mirrored facing");
+            require(mirrored.getValue(SILL_SIDE) == state.getValue(SILL_SIDE), "Mirroring changed inward/outward sill selection");
             world.states.clear();
             world.states.put(pos, mirrored);
             for (Direction direction : Direction.values()) {
-                BlockState neighbour = original.get(pos.offset(direction));
-                if (neighbour != null) world.states.put(pos.offset(mirror.apply(direction)), block.mirror(neighbour, mirror));
+                BlockState neighbour = original.get(pos.relative(direction));
+                if (neighbour != null) world.states.put(pos.relative(mirror.mirror(direction)), block.mirror(neighbour, mirror));
             }
-            Piece expectedMirror = mirror == BlockMirror.NONE ? piece
+            Piece expectedMirror = mirror == Mirror.NONE ? piece
                     : rowPiece(piece.single() == Piece.UPPER_SINGLE, hadRight, hadLeft);
             require(resolved(world, pos).equals(layout(expectedMirror, bottom)), "Wrong mirrored window layout");
         }
-        for (BlockRotation rotation : BlockRotation.values()) {
-            require(state.rotate(rotation) == state.with(FACING, rotation.rotate(state.get(FACING))),
+        for (Rotation rotation : Rotation.values()) {
+            require(state.rotate(rotation) == state.setValue(FACING, rotation.rotate(state.getValue(FACING))),
                     "Rotation changed an independent window setting");
         }
     }
 
     private static int layouts(WindowFrenchGeorgianBlock block) throws Exception {
         int checked = 0;
-        for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
             for (int[] heights : new int[][]{{1}, {3}, {3, 3}, {3, 3, 3}, {3, 3, 3, 3, 3}, {2, 4, 3, 4, 2}}) {
                 TestWorld world = world();
-                Direction right = facing.rotateYClockwise();
+                Direction right = facing.getClockWise();
                 BlockPos anchor = new BlockPos(0, 64, 0);
                 for (int column = 0; column < heights.length; column++) for (int y = 0; y < heights[column]; y++) {
-                    BlockPos pos = anchor.offset(right, column).up(y);
+                    BlockPos pos = anchor.relative(right, column).above(y);
                     // Start from 1.5.44-style independent SINGLE columns, including a
                     // previously open save. The end pieces must follow the current neighbours.
                     Piece piece = y == heights[column] - 1 ? Piece.UPPER_SINGLE : Piece.LOWER_SINGLE;
-                    BlockState state = block.getDefaultState().with(FACING, facing).with(OPEN, true)
-                            .with(HINGE, column % 2 == 0 ? DoorHinge.LEFT : DoorHinge.RIGHT)
-                            .with(SILL_SIDE, column % 2 == 0 ? SillSide.INWARD : SillSide.OUTWARD);
+                    BlockState state = block.defaultBlockState().setValue(FACING, facing).setValue(OPEN, true)
+                            .setValue(HINGE, column % 2 == 0 ? DoorHingeSide.LEFT : DoorHingeSide.RIGHT)
+                            .setValue(SILL_SIDE, column % 2 == 0 ? SillSide.INWARD : SillSide.OUTWARD);
                     world.states.put(pos, loadLegacy(state, piece, y == 0));
                 }
                 Set<BlockPos> positions = Set.copyOf(world.states.keySet());
@@ -358,10 +360,10 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
                 require(world.states.keySet().equals(positions), "Layout created/deleted a block");
                 assertAutoColumns(world, positions, facing);
                 for (int column = 0; column < heights.length; column++) for (int y = 0; y < heights[column]; y++) {
-                    BlockState actual = world.getBlockState(anchor.offset(right, column).up(y));
-                    require(actual.get(HINGE) == (column % 2 == 0 ? DoorHinge.LEFT : DoorHinge.RIGHT),
+                    BlockState actual = world.getBlockState(anchor.relative(right, column).above(y));
+                    require(actual.getValue(HINGE) == (column % 2 == 0 ? DoorHingeSide.LEFT : DoorHingeSide.RIGHT),
                             "Adjacent columns lost their hinges");
-                    require(actual.get(SILL_SIDE) == (column % 2 == 0 ? SillSide.INWARD : SillSide.OUTWARD),
+                    require(actual.getValue(SILL_SIDE) == (column % 2 == 0 ? SillSide.INWARD : SillSide.OUTWARD),
                             "Column reflow reset the selected sill side");
                 }
                 sync(block, world, anchor);
@@ -370,13 +372,13 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
             for (Corner corner : new Corner[]{Corner.LEFT, Corner.RIGHT}) {
                 TestWorld world = world();
                 BlockPos owner = new BlockPos(0, 64, 0);
-                Direction run = corner == Corner.LEFT ? facing.rotateYClockwise() : facing.rotateYCounterclockwise();
+                Direction run = corner == Corner.LEFT ? facing.getClockWise() : facing.getCounterClockWise();
                 Direction secondary = corner.secondaryFacing(facing);
                 for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) {
-                    world.states.put(owner.offset(run, x).up(y), block.getDefaultState().with(FACING, facing)
-                            .with(CORNER, x == 0 ? corner : Corner.NONE));
-                    if (x > 0) world.states.put(owner.offset(facing.getOpposite(), x).up(y),
-                            block.getDefaultState().with(FACING, secondary));
+                    world.states.put(owner.relative(run, x).above(y), block.defaultBlockState().setValue(FACING, facing)
+                            .setValue(CORNER, x == 0 ? corner : Corner.NONE));
+                    if (x > 0) world.states.put(owner.relative(facing.getOpposite(), x).above(y),
+                            block.defaultBlockState().setValue(FACING, secondary));
                 }
                 Set<BlockPos> positions = Set.copyOf(world.states.keySet());
                 require(block.recalcCluster(world, owner).recalculated(), "Corner cluster did not recalculate");
@@ -385,15 +387,15 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
                     Piece expected = corner == Corner.LEFT
                             ? (y == 2 ? Piece.UPPER_MULTI_RH : Piece.LOWER_MULTI_RH)
                             : (y == 2 ? Piece.UPPER_MULTI_LH : Piece.LOWER_MULTI_LH);
-                    require(resolved(world, owner.up(y)).equals(layout(expected, y == 0)), "Closed corner lost its existing end piece");
+                    require(resolved(world, owner.above(y)).equals(layout(expected, y == 0)), "Closed corner lost its existing end piece");
                     for (Direction plane : new Direction[]{facing, secondary}) {
                         Direction extension = plane == facing ? run : facing.getOpposite();
                         Piece middle = y == 2 ? Piece.UPPER_MULTI_MID : Piece.LOWER_MULTI_MID;
-                        require(resolved(world, owner.offset(extension).up(y)).equals(layout(middle, y == 0)),
+                        require(resolved(world, owner.relative(extension).above(y)).equals(layout(middle, y == 0)),
                                 "A corner arm retained an interior opening wing");
-                        BlockPos end = owner.offset(extension, 2).up(y);
-                        Piece endPiece = rowPiece(y == 2, positions.contains(end.offset(plane.rotateYCounterclockwise())),
-                                positions.contains(end.offset(plane.rotateYClockwise())));
+                        BlockPos end = owner.relative(extension, 2).above(y);
+                        Piece endPiece = rowPiece(y == 2, positions.contains(end.relative(plane.getCounterClockWise())),
+                                positions.contains(end.relative(plane.getClockWise())));
                         require(resolved(world, end).equals(layout(endPiece, y == 0)), "A corner arm lost its outer opening wing");
                     }
                 }
@@ -402,14 +404,14 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
 
                 // The corner is taller than its short primary arm. The uppermost corner
                 // is a single on that row, while the two below it are connected ends.
-                for (int x = 1; x < 3; x++) world.states.remove(owner.offset(run, x).up(2));
+                for (int x = 1; x < 3; x++) world.states.remove(owner.relative(run, x).above(2));
                 require(block.recalcCluster(world, owner).recalculated(), "Stepped corner did not recalculate");
                 for (int y = 0; y < 3; y++) {
-                    Layout actual = resolved(world, owner.up(y));
+                    Layout actual = resolved(world, owner.above(y));
                     Piece expected = y == 2 ? Piece.UPPER_SINGLE
                             : corner == Corner.LEFT ? Piece.LOWER_MULTI_RH : Piece.LOWER_MULTI_LH;
                     require(actual.equals(layout(expected, y == 0)),
-                            "Stepped corner acquired an extra top or sill at " + owner.up(y) + ": " + actual);
+                            "Stepped corner acquired an extra top or sill at " + owner.above(y) + ": " + actual);
                 }
                 checked++;
             }
@@ -417,10 +419,10 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
             Set<BlockPos> localHoles = Set.of(new BlockPos(0, 0, 0), new BlockPos(0, 1, 0), new BlockPos(0, 3, 0),
                     new BlockPos(1, 1, 0), new BlockPos(1, 2, 0), new BlockPos(1, 3, 0));
             TestWorld gapped = world();
-            Direction right = facing.rotateYClockwise();
+            Direction right = facing.getClockWise();
             for (BlockPos local : localHoles) {
-                BlockPos pos = new BlockPos(0, 64, 0).offset(right, local.getX()).up(local.getY());
-                gapped.states.put(pos, loadLegacy(block.getDefaultState().with(FACING, facing), Piece.LOWER_MULTI_MID, false));
+                BlockPos pos = new BlockPos(0, 64, 0).relative(right, local.getX()).above(local.getY());
+                gapped.states.put(pos, loadLegacy(block.defaultBlockState().setValue(FACING, facing), Piece.LOWER_MULTI_MID, false));
             }
             Set<BlockPos> holes = Set.copyOf(gapped.states.keySet());
             Set<BlockPos> covered = new HashSet<>();
@@ -428,7 +430,7 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
             for (BlockPos bottom : holes) {
                 if (!resolved(gapped, bottom).bottom()) continue;
                 runs++;
-                for (BlockPos row = bottom; ; row = row.up()) {
+                for (BlockPos row = bottom; ; row = row.above()) {
                     require(holes.contains(row) && covered.add(row), "Columns overlap or bridge a vertical gap");
                     if (resolved(gapped, row).piece().single() == Piece.UPPER_SINGLE) break;
                 }
@@ -443,9 +445,9 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
 
             TestWorld locked = world();
             for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) {
-                locked.states.put(anchor.offset(right, x).up(y), block.getDefaultState().with(FACING, facing));
+                locked.states.put(anchor.relative(right, x).above(y), block.defaultBlockState().setValue(FACING, facing));
             }
-            BlockPos manual = anchor.offset(right).up();
+            BlockPos manual = anchor.relative(right).above();
             Layout frozen = resolved(locked, manual);
             require(frozen.equals(layout(Piece.LOWER_MULTI_MID, false)), "Wrong initial manual window");
             String scope = ClusterManualLockState.WINDOW_FRENCH_GEORGIAN_SCOPE;
@@ -453,7 +455,7 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
             BlockState original = locked.getBlockState(manual);
             require(block.recalcCluster(locked, manual).status() == ClusterRebuildableBlock.RecalcStatus.MANUAL_LOCKED,
                     "A manual seed did not report its lock");
-            var recalculated = block.recalcCluster(locked, manual.down());
+            var recalculated = block.recalcCluster(locked, manual.below());
             require(recalculated.recalculated() && !recalculated.positions().contains(manual),
                     "Auto component crossed a manual border");
             require(locked.getBlockState(manual) == original, "Reflow overwrote a manual state");
@@ -462,19 +464,19 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
             assertAutoColumns(locked, automatic, facing);
             sync(block, locked, anchor);
             for (Direction side : new Direction[]{right, right.getOpposite(), Direction.UP, Direction.DOWN})
-                locked.states.remove(manual.offset(side));
+                locked.states.remove(manual.relative(side));
             require(resolved(locked, manual).equals(frozen), "Removing neighbours changed a locked sash");
-            locked.states.put(manual, original.with(OPEN, true));
+            locked.states.put(manual, original.setValue(OPEN, true));
             require(collision(locked, manual).isEmpty(), "Locked open centre gained a leaf or sill");
-            require(!locked.getBlockState(manual).getOutlineShape(locked, manual).isEmpty(),
+            require(!locked.getBlockState(manual).getShape(locked, manual).isEmpty(),
                     "Locked open centre lost its selection target");
             var copied = AuthoredBlockSettings.capture(locked, manual, locked.getBlockState(manual));
-            require(copied != null && copied.getByte("layout") == frozen.code(), "Copy lost locked pane");
+            require(copied != null && copied.getByte("layout").orElseThrow() == frozen.code(), "Copy lost locked pane");
             int packed = AuthoredBlockSettings.packed(locked, manual);
             require(AuthoredBlockSettings.windowLayout(packed) == frozen.code(), "Client lock payload changed layout");
             ClusterManualLockState.setLocked(locked, scope, manual, false);
             require(AuthoredBlockSettings.packed(locked, manual) == 0, "Unlocked window retained a client override");
-            var paste = manual.up(8);
+            var paste = manual.above(8);
             locked.states.put(paste, original);
             AuthoredBlockSettings.apply(locked, paste, original, copied);
             require(resolved(locked, paste) == frozen, "Pasting orphaned locked panel changed its geometry");
@@ -486,13 +488,13 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
     }
 
     private static void assertAutoColumns(TestWorld world, Set<BlockPos> component, Direction facing) {
-        Direction right = facing.rotateYClockwise();
+        Direction right = facing.getClockWise();
         for (BlockPos pos : component) {
             Layout actual = resolved(world, pos);
-            boolean top = !component.contains(pos.up());
-            Piece expected = rowPiece(top, component.contains(pos.offset(right.getOpposite())), component.contains(pos.offset(right)));
+            boolean top = !component.contains(pos.above());
+            Piece expected = rowPiece(top, component.contains(pos.relative(right.getOpposite())), component.contains(pos.relative(right)));
             require(actual.piece() == expected, "Wrong row edge/top at " + pos + ": " + actual + " expected " + expected);
-            require(actual.bottom() == !component.contains(pos.down()), "Column sill is not at its own bottom");
+            require(actual.bottom() == !component.contains(pos.below()), "Column sill is not at its own bottom");
         }
     }
 
@@ -506,11 +508,11 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
     private static <T extends Comparable<T>> void edit(WindowFrenchGeorgianBlock block, TestWorld world,
                                                        BlockPos anchor, Property<T> property, T value) {
         BlockState before = world.getBlockState(anchor);
-        BlockState after = before.with(property, value);
+        BlockState after = before.setValue(property, value);
         if (before == after) before = before.cycle(property);
         world.states.put(anchor, after);
-        block.onBlockAdded(after, world, anchor, before, false);
-        require(world.states.values().stream().allMatch(state -> state.get(property).equals(value)),
+        block.onPlace(after, world, anchor, before, false);
+        require(world.states.values().stream().allMatch(state -> state.getValue(property).equals(value)),
                 "A " + property.getName() + " edit did not synchronize the full cluster");
     }
 
@@ -521,14 +523,14 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
         for (SillSide side : SillSide.values()) {
             edit(block, world, anchor, SILL_SIDE, side);
             require(block.recalcCluster(world, anchor).recalculated(), "Sill-side reflow failed");
-            require(world.states.values().stream().allMatch(state -> state.get(SILL_SIDE) == side),
+            require(world.states.values().stream().allMatch(state -> state.getValue(SILL_SIDE) == side),
                     "Cluster reflow reset the selected sill side");
             for (WindowArchBlock.Glass finish : WindowArchBlock.Glass.values()) {
                 edit(block, world, anchor, GLASS, finish);
                 for (boolean value : new boolean[]{true, false}) {
                     edit(block, world, anchor, OPEN, value);
                     for (var entry : original.entrySet()) {
-                        BlockState expected = entry.getValue().with(SILL_SIDE, side).with(OPEN, value).with(GLASS, finish);
+                        BlockState expected = entry.getValue().setValue(SILL_SIDE, side).setValue(OPEN, value).setValue(GLASS, finish);
                         BlockPos pos = entry.getKey();
                         require(expected == world.getBlockState(pos) && rows.get(pos).equals(resolved(world, pos)),
                                 "Sill/open/glazing synchronization changed the fanlight, sill, hinge or end placement");
@@ -540,19 +542,19 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
 
     private static void sillInheritance(WindowFrenchGeorgianBlock block) throws Exception {
         BlockPos anchor = new BlockPos(0, 64, 0);
-        for (Direction facing : Direction.Type.HORIZONTAL) for (SillSide side : SillSide.values()) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) for (SillSide side : SillSide.values()) {
             for (Corner corner : Corner.values()) {
                 TestWorld world = world();
-                BlockState source = block.getDefaultState().with(FACING, facing).with(CORNER, corner)
-                        .with(SILL_SIDE, side).with(GLASS, WindowArchBlock.Glass.TWO_WAY).with(OPEN, true).with(HINGE, DoorHinge.RIGHT);
+                BlockState source = block.defaultBlockState().setValue(FACING, facing).setValue(CORNER, corner)
+                        .setValue(SILL_SIDE, side).setValue(GLASS, WindowArchBlock.Glass.TWO_WAY).setValue(OPEN, true).setValue(HINGE, DoorHingeSide.RIGHT);
                 world.states.put(anchor, source);
-                for (Direction extension : new Direction[]{Direction.UP, facing.rotateYClockwise()}) {
-                    BlockPos target = anchor.offset(extension);
-                    var context = new AutomaticItemPlacementContext(world, target, facing.getOpposite(),
+                for (Direction extension : new Direction[]{Direction.UP, facing.getClockWise()}) {
+                    BlockPos target = anchor.relative(extension);
+                    var context = new DirectionalPlaceContext(world, target, facing.getOpposite(),
                             new ItemStack(Items.STONE), extension);
-                    BlockState placed = block.getPlacementState(context);
-                    require(placed != null && placed.get(SILL_SIDE) == side && placed.get(GLASS) == source.get(GLASS)
-                                    && placed.get(OPEN) == source.get(OPEN) && placed.get(HINGE) == source.get(HINGE),
+                    BlockState placed = block.getStateForPlacement(context);
+                    require(placed != null && placed.getValue(SILL_SIDE) == side && placed.getValue(GLASS) == source.getValue(GLASS)
+                                    && placed.getValue(OPEN) == source.getValue(OPEN) && placed.getValue(HINGE) == source.getValue(HINGE),
                             "An added window did not inherit sill side, glass, opening and hinge from its connected neighbour");
                 }
             }
@@ -560,46 +562,46 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
     }
 
     private static boolean expectedSillVisible(BlockState state, boolean bottom) {
-        return bottom && state.get(SILL_SIDE) != SillSide.NONE;
+        return bottom && state.getValue(SILL_SIDE) != SillSide.NONE;
     }
 
     private static VoxelShape expectedRail(BlockState state, Piece piece, boolean bottom) {
-        if (!bottom) return VoxelShapes.empty();
-        if (!state.get(OPEN)) {
-            if (state.get(SILL_SIDE) != SillSide.NONE) return VoxelShapes.empty();
-            VoxelShape result = closedRail(state.get(FACING));
-            if (secondaryFacing(state) != null) result = VoxelShapes.combine(result, closedRail(secondaryFacing(state)), BooleanBiFunction.OR);
+        if (!bottom) return Shapes.empty();
+        if (!state.getValue(OPEN)) {
+            if (state.getValue(SILL_SIDE) != SillSide.NONE) return Shapes.empty();
+            VoxelShape result = closedRail(state.getValue(FACING));
+            if (secondaryFacing(state) != null) result = Shapes.joinUnoptimized(result, closedRail(secondaryFacing(state)), BooleanOp.OR);
             return result;
         }
-        if (state.get(CORNER) != Corner.NONE) return VoxelShapes.empty();
+        if (state.getValue(CORNER) != Corner.NONE) return Shapes.empty();
         boolean left;
-        if (piece == Piece.UPPER_SINGLE || piece == Piece.LOWER_SINGLE) left = state.get(HINGE) == DoorHinge.LEFT;
+        if (piece == Piece.UPPER_SINGLE || piece == Piece.LOWER_SINGLE) left = state.getValue(HINGE) == DoorHingeSide.LEFT;
         else if (piece == Piece.UPPER_MULTI_LH || piece == Piece.LOWER_MULTI_LH) left = true;
         else if (piece == Piece.UPPER_MULTI_RH || piece == Piece.LOWER_MULTI_RH) left = false;
-        else return VoxelShapes.empty();
-        double[] first = rotate((left ? 13.032 : .048) / 16, 0, 1 / 16.0, state.get(FACING));
-        double[] second = rotate((left ? 15.968 : 2.952) / 16, 1.5 / 16.0, 15 / 16.0, state.get(FACING));
-        return VoxelShapes.cuboid(Math.min(first[0], second[0]), 0, Math.min(first[2], second[2]),
+        else return Shapes.empty();
+        double[] first = rotate((left ? 13.032 : .048) / 16, 0, 1 / 16.0, state.getValue(FACING));
+        double[] second = rotate((left ? 15.968 : 2.952) / 16, 1.5 / 16.0, 15 / 16.0, state.getValue(FACING));
+        return Shapes.create(Math.min(first[0], second[0]), 0, Math.min(first[2], second[2]),
                 Math.max(first[0], second[0]), 1.5 / 16.0, Math.max(first[2], second[2]));
     }
 
     private static VoxelShape closedRail(Direction facing) {
         double[] first = rotate(0, 0, 0, facing), second = rotate(1, 1.5 / 16.0, 4 / 16.0, facing);
-        return VoxelShapes.cuboid(Math.min(first[0], second[0]), 0, Math.min(first[2], second[2]),
+        return Shapes.create(Math.min(first[0], second[0]), 0, Math.min(first[2], second[2]),
                 Math.max(first[0], second[0]), 1.5 / 16.0, Math.max(first[2], second[2]));
     }
 
     private static VoxelShape expectedSill(Direction facing) {
         double[] first = rotate(0, 0, 0, facing), second = rotate(1, 1 / 32.0, 4 / 16.0, facing);
-        return VoxelShapes.cuboid(Math.min(first[0], second[0]), 0, Math.min(first[2], second[2]),
+        return Shapes.create(Math.min(first[0], second[0]), 0, Math.min(first[2], second[2]),
                 Math.max(first[0], second[0]), 1 / 32.0, Math.max(first[2], second[2]));
     }
 
     private static VoxelShape collision(WindowFrenchGeorgianBlock block, BlockState state) {
-        return block.getCollisionShape(state, null, BlockPos.ORIGIN, null);
+        return block.getCollisionShape(state, null, BlockPos.ZERO, null);
     }
     private static boolean contains(VoxelShape shape, double[] point) {
-        return shape.getBoundingBoxes().stream().anyMatch(box -> box.contains(point[0], point[1], point[2]));
+        return shape.toAabbs().stream().anyMatch(box -> box.contains(point[0], point[1], point[2]));
     }
     private static double[] rotate(double x, double y, double z, Direction facing) {
         return switch (facing) {
@@ -610,26 +612,26 @@ public final class WindowFrenchGeorgianLaunchProbe implements PreLaunchEntrypoin
         };
     }
     private static void same(VoxelShape expected, VoxelShape actual, String message) {
-        require(!VoxelShapes.matchesAnywhere(expected, actual, BooleanBiFunction.NOT_SAME), message);
+        require(!Shapes.joinIsNotEmpty(expected, actual, BooleanOp.NOT_SAME), message);
     }
     private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }
     static TestWorld world() throws Exception {
         TestWorld world = DoubleColumnRepairLaunchProbe.allocate(TestWorld.class);
         world.states = new HashMap<>();
-        world.persistentStates = new PersistentStateManager(new java.io.File("in-memory-window-state"), null, net.minecraft.registry.DynamicRegistryManager.EMPTY);
+        world.persistentStates = new SavedDataStorage(java.nio.file.Path.of("in-memory-window-state"), null, net.minecraft.core.RegistryAccess.EMPTY);
         return world;
     }
-    static final class TestWorld extends ServerWorld {
+    static final class TestWorld extends ServerLevel {
         Map<BlockPos, BlockState> states;
-        PersistentStateManager persistentStates;
-        private TestWorld() { super(null, null, null, null, null, null, null, false, 0, List.of(), false, null); }
-        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.getDefaultState()); }
-        @Override public PersistentStateManager getPersistentStateManager() { return persistentStates; }
-        @Override public boolean isChunkLoaded(BlockPos pos) { return true; }
-        @Override public int getBottomY() { return -64; }
+        SavedDataStorage persistentStates;
+        private TestWorld() { super(null, null, null, null, null, null, java.util.List.of(), false); }
+        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.defaultBlockState()); }
+        @Override public SavedDataStorage getDataStorage() { return persistentStates; }
+        @Override public boolean isLoaded(BlockPos pos) { return true; }
+        @Override public int getMinY() { return -64; }
         @Override public int getHeight() { return 384; }
-        @Override public boolean setBlockState(BlockPos pos, BlockState state, int flags) {
-            return states.put(pos.toImmutable(), state) != state;
+        @Override public boolean setBlock(BlockPos pos, BlockState state, int flags) {
+            return states.put(pos.immutable(), state) != state;
         }
     }
 }

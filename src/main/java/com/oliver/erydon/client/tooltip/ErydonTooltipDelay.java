@@ -1,10 +1,10 @@
 package com.oliver.erydon.client.tooltip;
 
 import com.oliver.erydon.ErydonConfig;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 
 import java.util.List;
@@ -19,7 +19,7 @@ public final class ErydonTooltipDelay {
     private ErydonTooltipDelay() {
     }
 
-    public static List<Text> getTooltipLines(ItemStack stack) {
+    public static List<Component> getTooltipLines(ItemStack stack) {
         if (!ErydonConfig.tooltipsEnabled()) {
             return List.of();
         }
@@ -31,12 +31,12 @@ public final class ErydonTooltipDelay {
     }
 
     private static void updateHoverState(ItemStack stack) {
-        Identifier itemId = Registries.ITEM.getId(stack.getItem());
+        Identifier itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (itemId == null) {
             return;
         }
 
-        long now = Util.getMeasuringTimeMs();
+        long now = Util.getMillis();
         boolean hoverExpired = now - lastHoverTimeMs > HOVER_CONTINUITY_MS;
         if (!itemId.equals(lastHoveredItemId) || hoverExpired) {
             lastHoveredItemId = itemId;
@@ -46,6 +46,6 @@ public final class ErydonTooltipDelay {
     }
 
     private static boolean hasDelayElapsed() {
-        return Util.getMeasuringTimeMs() - hoverStartTimeMs >= ErydonConfig.tooltipDelayMs();
+        return Util.getMillis() - hoverStartTimeMs >= ErydonConfig.tooltipDelayMs();
     }
 }

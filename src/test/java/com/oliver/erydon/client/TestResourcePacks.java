@@ -1,13 +1,13 @@
 package com.oliver.erydon.client;
 
-import net.minecraft.resource.ResourcePack;
-import net.minecraft.resource.ResourcePackCompatibility;
-import net.minecraft.resource.ResourcePackInfo;
-import net.minecraft.resource.ResourcePackPosition;
-import net.minecraft.resource.ResourcePackProfile;
-import net.minecraft.resource.ResourcePackSource;
-import net.minecraft.resource.featuretoggle.FeatureSet;
-import net.minecraft.text.Text;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.repository.PackCompatibility;
+import net.minecraft.server.packs.PackLocationInfo;
+import net.minecraft.server.packs.PackSelectionConfig;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.repository.PackSource;
+import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.network.chat.Component;
 
 import java.util.List;
 import java.util.Optional;
@@ -16,21 +16,21 @@ import java.util.function.Supplier;
 public final class TestResourcePacks {
     private TestResourcePacks() {}
 
-    public static ResourcePackInfo info(String id) {
-        return new ResourcePackInfo(id, Text.literal(id), ResourcePackSource.NONE, Optional.empty());
+    public static PackLocationInfo info(String id) {
+        return new PackLocationInfo(id, Component.literal(id), PackSource.DEFAULT, Optional.empty());
     }
 
-    public static ResourcePackProfile profile(String id, Supplier<ResourcePack> factory, String description) {
-        return new ResourcePackProfile(info(id), new ResourcePackProfile.PackFactory() {
-            @Override public ResourcePack open(ResourcePackInfo info) {
+    public static Pack profile(String id, Supplier<PackResources> factory, String description) {
+        return new Pack(info(id), new Pack.ResourcesSupplier() {
+            @Override public net.minecraft.server.packs.PackMetadataResources openMetadata(PackLocationInfo info) {
                 return factory.get();
             }
 
-            @Override public ResourcePack openWithOverlays(ResourcePackInfo info, ResourcePackProfile.Metadata metadata) {
-                return factory.get();
+            @Override public java.util.stream.Stream<PackResources> openResources(PackLocationInfo info, Pack.Metadata metadata) {
+                return java.util.stream.Stream.of(factory.get());
             }
-        }, new ResourcePackProfile.Metadata(Text.literal(description), ResourcePackCompatibility.COMPATIBLE,
-                FeatureSet.empty(), List.of()),
-                new ResourcePackPosition(false, ResourcePackProfile.InsertionPosition.TOP, false));
+        }, new Pack.Metadata(Component.literal(description), PackCompatibility.COMPATIBLE,
+                FeatureFlagSet.of(), List.of()),
+                new PackSelectionConfig(false, Pack.Position.TOP, false));
     }
 }

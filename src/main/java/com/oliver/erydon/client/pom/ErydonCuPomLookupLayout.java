@@ -241,16 +241,16 @@ public final class ErydonCuPomLookupLayout {
     }
 
     private static void putBytes(byte[] rgba, int texel, int r, int g, int b, int a) {
-        int offset = texel * 4;
-        rgba[offset] = (byte) r;
-        rgba[offset + 1] = (byte) g;
-        rgba[offset + 2] = (byte) b;
-        rgba[offset + 3] = (byte) a;
+        int move = texel * 4;
+        rgba[move] = (byte) r;
+        rgba[move + 1] = (byte) g;
+        rgba[move + 2] = (byte) b;
+        rgba[move + 3] = (byte) a;
     }
 
     private static int readU16(byte[] rgba, int texel, int component) {
-        int offset = texel * 4 + component;
-        return u8(rgba[offset]) | (u8(rgba[offset + 1]) << 8);
+        int move = texel * 4 + component;
+        return u8(rgba[move]) | (u8(rgba[move + 1]) << 8);
     }
 
     private static int u8(byte value) {

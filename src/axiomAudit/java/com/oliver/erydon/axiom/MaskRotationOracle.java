@@ -2,8 +2,8 @@ package com.oliver.erydon.axiom;
 
 import com.oliver.erydon.block.CeilingBlock;
 import com.oliver.erydon.block.CoverBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.state.property.Property;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
 
 final class MaskRotationOracle {
     private MaskRotationOracle() {}
@@ -11,18 +11,18 @@ final class MaskRotationOracle {
     /** Serialized mask after a clockwise world Y turn, or null for an unrelated property. */
     static String expected(BlockState original, Property<?> property) {
         if (original.getBlock() instanceof CeilingBlock && property == CeilingBlock.UNUSED) {
-            int mask = original.get(CeilingBlock.UNUSED).mask();
+            int mask = original.getValue(CeilingBlock.UNUSED).mask();
             // N/E/S/W walls and NE/SE/SW/NW corners form separate clockwise rings.
             int rotated = (turnRing(mask >>> 4, 1) << 4) | turnRing(mask, 1);
-            return CeilingBlock.CeilingHiddenState.fromMask(rotated).asString();
+            return CeilingBlock.CeilingHiddenState.fromMask(rotated).getSerializedName();
         }
         if (original.getBlock() instanceof CoverBlock && property == CoverBlock.EXT) {
-            int mask = original.get(CoverBlock.EXT).mask;
-            if (original.get(CoverBlock.SIZE) == CoverBlock.CoverSize.LARGE) {
+            int mask = original.getValue(CoverBlock.EXT).mask;
+            if (original.getValue(CoverBlock.SIZE) == CoverBlock.CoverSize.LARGE) {
                 // Project the quarter-turn into the model frames from the cover blockstate JSON.
                 // UP reverses the horizontal plane. NORTH is the only wall using x=270
                 // instead of x=90, so entering or leaving it reverses both local axes.
-                int quarters = switch (original.get(CoverBlock.ATTACH)) {
+                int quarters = switch (original.getValue(CoverBlock.ATTACH)) {
                     case DOWN -> 1;
                     case UP -> 3;
                     case NORTH, WEST -> 2;
@@ -30,7 +30,7 @@ final class MaskRotationOracle {
                 };
                 mask = turnRing(mask, quarters);
             }
-            return CoverBlock.CoverExt.fromMask(mask).asString();
+            return CoverBlock.CoverExt.fromMask(mask).getSerializedName();
         }
         return null;
     }

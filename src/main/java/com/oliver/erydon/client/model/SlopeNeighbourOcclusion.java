@@ -5,27 +5,25 @@ import com.oliver.erydon.block.SlopeVerticalBlock;
 import com.oliver.erydon.block.SlopeVerticalLayerBlock;
 import com.oliver.erydon.block.SlopeVerticalShallowBroadBlock;
 import com.oliver.erydon.block.SlopeVerticalShallowNarrowBlock;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderLayers;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 /** Rejects enclosed boundaries, including proven identical native extrusion seams. */
 final class SlopeNeighbourOcclusion {
     private static final float EPSILON = 0.000001F;
     // Matches SlopeQuadUtil's deliberate displacement of partial horizontal boundaries.
     private static final float HORIZONTAL_OUTSET = 0.0005F;
-    private static final Direction[] DIRECTIONS = Direction.values();
+    private static final Direction[] UPDATE_SHAPE_ORDER = Direction.values();
     private static final RenderContext.QuadTransform[] TRANSFORMS = createTransforms();
 
     private SlopeNeighbourOcclusion() {
     }
 
-    static boolean push(BlockRenderView view, BlockState state, BlockPos pos, RenderContext context) {
+    static boolean push(BlockAndTintGetter view, BlockState state, BlockPos pos, RenderContext context) {
         int mask = occludedNeighbourMask(view, state, pos);
         if (mask == 0) return false;
         // FRAPI applies the last pushed transform first: reject before Synapheia
@@ -34,25 +32,30 @@ final class SlopeNeighbourOcclusion {
         return true;
     }
 
-    static int occludedNeighbourMask(BlockRenderView view, BlockState state, BlockPos pos) {
+    static int occludedNeighbourMask(BlockAndTintGetter view, BlockState state, BlockPos pos) {
+        return occludedNeighbourMask(view, state, pos, ModelParts::opaque);
+    }
+
+    static int occludedNeighbourMask(BlockAndTintGetter view, BlockState state, BlockPos pos,
+                                     java.util.function.Predicate<BlockState> opaque) {
         int mask = 0;
         int matchingFaces = matchingExtrusionFaces(state);
         boolean layeredSlope = state.getBlock() instanceof SlopeVerticalLayerBlock;
         boolean solidChecked = false;
         boolean solid = false;
-        BlockPos.Mutable neighbourPos = pos.mutableCopy();
-        for (Direction face : DIRECTIONS) {
+        BlockPos.MutableBlockPos neighbourPos = pos.mutable();
+        for (Direction face : UPDATE_SHAPE_ORDER) {
             neighbourPos.set(pos).move(face);
             BlockState neighbour = view.getBlockState(neighbourPos);
             int bit = 1 << face.ordinal();
-            if (neighbour.isOpaqueFullCube(view, neighbourPos)) {
+            if (neighbour.isSolidRender()) {
                 mask |= bit;
             } else if ((neighbour == state && (matchingFaces & bit) != 0)
                     || (layeredSlope && neighbour.getBlock() instanceof SlopeVerticalLayerBlock
-                    && RenderLayers.getBlockLayer(neighbour) == RenderLayer.getSolid()
+                    && opaque.test(neighbour)
                     && layeredBoundaryCovered(state, neighbour, face))) {
                 if (!solidChecked) {
-                    solid = RenderLayers.getBlockLayer(state) == RenderLayer.getSolid();
+                    solid = opaque.test(state);
                     solidChecked = true;
                 }
                 if (solid) mask |= bit;
@@ -74,7 +77,7 @@ final class SlopeNeighbourOcclusion {
 
     private static int layerSideHeight(BlockState state, Direction face) {
         return Math.max(SlopeVerticalLayerBlock.layersAt(state, face),
-                SlopeVerticalLayerBlock.layersAt(state, face.rotateYClockwise()));
+                SlopeVerticalLayerBlock.layersAt(state, face.getClockWise()));
     }
 
     private static boolean layerFootprintCovered(BlockState state, int height, BlockState neighbour, int coverHeight) {
@@ -85,11 +88,11 @@ final class SlopeNeighbourOcclusion {
     }
 
     private static int layerFootprint(BlockState state, int height) {
-        Direction first = state.get(SlopeVerticalLayerBlock.DIAGONAL) == SlopeVerticalLayerBlock.Diagonal.NORTH_SOUTH
+        Direction first = state.getValue(SlopeVerticalLayerBlock.DIAGONAL) == SlopeVerticalLayerBlock.Diagonal.NORTH_SOUTH
                 ? Direction.NORTH : Direction.EAST;
-        int footprint = state.get(SlopeVerticalLayerBlock.FIRST_LAYERS) >= height ? 1 << first.getHorizontal() : 0;
-        return state.get(SlopeVerticalLayerBlock.SECOND_LAYERS) >= height
-                ? footprint | 1 << first.getOpposite().getHorizontal() : footprint;
+        int footprint = state.getValue(SlopeVerticalLayerBlock.FIRST_LAYERS) >= height ? 1 << first.get2DDataValue() : 0;
+        return state.getValue(SlopeVerticalLayerBlock.SECOND_LAYERS) >= height
+                ? footprint | 1 << first.getOpposite().get2DDataValue() : footprint;
     }
 
     private static int matchingExtrusionFaces(BlockState state) {
@@ -97,8 +100,8 @@ final class SlopeNeighbourOcclusion {
         Direction facing;
         if (block == ShallowSlopeBlock.class
                 && ((ShallowSlopeBlock) state.getBlock()).variant() == ShallowSlopeBlock.Variant.UPPER
-                && state.get(ShallowSlopeBlock.SHAPE) == ShallowSlopeBlock.SlopeShape.STRAIGHT) {
-            facing = state.get(ShallowSlopeBlock.FACING);
+                && state.getValue(ShallowSlopeBlock.SHAPE) == ShallowSlopeBlock.SlopeShape.STRAIGHT) {
+            facing = state.getValue(ShallowSlopeBlock.FACING);
         } else if (block == SlopeVerticalBlock.class || block == SlopeVerticalShallowBroadBlock.class
                 || block == SlopeVerticalShallowNarrowBlock.class) {
             // Every native vertical prism is a constant full-height extrusion.
@@ -135,11 +138,11 @@ final class SlopeNeighbourOcclusion {
 
     private static boolean enclosedBoundary(QuadView quad, Direction face) {
         Direction.Axis axis = face.getAxis();
-        float boundary = face.getDirection() == Direction.AxisDirection.POSITIVE ? 1.0F : 0.0F;
+        float boundary = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1.0F : 0.0F;
         float plane = coordinate(quad, 0, axis);
         if (!near(plane, boundary)
                 && !(axis == Direction.Axis.Y
-                && near(plane, boundary + face.getOffsetY() * HORIZONTAL_OUTSET))) {
+                && near(plane, boundary + face.getStepY() * HORIZONTAL_OUTSET))) {
             return false;
         }
         for (int vertex = 0; vertex < 4; vertex++) {
@@ -161,9 +164,9 @@ final class SlopeNeighbourOcclusion {
         float abX = quad.x(b) - quad.x(a), abY = quad.y(b) - quad.y(a), abZ = quad.z(b) - quad.z(a);
         float acX = quad.x(c) - quad.x(a), acY = quad.y(c) - quad.y(a), acZ = quad.z(c) - quad.z(a);
         return switch (face.getAxis()) {
-            case X -> (abY * acZ - abZ * acY) * face.getOffsetX();
-            case Y -> (abZ * acX - abX * acZ) * face.getOffsetY();
-            case Z -> (abX * acY - abY * acX) * face.getOffsetZ();
+            case X -> (abY * acZ - abZ * acY) * face.getStepX();
+            case Y -> (abZ * acX - abX * acZ) * face.getStepY();
+            case Z -> (abX * acY - abY * acX) * face.getStepZ();
         };
     }
 

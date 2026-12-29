@@ -211,8 +211,8 @@ tasks.register('validateCtmTilePaths') {
 tasks.register('auditCtmTilePathsJar') {
     group = 'verification'
     description = 'Validates CTM tile paths in the remapped ERYDON JAR using Continuity 3.0.0+1.21 path semantics.'
-    dependsOn tasks.named('remapJar')
-    def archive = tasks.named('remapJar').flatMap { it.archiveFile }
+    dependsOn tasks.named('jar')
+    def archive = tasks.named('jar').flatMap { it.archiveFile }
     def allowMissing = providers.gradleProperty('erydon.ctmPathAudit.allowMissing').map { it.toBoolean() }.orElse(false)
     def output = providers.gradleProperty('erydon.ctmPathAudit.jarOutput').map { file(it) }
             .orElse(layout.buildDirectory.file('reports/ctm-path-audit/jar.json').map { it.asFile })

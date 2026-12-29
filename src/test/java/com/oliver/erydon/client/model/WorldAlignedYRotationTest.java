@@ -1,28 +1,23 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.random.Random;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.util.RandomSource;
 import java.util.List;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorldAlignedYRotationTest {
     @Test
     void quarterTurnsKeepFaceHintsAlignedWithGeometry() {
-        for (Direction face : Direction.Type.HORIZONTAL) {
+        for (Direction face : Direction.Plane.HORIZONTAL) {
             for (int turns = 0; turns < 4; turns++) {
                 for (boolean culled : new boolean[]{false, true}) {
                     check(face, turns, culled, false);
@@ -63,26 +58,26 @@ class WorldAlignedYRotationTest {
                     switch (method.getName()) {
                         case "pushTransform" -> transform.set((RenderContext.QuadTransform) args[0]);
                         case "popTransform" -> transform.set(null);
-                        case "fallbackConsumer" -> { return (Consumer<BakedModel>) model -> {
+                        case "fallbackConsumer" -> { return TestModelBaker.consumer(model -> {
                             if (transform.get() != null) assertTrue(transform.get().transform(quad));
-                        }; }
+                        }); }
                         default -> throw new AssertionError(method.getName());
                     }
                     return null;
                 });
-        BakedModel model = new BakedModel() {
-            @Override public List<BakedQuad> getQuads(BlockState state, Direction side, Random random) { return List.of(); }
+        ErydonModel model = new ErydonModel() {
+            @Override public List<GeometryQuad> getQuads(BlockState state, Direction side, RandomSource getRandom) { return List.of(); }
             @Override public boolean useAmbientOcclusion() { return true; }
-            @Override public boolean hasDepth() { return true; }
-            @Override public boolean isSideLit() { return true; }
-            @Override public boolean isBuiltin() { return false; }
-            @Override public Sprite getParticleSprite() { return null; }
-            @Override public ModelTransformation getTransformation() { return null; }
-            @Override public ModelOverrideList getOverrides() { return null; }
+            @Override public boolean isGui3d() { return true; }
+            @Override public boolean usesBlockLight() { return true; }
+            @Override public boolean isCustomRenderer() { return false; }
+            @Override public TextureAtlasSprite getParticleIcon() { return null; }
+            @Override public ItemTransforms getTransform() { return null; }
+            @Override public ItemOverrides getOverrides() { return null; }
         };
         WorldAlignedYRotation.emit(context, model, turns * 90, clearCull);
         Direction expected = face;
-        for (int i = 0; i < turns; i++) expected = expected.rotateYClockwise();
+        for (int i = 0; i < turns; i++) expected = expected.getClockWise();
         String label = face + " turns=" + turns + " culled=" + culled + " clear=" + clearCull;
         assertEquals(expected, nominal.get(), label);
         assertEquals(culled && !clearCull ? expected : null, cull.get(), label);

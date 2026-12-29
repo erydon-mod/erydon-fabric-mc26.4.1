@@ -6,15 +6,15 @@ import java.util.regex.Pattern
 import java.util.zip.ZipFile
 
 def expectedModMenuEntrypoint = 'com.oliver.erydon.client.config.ErydonModMenuIntegration'
-def expectedModMenuVersion = '11.0.3'
+def expectedModMenuVersion = '22.0.0-rc.3'
 def expectedLicenses = ['LicenseRef-Oliver-Restricted-1.0']
 def languageCodes = ['en_us', 'de_de', 'es_es'] + ['fr_fr', 'ja_jp'].findAll { code ->
     file("src/main/resources/assets/erydon/lang/${code}.json").isFile()
 }
 def expectedContact = [
         homepage: 'https://erydon.co.uk',
-        issues  : 'https://github.com/erydon-mod/erydon-fabric-mc1.21.1/issues',
-        sources : 'https://github.com/erydon-mod/erydon-fabric-mc1.21.1'
+        issues  : 'https://github.com/erydon-mod/erydon-fabric-mc26.4.1/issues',
+        sources : 'https://github.com/erydon-mod/erydon-fabric-mc26.4.1'
 ]
 def additionalInspirationPhotos = [
         'spiral-stair-tower', 'garden-pavilion', 'bridge-at-sunset', 'courtyard-from-above',
@@ -182,6 +182,8 @@ def validateMetadata = { Map metadata, String label ->
     Map depends = metadata.depends instanceof Map ? metadata.depends as Map : [:]
     Map recommends = metadata.recommends instanceof Map ? metadata.recommends as Map : [:]
     Map suggests = metadata.suggests instanceof Map ? metadata.suggests as Map : [:]
+    requireAudit(depends.minecraft == '26.4.1' && depends.java == '>=25',
+            "${label} must target Minecraft 26.4.1 and Java 25")
     requireAudit(!depends.containsKey('modmenu'), "${label} must not require Mod Menu")
     requireAudit(!recommends.containsKey('modmenu'), "${label} must not warn when optional Mod Menu is absent")
     requireAudit(suggests.modmenu == '*', "${label} must list optional Mod Menu under suggests")
@@ -272,7 +274,7 @@ def validateLanguages = { Map<String, Map> languages, Map spec, String label ->
         requiredKeys.add("option.erydon.inspiration.${photo}.description".toString())
     }
 
-    def translationMatcher = Pattern.compile('Text\\.translatable\\(\\s*"([^"]+)"(?!\\s*\\+)')
+    def translationMatcher = Pattern.compile('Component\\.translatable\\(\\s*"([^"]+)"(?!\\s*\\+)')
     def customKeyLiteralMatcher = Pattern.compile('"((?:screen|section|button|option|text|message|command)\\.erydon\\.[^"]+)"(?!\\s*\\+)')
     fileTree('src/main/java') { include '**/*.java' }.files.each { sourceFile ->
         String source = sourceFile.getText('UTF-8')
@@ -313,7 +315,7 @@ tasks.register('auditErydonModMenuSources') {
         allRequiredResourceEntries(gallerySpec()).findAll { !file("src/main/resources/${it}").isFile() }
     })
     inputs.property('modMenuDependencies', providers.provider {
-        ['modCompileOnly', 'modRuntimeOnly', 'modImplementation', 'include'].collectEntries { name ->
+        ['compileOnly', 'runtimeOnly', 'implementation', 'include'].collectEntries { name ->
             def dependencies = configurations.findByName(name)?.dependencies ?: []
             [(name): dependencies.findAll { it.group == 'com.terraformersmc' && it.name == 'modmenu' }
                     .collect { it.version }.sort()]
@@ -354,7 +356,7 @@ tasks.register('auditErydonModMenuSources') {
                 'https://www.curseforge.com/members/erydon/projects',
                 'message.erydon_family.resource_packs.modrinth',
                 'message.erydon_family.resource_packs.curseforge',
-                'client.player.sendMessage(message, false)'
+                'client.player.sendSystemMessage(message)'
         ].each { marker ->
             requireAudit(packNoticeSource.contains(marker),
                     "resource-pack join notice is missing contract marker: ${marker}")
@@ -425,17 +427,17 @@ tasks.register('auditErydonModMenuSources') {
                     "${screenName} must reserve a dedicated status row")
         }
 
-        def compileDependencies = configurations.modCompileOnly.dependencies.findAll {
+        def compileDependencies = configurations.compileOnly.dependencies.findAll {
             it.group == 'com.terraformersmc' && it.name == 'modmenu'
         }
-        def runtimeDependencies = configurations.modRuntimeOnly.dependencies.findAll {
+        def runtimeDependencies = configurations.runtimeOnly.dependencies.findAll {
             it.group == 'com.terraformersmc' && it.name == 'modmenu'
         }
         requireAudit(compileDependencies.size() == 1 && compileDependencies.first().version == expectedModMenuVersion,
-                "modCompileOnly must use Mod Menu ${expectedModMenuVersion}")
+                "compileOnly must use Mod Menu ${expectedModMenuVersion}")
         requireAudit(runtimeDependencies.size() == 1 && runtimeDependencies.first().version == expectedModMenuVersion,
-                "modRuntimeOnly must use Mod Menu ${expectedModMenuVersion}")
-        ['modImplementation', 'include'].each { configurationName ->
+                "runtimeOnly must use Mod Menu ${expectedModMenuVersion}")
+        ['implementation', 'include'].each { configurationName ->
             def configuration = configurations.findByName(configurationName)
             if (configuration != null) {
                 def bundled = configuration.dependencies.findAll { it.group == 'com.terraformersmc' && it.name == 'modmenu' }
@@ -450,9 +452,9 @@ tasks.register('auditErydonModMenuSources') {
 
 tasks.register('auditErydonModMenuJar') {
     group = 'verification'
-    description = 'Checks the remapped JAR contains the complete optional Mod Menu integration and no bundled Mod Menu code.'
-    dependsOn tasks.named('remapJar')
-    inputs.file(tasks.named('remapJar').flatMap { it.archiveFile })
+    description = 'Checks the distributable JAR contains the complete optional Mod Menu integration and no bundled Mod Menu code.'
+    dependsOn tasks.named('jar')
+    inputs.file(tasks.named('jar').flatMap { it.archiveFile })
     // The packaged language audit discovers translation keys in the Java sources.
     inputs.files(fileTree('src/main/java') { include '**/*.java' })
     inputs.property('languageCodes', languageCodes)
@@ -461,7 +463,7 @@ tasks.register('auditErydonModMenuJar') {
 
     doLast {
         Map spec = gallerySpec()
-        File jarFile = tasks.named('remapJar').get().archiveFile.get().asFile
+        File jarFile = tasks.named('jar').get().archiveFile.get().asFile
         ZipFile zip = new ZipFile(jarFile)
         try {
             def entries = zip.entries().toList()
@@ -476,6 +478,9 @@ tasks.register('auditErydonModMenuJar') {
             validateMetadata(metadata, "${jarFile.name}!/fabric.mod.json")
 
             def expectedResources = allRequiredResourceEntries(spec)
+            def emblem = parseJsonMap(readEntryText('assets/erydon/items/emblem.json'), 'emblem item definition')
+            requireAudit(emblem.model?.type == 'minecraft:model' && emblem.model?.model == 'erydon:item/emblem',
+                    "${jarFile.name} is missing the generated emblem item model reference")
             def missingResources = expectedResources.findAll { !entryNames.contains(it) }
             requireAudit(missingResources.isEmpty(), "${jarFile.name} is missing config/gallery resources: ${missingResources.take(10)}")
             requiredConfigClasses.each { classEntry ->

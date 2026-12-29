@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.minecraft.core.Direction;
 
 /** Fast test and UV projection for a quad contained in one world texture cell. */
 final class SynapheiaCellGeometry {
@@ -72,16 +72,16 @@ final class SynapheiaCellGeometry {
     }
 
     record Cell(int cellS, int cellT) {
-        int offsetX(Direction face) {
-            return SpiralStairCtmGeometry.offsetX(face, cellS, cellT);
+        int getX(Direction face) {
+            return SpiralStairCtmGeometry.getX(face, cellS, cellT);
         }
 
         int offsetY(Direction face) {
             return SpiralStairCtmGeometry.offsetY(face, cellS, cellT);
         }
 
-        int offsetZ(Direction face) {
-            return SpiralStairCtmGeometry.offsetZ(face, cellS, cellT);
+        int getZ(Direction face) {
+            return SpiralStairCtmGeometry.getZ(face, cellS, cellT);
         }
     }
 }

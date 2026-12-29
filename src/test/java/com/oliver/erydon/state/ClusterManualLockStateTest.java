@@ -1,8 +1,8 @@
 package com.oliver.erydon.state;
 
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,24 +13,24 @@ class ClusterManualLockStateTest {
     void publishedPositionDataIsIndexedWithoutChangingItsSaveFormat() {
         BlockPos column = new BlockPos(-17, 80, 15);
         BlockPos wall = new BlockPos(-16, 48, 16);
-        NbtCompound locks = new NbtCompound();
+        CompoundTag locks = new CompoundTag();
         locks.putLongArray("column", new long[]{column.asLong()});
-        NbtCompound spacing = new NbtCompound();
+        CompoundTag spacing = new CompoundTag();
         spacing.putLongArray("positions", new long[]{wall.asLong()});
         spacing.putIntArray("values", new int[]{5});
-        NbtCompound numbers = new NbtCompound();
+        CompoundTag numbers = new CompoundTag();
         numbers.put("georgian_wall_corner_spacing", spacing);
-        NbtCompound saved = new NbtCompound();
+        CompoundTag saved = new CompoundTag();
         saved.put("locks", locks);
         saved.put("int_values", numbers);
 
-        ClusterManualLockState loaded = ClusterManualLockState.fromNbt(saved);
-        assertTrue(loaded.authoredInChunk(ChunkPos.toLong(-2, 0)).contains(column.asLong()));
-        assertTrue(loaded.authoredInChunk(ChunkPos.toLong(-1, 1)).contains(wall.asLong()));
-        assertTrue(loaded.authoredInChunk(ChunkPos.toLong(-1, 0)).isEmpty());
+        ClusterManualLockState loaded = ClusterManualLockState.parse(saved);
+        assertTrue(loaded.authoredInChunk(ChunkPos.pack(-2, 0)).contains(column.asLong()));
+        assertTrue(loaded.authoredInChunk(ChunkPos.pack(-1, 1)).contains(wall.asLong()));
+        assertTrue(loaded.authoredInChunk(ChunkPos.pack(-1, 0)).isEmpty());
         assertTrue(loaded.changedByChunk().isEmpty());
         assertTrue(loaded.isLocked("column", column));
         assertEquals(5, loaded.getIntInternal("georgian_wall_corner_spacing", wall));
-        assertEquals(saved, loaded.writeNbt(new NbtCompound(), net.minecraft.registry.DynamicRegistryManager.EMPTY));
+        assertEquals(saved, loaded.save(new CompoundTag()));
     }
 }

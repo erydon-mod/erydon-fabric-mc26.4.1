@@ -1,65 +1,60 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ColumnOrientationRenderingTest {
     @Test
     void diagonalComposesWithTiltedGeometryWithoutChangingHeightUvsOrSourceData() {
-        BakedQuad source = fixture();
-        int[] original = source.getVertexData().clone();
-        BakedQuad rotated = AxiomFallbackQuads.rotateColumnDiagonal(source);
+        GeometryQuad source = fixture();
+        int[] original = source.getVertices().clone();
+        GeometryQuad rotated = AxiomFallbackQuads.rotateColumnDiagonal(source);
         for (int i = 0; i < 4; i++) {
-            int offset = i * 8;
-            double x = Float.intBitsToFloat(original[offset]) - 0.5;
-            double z = Float.intBitsToFloat(original[offset + 2]) - 0.5;
+            int move = i * 8;
+            double x = Float.intBitsToFloat(original[move]) - 0.5;
+            double z = Float.intBitsToFloat(original[move + 2]) - 0.5;
             assertEquals(0.5 + (x - z) / Math.sqrt(2), value(rotated, i, 0), 0.000001);
             assertEquals(0.5 + (x + z) / Math.sqrt(2), value(rotated, i, 2), 0.000001);
             for (int preserved : new int[]{1, 3, 4, 5, 6}) {
-                assertEquals(original[offset + preserved], rotated.getVertexData()[offset + preserved]);
+                assertEquals(original[move + preserved], rotated.getVertices()[move + preserved]);
             }
-            int normal = rotated.getVertexData()[offset + 7];
+            int normal = rotated.getVertices()[move + 7];
             assertEquals(-72, (byte) normal);
             assertEquals(76, (byte) (normal >> 8));
             assertEquals(-72, (byte) (normal >> 16));
         }
-        assertArrayEquals(original, source.getVertexData());
-        assertEquals(source.getColorIndex(), rotated.getColorIndex());
-        assertEquals(source.hasShade(), rotated.hasShade());
+        assertArrayEquals(original, source.getVertices());
+        assertEquals(source.getTintIndex(), rotated.getTintIndex());
+        assertEquals(source.isShade(), rotated.isShade());
     }
 
     @Test
     void diagonalAxiomGeometryAppearsOnceAndIsNeverNeighbourCulled() {
-        BakedModel model = model(fixture());
-        Random random = Random.create(123);
-        assertEquals(7, AxiomFallbackQuads.collectColumn(model, 45, null, random).size());
+        ErydonModel model = model(fixture());
+        RandomSource getRandom = RandomSource.create(123);
+        assertEquals(7, AxiomFallbackQuads.collectColumn(model, 45, null, getRandom).size());
         for (Direction face : Direction.values()) {
-            assertTrue(AxiomFallbackQuads.collectColumn(model, 45, face, random).isEmpty());
-            assertEquals(1, AxiomFallbackQuads.collectColumn(model, 0, face, random).size());
+            assertTrue(AxiomFallbackQuads.collectColumn(model, 45, face, getRandom).isEmpty());
+            assertEquals(1, AxiomFallbackQuads.collectColumn(model, 0, face, getRandom).size());
         }
     }
 
     @Test
     void fabricRotationMatchesAxiomAndClearsDiagonalFaceHints() {
-        BakedQuad source = fixture();
-        BakedQuad expected = AxiomFallbackQuads.rotateColumnDiagonal(source);
+        GeometryQuad source = fixture();
+        GeometryQuad expected = AxiomFallbackQuads.rotateColumnDiagonal(source);
         float[][] positions = new float[4][3];
         float[][] normals = new float[4][3];
         for (int i = 0; i < 4; i++) {
@@ -93,7 +88,7 @@ class ColumnOrientationRenderingTest {
                     switch (method.getName()) {
                         case "pushTransform" -> transform.set((RenderContext.QuadTransform) args[0]);
                         case "popTransform" -> popped.incrementAndGet();
-                        case "fallbackConsumer" -> { return (Consumer<BakedModel>) model -> assertTrue(transform.get().transform(quad)); }
+                        case "fallbackConsumer" -> { return TestModelBaker.consumer(model -> assertTrue(transform.get().transform(quad))); }
                         default -> throw new AssertionError(method.getName());
                     }
                     return null;
@@ -110,11 +105,11 @@ class ColumnOrientationRenderingTest {
         assertEquals(1, popped.get());
     }
 
-    private static float value(BakedQuad quad, int vertex, int component) {
-        return Float.intBitsToFloat(quad.getVertexData()[vertex * 8 + component]);
+    private static float value(GeometryQuad quad, int vertex, int component) {
+        return Float.intBitsToFloat(quad.getVertices()[vertex * 8 + component]);
     }
 
-    private static BakedQuad fixture() {
+    private static GeometryQuad fixture() {
         int[] data = new int[32];
         // A tilted side (as on a detailed capital), with an overhanging corner.
         float[][] positions = {{0.1F, 0, 0}, {0.85F, 1, 0}, {0.85F, 1, 1}, {0.1F, 0, 1}};
@@ -126,19 +121,19 @@ class ColumnOrientationRenderingTest {
             data[i * 8 + 6] = 0x00F000F0;
             data[i * 8 + 7] = (-102 & 255) | (76 << 8);
         }
-        return new BakedQuad(data, 2, Direction.WEST, null, true);
+        return new GeometryQuad(data, 2, Direction.WEST, null, true);
     }
 
-    private static BakedModel model(BakedQuad quad) {
-        return new BakedModel() {
-            @Override public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) { return List.of(quad); }
+    private static ErydonModel model(GeometryQuad quad) {
+        return new ErydonModel() {
+            @Override public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) { return List.of(quad); }
             @Override public boolean useAmbientOcclusion() { return true; }
-            @Override public boolean hasDepth() { return true; }
-            @Override public boolean isSideLit() { return true; }
-            @Override public boolean isBuiltin() { return false; }
-            @Override public Sprite getParticleSprite() { return null; }
-            @Override public ModelTransformation getTransformation() { return null; }
-            @Override public ModelOverrideList getOverrides() { return null; }
+            @Override public boolean isGui3d() { return true; }
+            @Override public boolean usesBlockLight() { return true; }
+            @Override public boolean isCustomRenderer() { return false; }
+            @Override public TextureAtlasSprite getParticleIcon() { return null; }
+            @Override public ItemTransforms getTransform() { return null; }
+            @Override public ItemOverrides getOverrides() { return null; }
         };
     }
 }

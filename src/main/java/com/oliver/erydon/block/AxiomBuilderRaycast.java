@@ -1,30 +1,30 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.chunk.ChunkSection;
-import net.minecraft.world.chunk.ChunkStatus;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 /** Axiom's Builder Tools skip air cells and never call the normal BlockView owner hooks. */
 public final class AxiomBuilderRaycast {
     private static final int MAX_STEPS = 3000;
-    private final World world;
-    private final ShapeContext context;
-    private final Vec3d start, direction;
+    private final Level world;
+    private final CollisionContext context;
+    private final Vec3 start, direction;
     private final BlockHitResult original, target;
     private final boolean checkObstruction;
-    private final BlockPos.Mutable owner = new BlockPos.Mutable();
-    private final ChunkSection[] sections = new ChunkSection[8];
+    private final BlockPos.MutableBlockPos owner = new BlockPos.MutableBlockPos();
+    private final LevelChunkSection[] sections = new LevelChunkSection[8];
     private final int[] radii = new int[8];
     private int steps;
 
-    private AxiomBuilderRaycast(World world, ShapeContext context, Vec3d start, Vec3d direction, BlockHitResult original) {
+    private AxiomBuilderRaycast(Level world, CollisionContext context, Vec3 start, Vec3 direction, BlockHitResult original) {
         this.world = world;
         this.context = context;
         this.start = start;
@@ -32,41 +32,41 @@ public final class AxiomBuilderRaycast {
         this.original = original;
         this.target = original.getType() == HitResult.Type.BLOCK ? original : null;
         // Axiom may have tested an owner's outline beyond its cell before visiting the actual surface.
-        checkObstruction = target != null && !OverhangingPartRaycast.contains(target.getBlockPos(), target.getPos())
+        checkObstruction = target != null && !OverhangingPartRaycast.contains(target.getBlockPos(), target.getLocation())
                 && candidate(world.getBlockState(target.getBlockPos()));
     }
 
-    public static BlockHitResult correct(World world, ShapeContext context, Vec3d start, Vec3d direction,
+    public static BlockHitResult correct(Level world, CollisionContext context, Vec3 start, Vec3 direction,
                                          BlockHitResult original) {
         direction = direction.normalize();
         // Match the Builder Tools entry plane when flying outside the build height.
-        if (start.y < world.getBottomY() || start.y >= world.getTopY()) {
-            boolean below = start.y < world.getBottomY();
+        if (start.y < world.getMinY() || start.y >= (world.getMaxY() + 1)) {
+            boolean below = start.y < world.getMinY();
             if (below ? direction.y <= 0 : direction.y >= 0) return original;
-            double entry = below ? world.getBottomY() + .01 : world.getTopY() - .01;
-            start = start.add(direction.multiply((entry - start.y) / direction.y));
+            double entry = below ? world.getMinY() + .01 : (world.getMaxY() + 1) - .01;
+            start = start.add(direction.scale((entry - start.y) / direction.y));
         }
         var ray = new AxiomBuilderRaycast(world, context, start, direction, original);
         // Axiom places its miss marker at 64 blocks, but searches up to 3000 cell crossings.
         // Leave enough segment to test the whole final cell behind a layer's virtual editing post.
-        double length = ray.target == null ? MAX_STEPS + 2 : start.distanceTo(original.getPos()) + 2;
-        return BlockView.raycast(start, start.add(direction.multiply(length)), ray,
+        double length = ray.target == null ? MAX_STEPS + 2 : start.distanceTo(original.getLocation()) + 2;
+        return BlockGetter.traverseBlocks(start, start.add(direction.scale(length)), ray,
                 AxiomBuilderRaycast::step, r -> r.original);
     }
 
     private BlockHitResult step(BlockPos cell) {
-        if (steps++ > MAX_STEPS || world.isOutOfHeightLimit(cell) || !world.isChunkLoaded(cell)) return original;
+        if (steps++ > MAX_STEPS || world.isOutsideBuildHeight(cell) || !world.hasChunkAt(cell)) return original;
         BlockHitResult best = target;
         // Use a short segment for the shape test. VoxelShape treats 0.1% of a long ray as inside the camera.
-        Vec3d end = null;
+        Vec3 end = null;
         if (checkObstruction && steps > 1) {
             BlockState state = world.getBlockState(cell);
             if (!state.isAir() && !candidate(state)) {
-                end = start.add(direction.multiply(steps + 3));
-                var hit = state.getOutlineShape(world, cell, context).raycast(start, end, cell);
-                if (hit != null && OverhangingPartRaycast.contains(cell, hit.getPos())
-                        && hit.getPos().squaredDistanceTo(start) < target.getPos().squaredDistanceTo(start))
-                    best = hit.withBlockPos(cell.toImmutable());
+                end = start.add(direction.scale(steps + 3));
+                var hit = state.getShape(world, cell, context).clip(start, end, cell);
+                if (hit != null && OverhangingPartRaycast.contains(cell, hit.getLocation())
+                        && hit.getLocation().distanceToSqr(start) < target.getLocation().distanceToSqr(start))
+                    best = hit.withPosition(cell.immutable());
             }
         }
 
@@ -76,9 +76,9 @@ public final class AxiomBuilderRaycast {
             var chunk = world.getChunk(cx, cz, ChunkStatus.FULL, false);
             if (chunk == null) continue;
             for (int cy = (y - 1) >> 4; cy <= (y + 1) >> 4; cy++) {
-                int index = world.sectionCoordToIndex(cy);
-                if (index < 0 || index >= chunk.getSectionArray().length) continue;
-                ChunkSection section = chunk.getSection(index);
+                int index = world.getSectionIndexFromSectionY(cy);
+                if (index < 0 || index >= chunk.getSections().length) continue;
+                LevelChunkSection section = chunk.getSection(index);
                 int radius = radius(section, cx, cy, cz);
                 if (radius == 0) continue;
                 int maxX = Math.min(x + radius, (cx << 4) + 15);
@@ -91,27 +91,27 @@ public final class AxiomBuilderRaycast {
                             var state = section.getBlockState(i & 15, j & 15, k & 15);
                             if (state.isAir() || !canReach(state, x - i, y - j, z - k)) continue;
                             owner.set(i, j, k);
-                            if (end == null) end = start.add(direction.multiply(steps + 3));
+                            if (end == null) end = start.add(direction.scale(steps + 3));
                             best = OverhangingPartRaycast.nearerShape(world, start, end, cell, owner, state,
-                                    state.getOutlineShape(world, owner, context), best);
+                                    state.getShape(world, owner, context), best);
                         }
             }
         }
         if (best != target) return best;
         // The top of a multiface post lies on the cell boundary. Process the support itself first.
-        if (target != null && target.getBlockPos().equals(cell) && OverhangingPartRaycast.contains(cell, target.getPos()))
+        if (target != null && target.getBlockPos().equals(cell) && OverhangingPartRaycast.contains(cell, target.getLocation()))
             return original;
         return null;
     }
 
     // Adjacent sections have distinct parity along each axis. Cache only for this ray, never across edits.
-    private int radius(ChunkSection section, int x, int y, int z) {
-        if (section.isEmpty()) return 0;
+    private int radius(LevelChunkSection section, int x, int y, int z) {
+        if (section.hasOnlyAir()) return 0;
         int slot = (x & 1) | ((y & 1) << 1) | ((z & 1) << 2);
         if (sections[slot] != section) {
             sections[slot] = section;
-            radii[slot] = section.hasAny(s -> s.getBlock() instanceof CopingBlock || CorniceAssembly.isOwner(s))
-                    ? 2 : section.hasAny(AxiomBuilderRaycast::candidate) ? 1 : 0;
+            radii[slot] = section.maybeHas(s -> s.getBlock() instanceof CopingBlock || CorniceAssembly.isOwner(s))
+                    ? 2 : section.maybeHas(AxiomBuilderRaycast::candidate) ? 1 : 0;
         }
         return radii[slot];
     }

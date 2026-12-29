@@ -1,16 +1,16 @@
 package com.oliver.erydon.client.model;
 
+import com.oliver.erydon.FixtureProperties;
 import com.oliver.erydon.block.ColumnBlock;
 import com.oliver.erydon.block.DoubleCircularColumnBlock;
-import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
-import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -73,19 +73,19 @@ final class DoubleColumnShaftChecks {
     }
 
     private static void checkTerrainFormat() {
-        var settings = net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings.INSTANCE;
-        var original = settings.getVertexFormat();
-        boolean pendingReload = settings.isReloadRequired();
+        var properties = net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings.INSTANCE;
+        var original = properties.getVertexFormat();
+        boolean pendingReload = properties.isReloadRequired();
         try {
-            settings.setVertexFormat(net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkMeshFormats.COMPACT);
+            properties.setVertexFormat(net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkMeshFormats.COMPACT);
             require(standardTerrainFormat(), "Standard terrain excluded with Iris installed");
-            settings.setVertexFormat(net.irisshaders.iris.vertices.sodium.terrain.FormatAnalyzer.createFormat(true, true, true, true));
+            properties.setVertexFormat(net.irisshaders.iris.vertices.sodium.terrain.FormatAnalyzer.createFormat(true, true, true, true));
             require(!standardTerrainFormat(), "Shader terrain lost full geometry");
-            settings.setVertexFormat(net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkMeshFormats.COMPACT);
+            properties.setVertexFormat(net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkMeshFormats.COMPACT);
             require(standardTerrainFormat(), "Stale shader format after disabling shaders");
         } finally {
-            settings.setVertexFormat(original);
-            if (!pendingReload) settings.clearReloadRequired();
+            properties.setVertexFormat(original);
+            if (!pendingReload) properties.clearReloadRequired();
         }
     }
 
@@ -93,62 +93,74 @@ final class DoubleColumnShaftChecks {
         Edge reverse() { return new Edge(x2, z2, x1, z1); }
     }
 
-    private record Face(List<Integer> words, RenderMaterial material,
+    private record Face(List<Integer> words, List<Object> material,
                         Direction cull, Direction light,
                         Direction nominal, int tag, int tint) {
-        float x(int i) { return Float.intBitsToFloat(words.get(i * QuadView.VANILLA_VERTEX_STRIDE)); }
-        float y(int i) { return Float.intBitsToFloat(words.get(i * QuadView.VANILLA_VERTEX_STRIDE + 1)); }
-        float z(int i) { return Float.intBitsToFloat(words.get(i * QuadView.VANILLA_VERTEX_STRIDE + 2)); }
+        float x(int i) { return Float.intBitsToFloat(words.get(i * 11)); }
+        float y(int i) { return Float.intBitsToFloat(words.get(i * 11 + 1)); }
+        float z(int i) { return Float.intBitsToFloat(words.get(i * 11 + 2)); }
     }
 
     private static List<Face> read(Mesh mesh) {
         List<Face> result = new ArrayList<>();
         mesh.forEach(quad -> {
-            int[] data = new int[QuadView.VANILLA_QUAD_STRIDE];
-            quad.toVanilla(data, 0);
-            result.add(new Face(Arrays.stream(data).boxed().toList(), quad.material(), quad.cullFace(),
-                    quad.lightFace(), quad.nominalFace(), quad.tag(), quad.colorIndex()));
+            int[] data = new int[44];
+            for (int i = 0; i < 4; i++) {
+                int v = i * 11;
+                for (int a = 0; a < 3; a++) data[v + a] = Float.floatToRawIntBits(quad.posByIndex(i, a));
+                data[v + 3] = quad.color(i);
+                data[v + 4] = Float.floatToRawIntBits(quad.u(i));
+                data[v + 5] = Float.floatToRawIntBits(quad.v(i));
+                data[v + 6] = quad.lightmap(i);
+                data[v + 7] = quad.hasNormal(i) ? 1 : 0;
+                data[v + 8] = Float.floatToRawIntBits(quad.normalX(i));
+                data[v + 9] = Float.floatToRawIntBits(quad.normalY(i));
+                data[v + 10] = Float.floatToRawIntBits(quad.normalZ(i));
+            }
+            result.add(new Face(Arrays.stream(data).boxed().toList(), Arrays.asList(quad.chunkLayer(), quad.emissive(),
+                    quad.shadeDirectionOverride(), quad.ambientOcclusion(), quad.shadeMode()), quad.cullFace(),
+                    quad.lightFace(), quad.nominalFace(), quad.tag(), quad.tintIndex()));
         });
         return result;
     }
 
     private static void checkNeighbours(DoubleCircularColumnBlock block) {
         Map<BlockPos, BlockState> cells = new HashMap<>();
-        BlockRenderView view = (BlockRenderView) Proxy.newProxyInstance(
-                BlockRenderView.class.getClassLoader(), new Class<?>[]{BlockRenderView.class},
+        BlockAndTintGetter view = (BlockAndTintGetter) Proxy.newProxyInstance(
+                BlockAndTintGetter.class.getClassLoader(), new Class<?>[]{BlockAndTintGetter.class},
                 (proxy, method, args) -> {
                     if (method.getName().equals("getBlockState"))
-                        return cells.getOrDefault(args[0], Blocks.AIR.getDefaultState());
+                        return cells.getOrDefault(args[0], Blocks.AIR.defaultBlockState());
                     throw new AssertionError("Unexpected terrain query: " + method.getName());
                 });
-        BlockState shaft = block.getDefaultState().with(SECTION, Section.SHAFT);
-        BlockState other = new DoubleCircularColumnBlock(AbstractBlock.Settings.create())
-                .getDefaultState().with(SECTION, Section.SHAFT);
+        BlockState shaft = block.defaultBlockState().setValue(SECTION, Section.SHAFT);
+        BlockState other = new DoubleCircularColumnBlock(FixtureProperties.block())
+                .defaultBlockState().setValue(SECTION, Section.SHAFT);
         for (int y : new int[]{-17, -16, -15, -1, 0, 1, 14, 15, 16}) {
             BlockPos root = new BlockPos(-1, y, 15);
             cells.clear();
             for (int dy = -1; dy <= 1; dy++) {
                 for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) {
-                    cells.put(root.add(x, dy, z), shaft.with(X, x).with(Z, z));
+                    cells.put(root.offset(x, dy, z), shaft.setValue(X, x).setValue(Z, z));
                 }
             }
             int mask = (Math.floorMod(y, 16) == 0 ? 0 : BELOW)
                     | (Math.floorMod(y, 16) == 15 ? 0 : ABOVE);
             for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) {
-                BlockPos pos = root.add(x, 0, z);
+                BlockPos pos = root.offset(x, 0, z);
                 BlockState state = cells.get(pos);
                 require(hiddenEnds(view, state, pos) == mask, "Incorrect section boundary at " + pos);
                 require(terrainMask(view, state, pos, null, null) == 0, "Preview lost its end caps");
-                require(hiddenEnds(view, state.with(SECTION, Section.CAPITAL_LOWER)
-                        .with(CAPITAL, ColumnBlock.CapitalStyle.NONE), pos) == 0, "Culled a pillar-style capital");
+                require(hiddenEnds(view, state.setValue(SECTION, Section.CAPITAL_LOWER)
+                        .setValue(CAPITAL, ColumnBlock.CapitalStyle.NONE), pos) == 0, "Culled a pillar-style capital");
                 for (int dy = -1; dy <= 1; dy++) {
-                    BlockPos edit = root.add(1 - x, dy, 1 - z);
+                    BlockPos edit = root.offset(1 - x, dy, 1 - z);
                     BlockState original = cells.get(edit);
                     int expected = dy == 0 ? 0 : mask & (dy < 0 ? ABOVE : BELOW);
-                    for (BlockState replacement : List.of(Blocks.AIR.getDefaultState(),
-                            other.with(X, 1 - x).with(Z, 1 - z), original.with(SECTION, Section.BASE_UPPER),
-                            original.with(CAPITAL, ColumnBlock.CapitalStyle.NONE),
-                            original.with(BASE, ColumnBlock.BaseStyle.NARROW), original.with(X, x), original.with(Z, z))) {
+                    for (BlockState replacement : List.of(Blocks.AIR.defaultBlockState(),
+                            other.setValue(X, 1 - x).setValue(Z, 1 - z), original.setValue(SECTION, Section.BASE_UPPER),
+                            original.setValue(CAPITAL, ColumnBlock.CapitalStyle.NONE),
+                            original.setValue(BASE, ColumnBlock.BaseStyle.NARROW), original.setValue(X, x), original.setValue(Z, z))) {
                         cells.put(edit, replacement);
                         require(hiddenEnds(view, state, pos) == expected, "Hidden end after a partial edit at " + edit);
                     }

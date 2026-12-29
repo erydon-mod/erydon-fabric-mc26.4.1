@@ -7,9 +7,8 @@ import com.oliver.erydon.block.GeorgianWallSlopeResolver;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
 
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
@@ -18,47 +17,47 @@ import java.util.concurrent.Executor;
 
 public final class GeorgianWallSlopeModelLoadingPlugin
         implements PreparableModelLoadingPlugin<GeorgianWallSlopeModelLoadingPlugin.PreparedModels> {
-    private static final Identifier SHALLOW_UPPER_MODEL = Identifier.of(
+    private static final Identifier SHALLOW_UPPER_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID,
             "authoring_models/block/wall/georgian/wall_georgian_27_upper.json"
     );
-    private static final Identifier SHALLOW_LOWER_MODEL = Identifier.of(
+    private static final Identifier SHALLOW_LOWER_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID,
             "authoring_models/block/wall/georgian/wall_georgian_27_lower.json"
     );
-    private static final Identifier SHALLOW_UPPER_OFFRAMP_MODEL = Identifier.of(
+    private static final Identifier SHALLOW_UPPER_OFFRAMP_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID,
             "authoring_models/block/wall/georgian/wall_georgian_27_upper_offramp.json"
     );
-    private static final Identifier SHALLOW_LOWER_ONRAMP_MODEL = Identifier.of(
+    private static final Identifier SHALLOW_LOWER_ONRAMP_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID,
             "authoring_models/block/wall/georgian/wall_georgian_27_lower_onramp.json"
     );
-    private static final Identifier STEEP_MODEL = Identifier.of(
+    private static final Identifier STEEP_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID,
             "authoring_models/block/wall/georgian/wall_georgian_45.json"
     );
-    private static final Identifier STEEP_ONRAMP_MODEL = Identifier.of(
+    private static final Identifier STEEP_ONRAMP_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID,
             "authoring_models/block/wall/georgian/wall_georgian_45_onramp.json"
     );
-    private static final Identifier STEEP_OFFRAMP_MODEL = Identifier.of(
+    private static final Identifier STEEP_OFFRAMP_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID,
             "authoring_models/block/wall/georgian/wall_georgian_45_offramp.json"
     );
-    private static final Identifier FLAT_SIDE_MODEL = Identifier.of(
+    private static final Identifier FLAT_SIDE_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID,
             "models/block/wall/georgian/wall_georgian_side.json"
     );
-    private static final Identifier FLAT_DIAGONAL_MODEL = Identifier.of(
+    private static final Identifier FLAT_DIAGONAL_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID, "models/block/wall/georgian/wall_georgian_side_diagonal.json");
-    private static final Identifier POST_MODEL = Identifier.of(
+    private static final Identifier POST_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID, "models/block/wall/georgian/wall_georgian_post.json");
-    private static final Identifier PIER_MODEL = Identifier.of(
+    private static final Identifier PIER_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID, "models/block/wall/georgian/wall_georgian_pier.json");
-    private static final Identifier PIER_STUB_MODEL = Identifier.of(
+    private static final Identifier PIER_STUB_MODEL = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID, "models/block/wall/georgian/wall_georgian_pier_stub.json");
-    private static final Identifier MODEL_PHASE = Identifier.of(
+    private static final Identifier MODEL_PHASE = Identifier.fromNamespaceAndPath(
             Erydon.MOD_ID,
             "georgian_wall_slope"
     );
@@ -102,14 +101,16 @@ public final class GeorgianWallSlopeModelLoadingPlugin
     }
 
     @Override
-    public void onInitializeModelLoader(PreparedModels data, ModelLoadingPlugin.Context context) {
-        context.modifyModelAfterBake().addPhaseOrdering(ModelModifier.WRAP_LAST_PHASE, MODEL_PHASE);
-        context.modifyModelAfterBake().addPhaseOrdering(
+    public void initialize(PreparedModels data, ModelLoadingPlugin.Context context) {
+        context.modifyBlockModelAfterBake().addPhaseOrdering(ModelModifier.WRAP_LAST_PHASE, MODEL_PHASE);
+        context.modifyBlockModelAfterBake().addPhaseOrdering(
                 MODEL_PHASE,
                 SynapheiaModelLoadingPlugin.CTM_PHASE
         );
-        context.modifyModelAfterBake().register(MODEL_PHASE, (model, modificationContext) -> {
-            ModelIdentifier modelId = modificationContext.topLevelId();
+        context.modifyBlockModelAfterBake().register(MODEL_PHASE, (nativeModel, modificationContext) -> {
+            if (!BlockModelId.owned(modificationContext.state())) return nativeModel;
+            ErydonModel model = ErydonModel.of(nativeModel);
+            BlockModelId modelId = BlockModelId.of(modificationContext.state());
             if (modelId == null
                     || !Erydon.MOD_ID.equals(modelId.id().getNamespace())
                     || !isGeorgianWall(modelId.id().getPath())) {

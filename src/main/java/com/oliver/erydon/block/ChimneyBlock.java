@@ -1,72 +1,67 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
 
 public class ChimneyBlock extends Block implements ClusterRebuildableBlock {
-    public static final EnumProperty<ChimneyPart> PART = EnumProperty.of("part", ChimneyPart.class);
+    public static final EnumProperty<ChimneyPart> PART = EnumProperty.create("part", ChimneyPart.class);
 
     private static final VoxelShape SMALL_SHAPE = model("small");
     private static final VoxelShape LARGE_LOWER_SHAPE = model("large_lower");
     private static final VoxelShape LARGE_UPPER_SHAPE = model("large_upper");
     // Retain the former culling envelope. A narrower interactive flue should not reveal or hide neighbour faces.
-    private static final VoxelShape UPPER_CULLING = VoxelShapes.union(
-            Block.createCuboidShape(15.75, 0, 0, 16, 16, 16), Block.createCuboidShape(0, 0, 0, .25, 16, 16),
-            Block.createCuboidShape(0, 0, 15.75, 16, 16, 16), Block.createCuboidShape(0, 0, 0, 16, 16, .25));
-    private static final VoxelShape BASE_CULLING = VoxelShapes.union(UPPER_CULLING,
-            Block.createCuboidShape(-2, 0, -2, 16, 2, .25), Block.createCuboidShape(0, 0, 15.75, 18, 2, 18),
-            Block.createCuboidShape(15.75, 0, -2, 18, 2, 16), Block.createCuboidShape(-2, 0, 0, .25, 2, 18));
+    private static final VoxelShape UPPER_CULLING = Shapes.or(
+            Block.box(15.75, 0, 0, 16, 16, 16), Block.box(0, 0, 0, .25, 16, 16),
+            Block.box(0, 0, 15.75, 16, 16, 16), Block.box(0, 0, 0, 16, 16, .25));
+    private static final VoxelShape BASE_CULLING = Shapes.or(UPPER_CULLING,
+            Block.box(-2, 0, -2, 16, 2, .25), Block.box(0, 0, 15.75, 18, 2, 18),
+            Block.box(15.75, 0, -2, 18, 2, 16), Block.box(-2, 0, 0, .25, 2, 18));
 
-    public ChimneyBlock(Settings settings) {
-        super(settings);
-        this.setDefaultState(this.stateManager.getDefaultState().with(PART, ChimneyPart.SMALL));
+    public ChimneyBlock(Properties properties) {
+        super(properties);
+        this.registerDefaultState(this.stateDefinition.any().setValue(PART, ChimneyPart.SMALL));
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(PART);
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        return this.getDefaultState().with(PART, getPartFor(ctx.getWorld(), ctx.getBlockPos()));
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        return this.defaultBlockState().setValue(PART, getPartFor(ctx.getLevel(), ctx.getClickedPos()));
     }
 
     @Override
-    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
+    public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
         BlockState updated = recompute(state, world, pos);
         if (updated != state) {
-            world.setBlockState(pos, updated, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+            world.setBlock(pos, updated, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
         }
-        updateNeighbor(world, pos.up());
-        updateNeighbor(world, pos.down());
+        neighborChanged(world, pos.above());
+        neighborChanged(world, pos.below());
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(
-            BlockState state,
-            Direction direction,
-            BlockState neighborState,
-            WorldAccess world,
-            BlockPos pos,
-            BlockPos neighborPos
-    ) {
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
         if (direction.getAxis() != Direction.Axis.Y) {
             return state;
         }
@@ -74,49 +69,50 @@ public class ChimneyBlock extends Block implements ClusterRebuildableBlock {
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        if (!state.isOf(newState.getBlock())) {
-            updateNeighbor(world, pos.up());
-            updateNeighbor(world, pos.down());
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        if (!state.is(newState.getBlock())) {
+            neighborChanged(world, pos.above());
+            neighborChanged(world, pos.below());
         }
-        super.onStateReplaced(state, world, pos, newState, moved);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return VoxelShapes.empty();
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return Shapes.empty();
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return shapeFor(state);
     }
 
-    @Override public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
-        return state.get(PART) == ChimneyPart.LARGE_UPPER ? UPPER_CULLING : BASE_CULLING;
+    @Override public VoxelShape getOcclusionShape(BlockState state) {
+        return state.getValue(PART) == ChimneyPart.LARGE_UPPER ? UPPER_CULLING : BASE_CULLING;
     }
 
-    private void updateNeighbor(World world, BlockPos pos) {
+    private void neighborChanged(Level world, BlockPos pos) {
         BlockState state = world.getBlockState(pos);
-        if (!state.isOf(this)) {
+        if (!state.is(this)) {
             return;
         }
 
         BlockState updated = recompute(state, world, pos);
         if (updated != state) {
-            world.setBlockState(pos, updated, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+            world.setBlock(pos, updated, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
         }
     }
 
-    private BlockState recompute(BlockState state, WorldAccess world, BlockPos pos) {
+    private BlockState recompute(BlockState state, net.minecraft.world.level.LevelReader world, BlockPos pos) {
         ChimneyPart part = getPartFor(world, pos);
-        return state.get(PART) == part ? state : state.with(PART, part);
+        return state.getValue(PART) == part ? state : state.setValue(PART, part);
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this)) {
+        if (!seedState.is(this)) {
             return ClusterRecalcResult.none();
         }
 
@@ -130,14 +126,14 @@ public class ChimneyBlock extends Block implements ClusterRebuildableBlock {
         }
 
         for (BlockPos pos : component) {
-            updateNeighbor(world, pos);
+            neighborChanged(world, pos);
         }
         return new ClusterRecalcResult(component, true);
     }
 
-    private ChimneyPart getPartFor(WorldAccess world, BlockPos pos) {
-        boolean sameBelow = world.getBlockState(pos.down()).isOf(this);
-        boolean sameAbove = world.getBlockState(pos.up()).isOf(this);
+    private ChimneyPart getPartFor(net.minecraft.world.level.LevelReader world, BlockPos pos) {
+        boolean sameBelow = world.getBlockState(pos.below()).is(this);
+        boolean sameAbove = world.getBlockState(pos.above()).is(this);
 
         if (sameBelow) {
             return ChimneyPart.LARGE_UPPER;
@@ -148,21 +144,21 @@ public class ChimneyBlock extends Block implements ClusterRebuildableBlock {
         return ChimneyPart.SMALL;
     }
 
-    private Set<BlockPos> collectVerticalComponent(WorldAccess world, BlockPos seed) {
+    private Set<BlockPos> collectVerticalComponent(LevelAccessor world, BlockPos seed) {
         Set<BlockPos> component = new LinkedHashSet<>();
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this)) {
+        if (!seedState.is(this)) {
             return component;
         }
 
         BlockPos bottom = seed;
-        while (ClusterRecalcSafety.getBlockState(world, bottom.down()).isOf(this)) {
-            bottom = bottom.down();
+        while (ClusterRecalcSafety.getBlockState(world, bottom.below()).is(this)) {
+            bottom = bottom.below();
         }
 
         for (BlockPos current = bottom;
-             ClusterRecalcSafety.getBlockState(world, current).isOf(this);
-             current = current.up()) {
+             ClusterRecalcSafety.getBlockState(world, current).is(this);
+             current = current.above()) {
             if (!ClusterRecalcSafety.claim(current)) {
                 break;
             }
@@ -173,14 +169,14 @@ public class ChimneyBlock extends Block implements ClusterRebuildableBlock {
     }
 
     private VoxelShape shapeFor(BlockState state) {
-        return switch (state.get(PART)) {
+        return switch (state.getValue(PART)) {
             case SMALL -> SMALL_SHAPE;
             case LARGE_LOWER -> LARGE_LOWER_SHAPE;
             case LARGE_UPPER -> LARGE_UPPER_SHAPE;
         };
     }
 
-    public enum ChimneyPart implements StringIdentifiable {
+    public enum ChimneyPart implements StringRepresentable {
         SMALL("small"),
         LARGE_LOWER("large_lower"),
         LARGE_UPPER("large_upper");
@@ -192,7 +188,7 @@ public class ChimneyBlock extends Block implements ClusterRebuildableBlock {
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return this.name;
         }
 

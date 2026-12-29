@@ -6,11 +6,10 @@ import com.oliver.erydon.block.GlazingSlopeGeometry;
 import com.oliver.erydon.block.GlazingSlopeGeometry.Profile;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.client.util.SpriteIdentifier;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.resources.Identifier;
 
 import java.io.IOException;
 import java.util.EnumMap;
@@ -23,6 +22,7 @@ import java.util.concurrent.Executor;
 public final class GlazingSlopeModelLoadingPlugin implements PreparableModelLoadingPlugin<Map<Profile, GlazingSlopeGeometry.Template>> {
     private record Material(Profile profile, String finish) { }
     private static final Map<String, Material> MATERIALS = materials();
+    static boolean hasModel(String path) { return MATERIALS.containsKey(path); }
 
     private static Map<String, Material> materials() {
         Map<String, Material> materials = new HashMap<>();
@@ -44,8 +44,8 @@ public final class GlazingSlopeModelLoadingPlugin implements PreparableModelLoad
                     case SHALLOW_LOWER -> "shallow_slope/glazing_slope_shallow_lower_straight";
                     case SHALLOW_UPPER -> "shallow_slope/glazing_slope_shallow_upper_straight";
                 };
-                Identifier id = Identifier.of(Erydon.MOD_ID, "models/block/glazing/" + path + ".json");
-                try (var reader = resources.getResource(id).orElseThrow(() -> new IOException("Missing glazing parent: " + id)).getReader()) {
+                Identifier id = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "models/block/glazing/" + path + ".json");
+                try (var reader = resources.getResource(id).orElseThrow(() -> new IOException("Missing glazing parent: " + id)).openAsReader()) {
                     templates.put(profile, GlazingSlopeGeometry.parse(JsonParser.parseReader(reader).getAsJsonObject()));
                 } catch (IOException | RuntimeException exception) {
                     throw new IllegalStateException("Cannot load glazing parent " + id, exception);
@@ -55,20 +55,20 @@ public final class GlazingSlopeModelLoadingPlugin implements PreparableModelLoad
         }, executor);
     }
 
-    @Override public void onInitializeModelLoader(Map<Profile, GlazingSlopeGeometry.Template> templates, ModelLoadingPlugin.Context context) {
+    @Override public void initialize(Map<Profile, GlazingSlopeGeometry.Template> templates, ModelLoadingPlugin.Context context) {
         Map<String, GlazingSlopeBakedModel> wrappers = new HashMap<>();
-        context.modifyModelAfterBake().register((model, modification) -> {
-            ModelIdentifier id = modification.topLevelId();
+        context.modifyBlockModelAfterBake().register((nativeModel, modification) -> {
+            if (!BlockModelId.owned(modification.state())) return nativeModel;
+            ErydonModel model = ErydonModel.of(nativeModel);
+            BlockModelId id = BlockModelId.of(modification.state());
             if (model == null || id == null
                     || !Erydon.MOD_ID.equals(id.id().getNamespace())) return model;
             Material material = MATERIALS.get(id.id().getPath());
             if (material == null) return model;
             String key = id.id().getPath() + ("inventory".equals(id.variant()) ? "/item" : "/placed");
             return wrappers.computeIfAbsent(key, ignored -> new GlazingSlopeBakedModel(model, material.profile, templates.get(material.profile),
-                    modification.textureGetter().apply(new SpriteIdentifier(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE,
-                            Identifier.of(Erydon.MOD_ID, "block/glazing_" + material.finish))),
-                    modification.textureGetter().apply(new SpriteIdentifier(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE,
-                            Identifier.of(Erydon.MOD_ID, "block/lead_black")))));
+                    modification.baker().materials().get(new net.minecraft.client.resources.model.sprite.Material(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "block/glazing_" + material.finish)), id.id()::toString).sprite(),
+                    modification.baker().materials().get(new net.minecraft.client.resources.model.sprite.Material(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "block/lead_black")), id.id()::toString).sprite()));
         });
     }
 }

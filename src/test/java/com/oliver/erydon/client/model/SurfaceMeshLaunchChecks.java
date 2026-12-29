@@ -1,19 +1,15 @@
 package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonParser;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.BasicBakedModel;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import net.minecraft.client.resources.model.cuboid.CuboidModel;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import org.joml.Vector3f;
 
 import java.io.IOException;
@@ -38,13 +34,13 @@ final class SurfaceMeshLaunchChecks {
             byte[] bytes = resource(path);
             require(PlanarMeshFace.matches(plan, bytes), "Stale mesh " + path);
             var template = SurfaceMeshes.Template.parse(plan);
-            var model = JsonUnbakedModel.deserialize(new String(bytes, StandardCharsets.UTF_8));
+            var model = TestModelBaker.read(new String(bytes, StandardCharsets.UTF_8));
             regions += template.regions().size();
             for (int width : new int[]{16, 32, 64}) {
-                var id = Identifier.of("erydon", "surface_probe_" + width);
-                try (var contents = new SpriteContents(id, new SpriteDimensions(width, width),
-                        new NativeImage(width, width, false), net.minecraft.resource.metadata.ResourceMetadata.NONE)) {
-                    var sprite = new Sprite(id, contents, 512, 512, width, 2 * width) { };
+                var id = Identifier.fromNamespaceAndPath("erydon", "surface_probe_" + width);
+                try (var contents = new SpriteContents(id, new FrameSize(width, width),
+                        new NativeImage(width, width, false))) {
+                    var sprite = new TextureAtlasSprite(id, contents, 512, 512, width, 2 * width, 0) { };
                     verify(path, template, model, sprite, id);
                 }
             }
@@ -60,30 +56,30 @@ final class SurfaceMeshLaunchChecks {
         }
     }
 
-    private static void verify(String path, SurfaceMeshes.Template template, JsonUnbakedModel model,
-                               Sprite sprite, Identifier id) {
-        var factory = new BakedQuadFactory();
-        Map<Direction, List<BakedQuad>> buckets = new HashMap<>();
+    private static void verify(String path, SurfaceMeshes.Template template, ArchitecturalModel model,
+                               TextureAtlasSprite sprite, Identifier id) {
+
+        Map<Direction, List<GeometryQuad>> buckets = new HashMap<>();
         buckets.put(null, new ArrayList<>());
         for (var side : Direction.values()) buckets.put(side, new ArrayList<>());
-        var originals = new BakedQuad[model.getElements().size() * 6];
+        var originals = new GeometryQuad[model.getElements().size() * 6];
         var culls = new Direction[originals.length];
         int elementIndex = 0;
         for (var element : model.getElements()) {
-            for (var face : element.faces.entrySet()) {
-                var quad = factory.bake(element.from, element.to, face.getValue(), sprite, face.getKey(),
-                        ModelRotation.X0_Y0, element.rotation, element.shade);
+            for (var face : element.faces().entrySet()) {
+                var quad = model.bake(element.from(), element.to(), face.getValue(), sprite, face.getKey(),
+                        BlockModelRotation.IDENTITY, element.rotation(), element.shadeDirectionOverride());
                 int address = 6 * elementIndex + face.getKey().ordinal();
                 originals[address] = quad;
-                culls[address] = face.getValue().cullFace();
+                culls[address] = face.getValue().cullForDirection();
                 buckets.get(culls[address]).add(quad);
             }
             elementIndex++;
         }
         var general = buckets.remove(null);
-        BakedModel vanilla = new BasicBakedModel(general, buckets, true, true, true, sprite, null, null);
+        ErydonModel vanilla = new SimpleBakedModel(general, buckets, true, true, true, sprite, null, null);
         var fitted = template.bind(vanilla, model);
-        require(fitted != vanilla && fitted.getParticleSprite() == sprite, "Did not bind " + path);
+        require(fitted != vanilla && fitted.getParticleIcon() == sprite, "Did not bind " + path);
 
         var selected = new boolean[originals.length];
         for (var region : template.regions()) {
@@ -92,11 +88,11 @@ final class SurfaceMeshLaunchChecks {
                 selected[index] = true;
             }
         }
-        var random = Random.create(0);
+        var getRandom = RandomSource.create(0);
         var sides = new ArrayList<>(buckets.keySet());
         sides.add(null);
         for (Direction side : sides) {
-            List<BakedQuad> actual = fitted.getQuads(null, side, random);
+            List<GeometryQuad> actual = fitted.getQuads(null, side, getRandom);
             int index = 0;
             for (int i = 0; i < originals.length; i++) {
                 if (originals[i] != null && !selected[i] && culls[i] == side) {
@@ -105,8 +101,8 @@ final class SurfaceMeshLaunchChecks {
                     if (move == null) {
                         require(kept == originals[i], "Untouched face changed in " + path);
                     } else {
-                        var before = originals[i].getVertexData();
-                        var after = kept.getVertexData();
+                        var before = originals[i].getVertices();
+                        var after = kept.getVertices();
                         for (int at = 0; at < 32; at++) {
                             boolean hit = at % 8 == move.axis()
                                     && Math.abs(Float.intBitsToFloat(before[at]) - move.from()) <= 1e-6F;
@@ -127,14 +123,14 @@ final class SurfaceMeshLaunchChecks {
                 }
                 for (var piece : region.pieces()) {
                     var quad = actual.get(index++);
-                    require(quad.getSprite() == sprite && quad.getFace() == piece.direction(), "Wrong material or face " + path);
+                    require(quad.getSprite() == sprite && quad.direction() == piece.direction(), "Wrong material or face " + path);
                     var winding = normal(quad);
                     require(winding.isFinite() && (!planar || winding.dot(normal) > 0.999F), "Reversed mesh winding " + path);
-                    int[] data = quad.getVertexData();
+                    int[] data = quad.getVertices();
                     for (int at = 0; at < 32; at += 8) {
                         float u = Float.intBitsToFloat(data[at + 4]), v = Float.intBitsToFloat(data[at + 5]);
-                        require(u >= sprite.getMinU() - 1e-6F && u <= sprite.getMaxU() + 1e-6F
-                                && v >= sprite.getMinV() - 1e-6F && v <= sprite.getMaxV() + 1e-6F,
+                        require(u >= sprite.getU0() - 1e-6F && u <= sprite.getU1() + 1e-6F
+                                && v >= sprite.getV0() - 1e-6F && v <= sprite.getV1() + 1e-6F,
                                 "Mesh UV left its sprite in " + path);
                         int packed = data[at + 7];
                         var stored = new Vector3f((byte) packed, (byte) (packed >> 8), (byte) (packed >> 16));
@@ -149,8 +145,8 @@ final class SurfaceMeshLaunchChecks {
         require(template.bind(vanilla, model) == vanilla, "Changed bake lost its fallback " + path);
     }
 
-    private static Vector3f normal(BakedQuad quad) {
-        int[] data = quad.getVertexData();
+    private static Vector3f normal(GeometryQuad quad) {
+        int[] data = quad.getVertices();
         var a = point(data, 0);
         return point(data, 8).sub(a).cross(point(data, 16).sub(a)).normalize();
     }

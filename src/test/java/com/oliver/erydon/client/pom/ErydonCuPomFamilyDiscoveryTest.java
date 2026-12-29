@@ -2,12 +2,12 @@ package com.oliver.erydon.client.pom;
 
 import static com.oliver.erydon.client.TestResourcePacks.info;
 
-import net.minecraft.resource.DirectoryResourcePack;
-import net.minecraft.resource.LifecycledResourceManagerImpl;
-import net.minecraft.resource.ResourcePack;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.resource.ZipResourcePack;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.packs.PathPackResources;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.FilePackResources;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -95,15 +95,25 @@ class ErydonCuPomFamilyDiscoveryTest {
     }
 
     private static void verifyTiledStockBanks(Path pack) throws IOException {
-        var packs = new ArrayList<ResourcePack>();
-        packs.add(new DirectoryResourcePack(info("erydon-native"), Path.of("src/main/resources")));
-        if (pack != null) packs.add(new ZipResourcePack.ZipBackedFactory(pack).open(info(pack.getFileName().toString())));
-        try (var resources = new LifecycledResourceManagerImpl(ResourceType.CLIENT_RESOURCES, packs)) {
+        var packs = new ArrayList<PackResources>();
+        packs.add(new PathPackResources(info("erydon-native"), Path.of("src/main/resources")));
+        if (pack != null) {
+            var opener = new FilePackResources.FileResourcesSupplier(pack);
+            var profile = net.minecraft.server.packs.repository.Pack.readMetaAndCreate(
+                    info(pack.getFileName().toString()), opener, PackType.CLIENT_RESOURCES,
+                    new net.minecraft.server.packs.PackSelectionConfig(false,
+                            net.minecraft.server.packs.repository.Pack.Position.TOP, false));
+            if (profile == null) throw new IOException("Could not read pack metadata from " + pack);
+            try (var resources = profile.open()) {
+                resources.forEachOrdered(packs::add);
+            }
+        }
+        try (var resources = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, packs)) {
             Set<Identifier> expected = new HashSet<>();
-            for (var rule : resources.findResources("synapheia/erydon",
+            for (var rule : resources.listResources("synapheia/erydon",
                     id -> id.getPath().contains("_tiled/") && id.getPath().endsWith(".properties")).values()) {
                 var properties = new Properties();
-                try (var input = rule.getInputStream()) {
+                try (var input = rule.open()) {
                     properties.load(input);
                 }
                 for (String tile : properties.getProperty("tiles").split("\\s+")) {
@@ -123,7 +133,7 @@ class ErydonCuPomFamilyDiscoveryTest {
     }
 
     private static Identifier id(String path) {
-        return Identifier.of("minecraft", path);
+        return Identifier.fromNamespaceAndPath("minecraft", path);
     }
 
     private static byte[] bytes(String value) {

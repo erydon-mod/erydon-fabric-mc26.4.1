@@ -3,19 +3,18 @@ package com.oliver.erydon.client.model;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.client.model.SpiralStairCtmGeometry.Vertex;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelBakeSettings;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.AffineTransformation;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.resources.model.cuboid.FaceBakery;
+import net.minecraft.client.renderer.block.dispatch.ModelState;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import net.minecraft.client.resources.model.cuboid.CuboidModel;
+import net.minecraft.server.packs.resources.ResourceMetadata;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
+import com.mojang.math.Transformation;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStreamReader;
@@ -44,9 +43,9 @@ final class TiledStairGroutAlignmentTest {
         }
         for (int size : new int[]{16, 32, 64}) {
             try (var stoneContents = contents("stone", size); var groutContents = contents("grout", size)) {
-                Identifier atlas = Identifier.of("erydon", "tiled_alignment_atlas");
-                Sprite stone = new Sprite(atlas, stoneContents, 512, 512, 64, 128) { };
-                Sprite grout = new Sprite(atlas, groutContents, 512, 512, 256, 320) { };
+                Identifier atlas = Identifier.fromNamespaceAndPath("erydon", "tiled_alignment_atlas");
+                TextureAtlasSprite stone = new TextureAtlasSprite(atlas, stoneContents, 512, 512, 64, 128, 0) { };
+                TextureAtlasSprite grout = new TextureAtlasSprite(atlas, groutContents, 512, 512, 256, 320, 0) { };
                 double width = (size == 16 ? 1.0 : 2.0) / size;
                 verifyModel("cube", cube, stone, grout, width);
                 for (JsonObject variants : stairs) {
@@ -59,30 +58,30 @@ final class TiledStairGroutAlignmentTest {
     }
 
     private static void verifyModel(String label, JsonObject definition,
-                                    Sprite stone, Sprite grout, double width) throws Exception {
-        Identifier id = Identifier.of(definition.get("model").getAsString());
-        ModelBakeSettings settings = settings(definition);
-        var factory = new BakedQuadFactory();
-        JsonUnbakedModel model = inheritedGeometry(id);
+                                    TextureAtlasSprite stone, TextureAtlasSprite grout, double width) throws Exception {
+        Identifier id = Identifier.parse(definition.get("model").getAsString());
+        ModelState properties = properties(definition);
+        var factory = new FaceBakery();
+        ArchitecturalModel model = inheritedGeometry(id);
         assertFalse(model.getElements().isEmpty(), id::toString);
         for (var element : model.getElements()) {
-            for (var face : element.faces.entrySet()) {
-                BakedQuad source = factory.bake(element.from, element.to, face.getValue(), stone, face.getKey(),
-                        settings, element.rotation, element.shade);
-                verifyFace(id + " " + label + " " + source.getFace(), source, grout, width);
+            for (var face : element.faces().entrySet()) {
+                GeometryQuad source = model.bake(element.from(), element.to(), face.getValue(), stone, face.getKey(),
+                        properties, element.rotation(), element.shadeDirectionOverride());
+                verifyFace(id + " " + label + " " + source.direction(), source, grout, width);
             }
         }
     }
 
-    private static JsonUnbakedModel inheritedGeometry(Identifier id) throws Exception {
+    private static ArchitecturalModel inheritedGeometry(Identifier id) throws Exception {
         JsonObject json = readJson("assets/" + id.getNamespace() + "/models/" + id.getPath() + ".json");
-        if (json.has("elements")) return JsonUnbakedModel.deserialize(json.toString());
+        if (json.has("elements")) return TestModelBaker.read(json.toString());
         assertTrue(json.has("parent"), id::toString);
-        return inheritedGeometry(Identifier.of(json.get("parent").getAsString()));
+        return inheritedGeometry(Identifier.parse(json.get("parent").getAsString()));
     }
 
-    private static void verifyFace(String label, BakedQuad source, Sprite grout, double width) {
-        Direction face = source.getFace();
+    private static void verifyFace(String label, GeometryQuad source, TextureAtlasSprite grout, double width) {
+        Direction face = source.direction();
         List<Vertex> vertices = vertices(source);
         var fragments = SpiralStairCtmGeometry.split(face, vertices);
         assertFalse(fragments.isEmpty(), label);
@@ -92,7 +91,7 @@ final class TiledStairGroutAlignmentTest {
             default -> 0;
         };
 
-        var preview = new ArrayList<BakedQuad>();
+        var preview = new ArrayList<GeometryQuad>();
         SynapheiaGroutPreviewModel.appendGrout(source, grout, preview);
         var previewPieces = preview.stream().map(quad -> new SynapheiaGrout.Piece(
                 vertices(quad), quad.getSprite() == grout)).toList();
@@ -101,7 +100,7 @@ final class TiledStairGroutAlignmentTest {
             var cell = new SynapheiaCellGeometry.Cell(fragment.cellS(), fragment.cellT());
             var projected = fragment.spriteVertices(face);
             Bounds sourceBounds = bounds(projected, face, cell);
-            var partition = SynapheiaGrout.partition(projected, source.getSprite().getContents().getWidth(), face, true);
+            var partition = SynapheiaGrout.partition(projected, source.getSprite().contents().width(), face, true);
             assertEquals(expectedOrientation, partition.orientation(), label);
             verifyPieces("Placed " + label, partition.pieces(), face, cell, sourceBounds, width);
 
@@ -158,9 +157,9 @@ final class TiledStairGroutAlignmentTest {
         }
     }
 
-    private static List<Vertex> vertices(BakedQuad quad) {
+    private static List<Vertex> vertices(GeometryQuad quad) {
         var vertices = new ArrayList<Vertex>(4);
-        int[] data = quad.getVertexData();
+        int[] data = quad.getVertices();
         for (int i = 0; i < 32; i += 8) {
             vertices.add(new Vertex(Float.intBitsToFloat(data[i]), Float.intBitsToFloat(data[i + 1]),
                     Float.intBitsToFloat(data[i + 2]), data[i + 3], data[i + 6], false, 0, 0, 0));
@@ -168,24 +167,16 @@ final class TiledStairGroutAlignmentTest {
         return vertices;
     }
 
-    private static ModelBakeSettings settings(JsonObject definition) {
-        ModelRotation rotation = ModelRotation.get(definition.has("x") ? definition.get("x").getAsInt() : 0,
-                definition.has("y") ? definition.get("y").getAsInt() : 0);
-        boolean uvlock = definition.has("uvlock") && definition.get("uvlock").getAsBoolean();
-        return new ModelBakeSettings() {
-            @Override public AffineTransformation getRotation() {
-                return rotation.getRotation();
-            }
-
-            @Override public boolean isUvLocked() {
-                return uvlock;
-            }
-        };
+    private static ModelState properties(JsonObject definition) {
+        var x = com.mojang.math.Quadrant.parseJson(definition.has("x") ? definition.get("x").getAsInt() : 0);
+        var y = com.mojang.math.Quadrant.parseJson(definition.has("y") ? definition.get("y").getAsInt() : 0);
+        var rotation = BlockModelRotation.get(com.mojang.math.Quadrant.fromXYAngles(x, y));
+        return definition.has("uvlock") && definition.get("uvlock").getAsBoolean() ? rotation.withUvLock() : rotation;
     }
 
     private static SpriteContents contents(String name, int size) {
-        return new SpriteContents(Identifier.of("erydon", "tiled_alignment_" + name),
-                new SpriteDimensions(size, size), new NativeImage(size, size, false), ResourceMetadata.NONE);
+        return new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "tiled_alignment_" + name),
+                new FrameSize(size, size), new NativeImage(size, size, false));
     }
 
     private static JsonObject readJson(String path) throws Exception {

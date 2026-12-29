@@ -1,13 +1,14 @@
 package com.oliver.erydon.client.model;
 
 import com.sun.management.ThreadMXBean;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.impl.client.indigo.renderer.mesh.EncodingFormat;
 import net.fabricmc.fabric.impl.client.indigo.renderer.mesh.MutableQuadViewImpl;
-import net.minecraft.client.texture.Sprite;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.sprite.Material;
 
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
@@ -20,8 +21,9 @@ final class DoubleColumnNativeEmissionBenchmark {
     private static volatile long blackhole;
     private DoubleColumnNativeEmissionBenchmark() { }
 
-    static void run(Map<String,DoubleColumnMeshGeometry.Template> templates, Sprite sprite) {
-        var renderer=RendererAccess.INSTANCE.getRenderer();
+    static void run(Map<String,DoubleColumnMeshGeometry.Template> templates, TextureAtlasSprite sprite) {
+        var renderer=Renderer.get();
+        var material = new Material.Baked(sprite, false);
         long allAtlasPayload=0;
         for(String suffix:DoubleColumnMeshBaker.SUFFIXES) {
             List<Mesh> shared=new ArrayList<>(),atlas=new ArrayList<>();
@@ -31,22 +33,22 @@ final class DoubleColumnNativeEmissionBenchmark {
                 if(shaft&&!suffix.equals("pillar"))continue;
                 for(int layer=0;layer<(shaft?1:2);layer++)for(int x=0;x<2;x++)for(int z=0;z<2;z++) {
                     Mesh original=geometry.cell(renderer,shaft,layer,x,z).mesh();
-                    var builder=renderer.meshBuilder();QuadEmitter out=builder.getEmitter();
-                    original.forEach(quad->{out.copyFrom(quad).spriteBake(sprite,MutableQuadView.BAKE_NORMALIZED).emit();});
-                    Mesh textured=builder.build();
+                    var builder=renderer.mutableMesh();QuadEmitter out=builder.emitter();
+                    original.forEach(quad->{out.copyFrom(quad).materialBake(material,MutableQuadView.BAKE_NORMALIZED).emit();});
+                    Mesh textured=builder.immutableCopy();
                     shared.add(original);atlas.add(textured);
                 }
             }
-            ReplayEmitter sourceReceiver=new ReplayEmitter(sprite,true),atlasReceiver=new ReplayEmitter(sprite,false);
+            ReplayEmitter sourceReceiver=new ReplayEmitter(material,true),atlasReceiver=new ReplayEmitter(material,false);
             replay(shared,sourceReceiver,1);replay(atlas,atlasReceiver,1);
             if(sourceReceiver.checksum!=atlasReceiver.checksum||sourceReceiver.quads!=atlasReceiver.quads)
                 throw new AssertionError("Native atlas-cache candidate changed encoded quad replay: "+suffix);
             long payload=sourceReceiver.quads*EncodingFormat.TOTAL_STRIDE*Integer.BYTES;
             allAtlasPayload+=payload;
-            var joinedBuilder=renderer.meshBuilder();QuadEmitter joinedOut=joinedBuilder.getEmitter();
+            var joinedBuilder=renderer.mutableMesh();QuadEmitter joinedOut=joinedBuilder.emitter();
             for(Mesh cell:atlas)cell.forEach(quad->joinedOut.copyFrom(quad).emit());
-            List<Mesh> joined=List.of(joinedBuilder.build());
-            ReplayEmitter joinedReceiver=new ReplayEmitter(sprite,false);
+            List<Mesh> joined=List.of(joinedBuilder.immutableCopy());
+            ReplayEmitter joinedReceiver=new ReplayEmitter(material,false);
             replay(joined,joinedReceiver,1);
             if(joinedReceiver.checksum!=atlasReceiver.checksum||joinedReceiver.quads!=atlasReceiver.quads)
                 throw new AssertionError("Joined replay control changed encoded quads: "+suffix);
@@ -100,15 +102,15 @@ final class DoubleColumnNativeEmissionBenchmark {
     }
     /** Real Indigo mutable emitter; reuses its buffer and never allocates an output mesh per replay. */
     private static final class ReplayEmitter extends MutableQuadViewImpl {
-        private final Sprite sprite;
+        private final Material.Baked material;
         private final boolean bakeSprite;
         private long checksum,quads;
-        ReplayEmitter(Sprite sprite,boolean bakeSprite) {
-            this.sprite=sprite;this.bakeSprite=bakeSprite;
+        ReplayEmitter(Material.Baked material,boolean bakeSprite) {
+            this.material=material;this.bakeSprite=bakeSprite;
             data=new int[EncodingFormat.TOTAL_STRIDE];clear();
         }
         @Override public void emitDirectly() {
-            if(bakeSprite)spriteBake(sprite,MutableQuadView.BAKE_NORMALIZED);
+            if(bakeSprite)materialBake(material,MutableQuadView.BAKE_NORMALIZED);
             // Read the complete encoded quad, including positions, UVs, normals, tags and material.
             for(int value:data)checksum=checksum*31+value;
             quads++;

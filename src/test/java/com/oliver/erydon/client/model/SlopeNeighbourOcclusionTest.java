@@ -1,19 +1,17 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.*;
-import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import org.junit.jupiter.api.Test;
 
 import java.awt.geom.Area;
@@ -59,9 +57,9 @@ class SlopeNeighbourOcclusionTest {
         assertTrue(SlopeNeighbourOcclusion.transform(63).transform(invalid.view()));
         for (Direction face : List.of(Direction.UP, Direction.DOWN)) {
             Quad outset = boundary(face);
-            for (float[] v : outset.vertices) v[1] += face.getOffsetY() * 0.0005F;
+            for (float[] v : outset.vertices) v[1] += face.getStepY() * 0.0005F;
             assertFalse(SlopeNeighbourOcclusion.transform(bit(face)).transform(outset.view()));
-            for (float[] v : outset.vertices) v[1] += face.getOffsetY() * 0.0001F;
+            for (float[] v : outset.vertices) v[1] += face.getStepY() * 0.0001F;
             assertTrue(SlopeNeighbourOcclusion.transform(63).transform(outset.view()));
         }
         for (int mask = 0; mask < 64; mask++) {
@@ -139,55 +137,53 @@ class SlopeNeighbourOcclusionTest {
     // Invoked only by the bootstrap launch probe, never by plain JUnit.
     static void runNeighbourChecks() {
         BlockPos pos = new BlockPos(17, 80, -23);
-        Block upper = new ShallowSlopeBlock(settings(), ShallowSlopeBlock.Variant.UPPER);
-        BlockState source = upper.getDefaultState().with(ShallowSlopeBlock.FACING, Direction.EAST);
-        for (BlockState neighbour : List.of(Blocks.AIR.getDefaultState(), Blocks.GLASS.getDefaultState(),
-                Blocks.STONE_SLAB.getDefaultState(), Blocks.OAK_LEAVES.getDefaultState())) {
+        Block upper = new ShallowSlopeBlock(properties(), ShallowSlopeBlock.Variant.UPPER);
+        BlockState source = upper.defaultBlockState().setValue(ShallowSlopeBlock.FACING, Direction.EAST);
+        for (BlockState neighbour : List.of(Blocks.AIR.defaultBlockState(), Blocks.GLASS.defaultBlockState(),
+                Blocks.STONE_SLAB.defaultBlockState(), Blocks.OAK_LEAVES.defaultBlockState())) {
             assertEquals(0, SlopeNeighbourOcclusion.occludedNeighbourMask(view(pos, neighbour), source, pos));
         }
-        assertEquals(63, SlopeNeighbourOcclusion.occludedNeighbourMask(view(pos, Blocks.STONE.getDefaultState()), source, pos));
+        assertEquals(63, SlopeNeighbourOcclusion.occludedNeighbourMask(view(pos, Blocks.STONE.defaultBlockState()), source, pos));
         Capture untouched = new Capture();
-        assertFalse(SlopeNeighbourOcclusion.push(view(pos, Blocks.AIR.getDefaultState()), source, pos, untouched.context()));
+        assertFalse(SlopeNeighbourOcclusion.push(view(pos, Blocks.AIR.defaultBlockState()), source, pos, untouched.context()));
         assertEquals(0, untouched.transforms.size());
         int cases = 0;
-        for (BlockHalf half : BlockHalf.values()) for (Direction facing : Direction.Type.HORIZONTAL) {
-            BlockState state = upper.getDefaultState().with(ShallowSlopeBlock.HALF, half).with(ShallowSlopeBlock.FACING, facing);
+        for (Half half : Half.values()) for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockState state = upper.defaultBlockState().setValue(ShallowSlopeBlock.HALF, half).setValue(ShallowSlopeBlock.FACING, facing);
             Direction lateral = facing.getAxis() == Direction.Axis.X ? Direction.NORTH : Direction.WEST;
             assertEquals(bit(lateral) | bit(lateral.getOpposite()), mask(pos, state));
             assertEquals(0, SlopeNeighbourOcclusion.occludedNeighbourMask(view(pos,
-                    state.with(ShallowSlopeBlock.HALF, half == BlockHalf.TOP ? BlockHalf.BOTTOM : BlockHalf.TOP)), state, pos));
-            assertEquals(0, mask(pos, state.with(ShallowSlopeBlock.SHAPE, ShallowSlopeBlock.SlopeShape.INNER_LEFT)));
+                    state.setValue(ShallowSlopeBlock.HALF, half == Half.TOP ? Half.BOTTOM : Half.TOP)), state, pos));
+            assertEquals(0, mask(pos, state.setValue(ShallowSlopeBlock.SHAPE, ShallowSlopeBlock.SlopeShape.INNER_LEFT)));
             cases++;
         }
-        for (Block block : List.of(new SlopeVerticalBlock(settings()), new SlopeVerticalShallowBroadBlock(settings()),
-                new SlopeVerticalShallowNarrowBlock(settings()))) {
-            for (BlockState state : block.getStateManager().getStates()) {
+        for (Block block : List.of(new SlopeVerticalBlock(properties()), new SlopeVerticalShallowBroadBlock(properties()),
+                new SlopeVerticalShallowNarrowBlock(properties()))) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 assertEquals(bit(Direction.UP) | bit(Direction.DOWN), mask(pos, state));
                 cases++;
             }
         }
-        for (Block block : List.of(new SlopeBlock(settings()), new ShallowSlopeBlock(settings(), ShallowSlopeBlock.Variant.LOWER),
-                new SlopeSteepBlock(settings(), SlopeSteepBlock.Variant.LOWER), new SlopeSteepBlock(settings(), SlopeSteepBlock.Variant.UPPER))) {
-            for (BlockState state : block.getStateManager().getStates()) assertEquals(0, mask(pos, state));
+        for (Block block : List.of(new SlopeBlock(properties()), new ShallowSlopeBlock(properties(), ShallowSlopeBlock.Variant.LOWER),
+                new SlopeSteepBlock(properties(), SlopeSteepBlock.Variant.LOWER), new SlopeSteepBlock(properties(), SlopeSteepBlock.Variant.UPPER))) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) assertEquals(0, mask(pos, state));
         }
-        BlockState cutout = new ShallowSlopeBlock(settings(), ShallowSlopeBlock.Variant.UPPER).getDefaultState();
-        BlockRenderLayerMap.INSTANCE.putBlock(cutout.getBlock(), RenderLayer.getCutout());
-        assertEquals(0, mask(pos, cutout));
-        BlockRenderLayerMap.INSTANCE.putBlock(cutout.getBlock(), RenderLayer.getTranslucent());
-        assertEquals(0, mask(pos, cutout));
-        BlockState differentMaterial = new ShallowSlopeBlock(settings(), ShallowSlopeBlock.Variant.UPPER).getDefaultState()
-                .with(ShallowSlopeBlock.FACING, Direction.EAST);
+        BlockState cutout = new ShallowSlopeBlock(properties(), ShallowSlopeBlock.Variant.UPPER).defaultBlockState();
+        assertEquals(0, SlopeNeighbourOcclusion.occludedNeighbourMask(view(pos, cutout), cutout, pos, ignored -> com.mojang.blaze3d.platform.Transparency.TRANSPARENT.isOpaque()));
+        assertEquals(0, SlopeNeighbourOcclusion.occludedNeighbourMask(view(pos, cutout), cutout, pos, ignored -> com.mojang.blaze3d.platform.Transparency.TRANSLUCENT.isOpaque()));
+        BlockState differentMaterial = new ShallowSlopeBlock(properties(), ShallowSlopeBlock.Variant.UPPER).defaultBlockState()
+                .setValue(ShallowSlopeBlock.FACING, Direction.EAST);
         assertEquals(0, SlopeNeighbourOcclusion.occludedNeighbourMask(view(pos, differentMaterial), source, pos));
         System.out.println("SLOPE_OCCLUSION_NEIGHBOURS: matchingStates=" + cases + " air/glass/partial/layers/mismatches/fins retained");
     }
 
-    private static AbstractBlock.Settings settings() { return AbstractBlock.Settings.copy(Blocks.STONE).nonOpaque(); }
-    private static int mask(BlockPos pos, BlockState state) { return SlopeNeighbourOcclusion.occludedNeighbourMask(view(pos, state), state, pos); }
+    private static BlockBehaviour.Properties properties() { return BlockBehaviour.Properties.ofFullCopy(Blocks.STONE).setId(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BLOCK, net.minecraft.resources.Identifier.fromNamespaceAndPath("erydon", "slope_fixture"))).noOcclusion(); }
+    private static int mask(BlockPos pos, BlockState state) { return SlopeNeighbourOcclusion.occludedNeighbourMask(view(pos, state), state, pos, ignored -> true); }
     private static int bit(Direction face) { return 1 << face.ordinal(); }
 
-    private static BlockRenderView view(BlockPos centre, BlockState neighbour) {
-        return (BlockRenderView) Proxy.newProxyInstance(SlopeNeighbourOcclusionTest.class.getClassLoader(),
-                new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> {
+    private static BlockAndTintGetter view(BlockPos centre, BlockState neighbour) {
+        return (BlockAndTintGetter) Proxy.newProxyInstance(SlopeNeighbourOcclusionTest.class.getClassLoader(),
+                new Class<?>[]{BlockAndTintGetter.class}, (proxy, method, args) -> {
                     if (method.getName().equals("getBlockState")) {
                         BlockPos actual = (BlockPos) args[0];
                         assertEquals(1, Math.abs(actual.getX() - centre.getX()) + Math.abs(actual.getY() - centre.getY())
@@ -271,7 +267,7 @@ class SlopeNeighbourOcclusionTest {
             };
             System.arraycopy(p, 0, q.vertices[v], 0, 3);
             q.vertices[v][3] = v * 0.173F; q.vertices[v][4] = v * 0.219F;
-            q.vertices[v][5] = face.getOffsetX(); q.vertices[v][6] = face.getOffsetY(); q.vertices[v][7] = face.getOffsetZ();
+            q.vertices[v][5] = face.getStepX(); q.vertices[v][6] = face.getStepY(); q.vertices[v][7] = face.getStepZ();
             q.normals[v] = true; q.colors[v] = 0x12345678 + v; q.lightmaps[v] = 0x00F000A0 + v;
         }
         q.properties.put("nominalFace", face); q.properties.put("cullFace", null);
@@ -319,6 +315,8 @@ class SlopeNeighbourOcclusionTest {
             if (name.equals("hasNormal")) return normals[(int) args[0]];
             if (name.equals("color")) return colors[(int) args[0]];
             if (name.equals("lightmap")) return lightmaps[(int) args[0]];
+            if (name.equals("emissive")) return properties.getOrDefault(name, false);
+            if (name.equals("ambientOcclusion")) return properties.getOrDefault(name, net.fabricmc.fabric.api.util.TriState.DEFAULT);
             if (args == null || args.length == 0) return properties.getOrDefault(name, method.getReturnType() == int.class ? 0 : null);
             throw new AssertionError("Occlusion tried to mutate a quad: " + method);
         }
@@ -338,14 +336,14 @@ class SlopeNeighbourOcclusionTest {
                 for (int i = transforms.size() - 1; i >= 0 && keep; i--) keep = transforms.get(i).transform(data.view());
                 if (keep) quads.add(data.copy()); data = new Quad();
             } else if (name.equals("pos") || name.equals("uv") || name.equals("normal")) {
-                int offset = name.equals("pos") ? 0 : name.equals("uv") ? 3 : 5;
-                for (int i = 1; i < count; i++) data.vertices[(int) args[0]][offset + i - 1] = (float) args[i];
+                int relative = name.equals("pos") ? 0 : name.equals("uv") ? 3 : 5;
+                for (int i = 1; i < count; i++) data.vertices[(int) args[0]][relative + i - 1] = (float) args[i];
                 if (name.equals("normal")) data.normals[(int) args[0]] = true;
             } else if (name.equals("color") && count == 4) for (int i = 0; i < 4; i++) data.colors[i] = (int) args[i];
             else if ((name.equals("color") || name.equals("lightmap")) && count == 2) {
                 (name.equals("color") ? data.colors : data.lightmaps)[(int) args[0]] = (int) args[1];
-            } else if (List.of("material", "nominalFace", "cullFace", "colorIndex", "tag").contains(name) && count == 1) data.properties.put(name, args[0]);
-            else if (!name.equals("spriteBake")) return data.get(method, args);
+            } else if (List.of("chunkLayer", "ambientOcclusion", "emissive", "nominalFace", "cullFace", "tintIndex", "tag").contains(name) && count == 1) data.properties.put(name, args[0]);
+            else if (!name.equals("materialBake")) return data.get(method, args);
             return proxy;
         });
         RenderContext context() {

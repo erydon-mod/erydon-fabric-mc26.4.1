@@ -8,16 +8,16 @@ import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.registration.IIngredientAliasRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.util.List;
 import java.util.function.Predicate;
 
 @JeiPlugin
 public final class ErydonJeiPlugin implements IModPlugin {
-    private static final Identifier PLUGIN_UID = Identifier.of(Erydon.MOD_ID, "jei");
+    private static final Identifier PLUGIN_UID = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "jei");
 
     @Override
     public Identifier getPluginUid() {
@@ -57,7 +57,7 @@ public final class ErydonJeiPlugin implements IModPlugin {
     private static void addInfo(IRecipeRegistration registration, Predicate<String> pathPredicate, String description) {
         List<ItemStack> stacks = ErydonItemOrdering.orderedBlockStacksMatching(pathPredicate);
         if (!stacks.isEmpty()) {
-            registration.addItemStackInfo(stacks, Text.literal(description));
+            registration.addItemStackInfo(stacks, Component.literal(description));
         }
     }
 }

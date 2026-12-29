@@ -2,9 +2,8 @@ package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.joml.Vector3f;
 
 import java.io.InputStream;
@@ -43,21 +42,21 @@ public final class GothicArchCtmGeometryAudit {
         assertEquals("rock", "aganite_rock", service.gothicArchCtmSetName("aganite_rock_arch_gothic"));
         assertEquals("unrelated", null, service.gothicArchCtmSetName("aganite_arch_modern"));
 
-        Identifier blockId = Identifier.of("erydon", "aganite_arch_gothic");
+        Identifier blockId = Identifier.fromNamespaceAndPath("erydon", "aganite_arch_gothic");
         if (!GothicArchCtmModelLoadingPlugin.isWorldGothicArchModel(
-                new ModelIdentifier(blockId, "arr=small_top,facing=north,width=1,waterlogged=false"))) {
+                new BlockModelId(blockId, "arr=small_top,facing=north,width=1,waterlogged=false"))) {
             throw new IllegalStateException("World Gothic arch model was not classified.");
         }
         if (GothicArchCtmModelLoadingPlugin.isWorldGothicArchModel(
-                new ModelIdentifier(blockId, "inventory"))) {
+                new BlockModelId(blockId, "inventory"))) {
             throw new IllegalStateException("Inventory Gothic arch must retain its authored icon model.");
         }
         if (GothicArchCtmModelLoadingPlugin.isWorldGothicArchModel(
-                new ModelIdentifier(Identifier.of("erydon", "aganite_arch_modern"), "normal"))) {
+                new BlockModelId(Identifier.fromNamespaceAndPath("erydon", "aganite_arch_modern"), "normal"))) {
             throw new IllegalStateException("Modern arch was classified as Gothic.");
         }
         if (GothicArchCtmModelLoadingPlugin.isWorldGothicArchModel(
-                new ModelIdentifier(Identifier.of("minecraft", "stone"), "normal"))) {
+                new BlockModelId(Identifier.fromNamespaceAndPath("minecraft", "stone"), "normal"))) {
             throw new IllegalStateException("Foreign model was classified as an ERYDON Gothic arch.");
         }
     }
@@ -76,12 +75,12 @@ public final class GothicArchCtmGeometryAudit {
         }
 
         for (SpiralStairCtmGeometry.Fragment fragment : fragments) {
-            int offsetX = SpiralStairCtmGeometry.offsetX(Direction.SOUTH, fragment);
+            int getX = SpiralStairCtmGeometry.getX(Direction.SOUTH, fragment);
             int offsetY = SpiralStairCtmGeometry.offsetY(Direction.SOUTH, fragment);
-            int offsetZ = SpiralStairCtmGeometry.offsetZ(Direction.SOUTH, fragment);
-            assertEquals("front X offset", fragment.cellS(), offsetX);
+            int getZ = SpiralStairCtmGeometry.getZ(Direction.SOUTH, fragment);
+            assertEquals("front X offset", fragment.cellS(), getX);
             assertEquals("front Y offset", fragment.cellT(), offsetY);
-            assertEquals("front Z offset", 0, offsetZ);
+            assertEquals("front Z offset", 0, getZ);
             for (SpiralStairCtmGeometry.CellVertex vertex : fragment.vertices()) {
                 float u = SpiralStairCtmGeometry.u(Direction.SOUTH, vertex);
                 float v = SpiralStairCtmGeometry.v(Direction.SOUTH, vertex);
@@ -217,7 +216,7 @@ public final class GothicArchCtmGeometryAudit {
                     JsonElement root = JsonParser.parseReader(
                             new InputStreamReader(input, StandardCharsets.UTF_8));
                     Object model = parse.invoke(null,
-                            Identifier.of("erydon", "authoring_models/block/arch/gothic/" + modelName),
+                            Identifier.fromNamespaceAndPath("erydon", "authoring_models/block/arch/gothic/" + modelName),
                             root);
                     @SuppressWarnings("unchecked")
                     List<Object> elements = (List<Object>) elementsField.get(model);
@@ -278,7 +277,7 @@ public final class GothicArchCtmGeometryAudit {
         if (normal.lengthSquared() <= EPSILON) {
             return Direction.UP;
         }
-        return Direction.getFacing(normal.x, normal.y, normal.z);
+        return Direction.getApproximateNearest(normal.x, normal.y, normal.z);
     }
 
     private static SpiralStairCtmGeometry.CellVertex rotatedCellVertex(float x,

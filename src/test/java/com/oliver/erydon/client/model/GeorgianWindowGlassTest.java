@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonParser;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,8 +43,8 @@ class GeorgianWindowGlassTest {
                         assertEquals(worldOutside.getOpposite(), WindowFrenchGeorgianBakedModel.outsideForPane(
                                 facing, name.contains("_lh"), open ? depth : 0, true),
                                 "Inward sill must reverse both the fixed and hinged pane: " + name + " " + facing);
-                        facing = facing.rotateYClockwise();
-                        worldOutside = worldOutside.rotateYClockwise();
+                        facing = facing.getClockWise();
+                        worldOutside = worldOutside.getClockWise();
                     }
                 }
             }

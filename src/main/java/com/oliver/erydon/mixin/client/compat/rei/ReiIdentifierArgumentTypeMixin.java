@@ -2,7 +2,7 @@ package com.oliver.erydon.mixin.client.compat.rei;
 
 import com.oliver.erydon.client.migration.IdAliasSearchVocabulary;
 import me.shedaniel.rei.api.common.entry.EntryStack;
-import net.minecraft.item.ItemStack;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;

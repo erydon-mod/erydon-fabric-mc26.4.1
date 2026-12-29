@@ -1,104 +1,101 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-public abstract class ShallowStairsBlockBase extends StairsBlock implements Waterloggable {
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
+public abstract class ShallowStairsBlockBase extends StairBlock implements SimpleWaterloggedBlock {
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     private static final boolean SHARED_SHAPES_ENABLED =
             Boolean.parseBoolean(System.getProperty("erydon.perf.shared_stair_shapes", "true"));
     // The per-material cache is only needed by the performance comparison mode.
     private final Map<BlockState, VoxelShape> localShapes = SHARED_SHAPES_ENABLED ? null : new ConcurrentHashMap<>();
 
-    public ShallowStairsBlockBase(BlockState baseBlockState, Settings settings) {
-        super(baseBlockState, settings);
+    public ShallowStairsBlockBase(BlockState baseBlockState, Properties properties) {
+        super(baseBlockState, properties);
     }
 
     // HALF must be inert for geometry. Subclasses override if needed.
     protected boolean isTopHalf() { return false; }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        if (SHARED_SHAPES_ENABLED) return ShallowStairShapes.get(isTopHalf(), state.get(FACING), state.get(SHAPE));
-        return localShapes.computeIfAbsent(state.with(HALF, getDefaultState().get(HALF)).with(WATERLOGGED, false),
-                key -> ShallowStairShapes.create(isTopHalf(), key.get(FACING), key.get(SHAPE)));
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        if (SHARED_SHAPES_ENABLED) return ShallowStairShapes.get(isTopHalf(), state.getValue(FACING), state.getValue(SHAPE));
+        return localShapes.computeIfAbsent(state.setValue(HALF, defaultBlockState().getValue(HALF)).setValue(WATERLOGGED, false),
+                key -> ShallowStairShapes.create(isTopHalf(), key.getValue(FACING), key.getValue(SHAPE)));
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return getOutlineShape(state, world, pos, context);
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return getShape(state, world, pos, context);
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        BlockPos pos = ctx.getBlockPos();
-        BlockView world = ctx.getWorld();
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        BlockPos pos = ctx.getClickedPos();
+        BlockGetter world = ctx.getLevel();
         // The item fixes the height of this section, regardless of where the player clicks.
-        BlockState state = getDefaultState()
-                .with(FACING, ctx.getHorizontalPlayerFacing())
-                .with(WATERLOGGED, world.getFluidState(pos).getFluid() == Fluids.WATER);
-        return state.with(SHAPE, cornerShape(state, world, pos));
+        BlockState state = defaultBlockState()
+                .setValue(FACING, ctx.getHorizontalDirection())
+                .setValue(WATERLOGGED, world.getFluidState(pos).getType() == Fluids.WATER);
+        return state.setValue(SHAPE, cornerShape(state, world, pos));
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state,
-                                                Direction direction,
-                                                BlockState neighborState,
-                                                WorldAccess world,
-                                                BlockPos pos,
-                                                BlockPos neighborPos) {
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
         if (!direction.getAxis().isHorizontal()) {
-            return super.getStateForNeighborUpdate(state, direction, neighborState, world, pos, neighborPos);
+            return super.updateShape(state, world, ticks, pos, direction, neighborPos, neighborState, random);
         }
-        if (state.get(WATERLOGGED)) {
-            world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+        if (state.getValue(WATERLOGGED)) {
+            ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
         }
-        return state.with(SHAPE, cornerShape(state, world, pos));
+        return state.setValue(SHAPE, cornerShape(state, world, pos));
     }
 
-    private StairShape cornerShape(BlockState state, BlockView world, BlockPos pos) {
-        Direction facing = state.get(FACING);
-        BlockState front = world.getBlockState(pos.offset(facing));
+    private StairsShape cornerShape(BlockState state, BlockGetter world, BlockPos pos) {
+        Direction facing = state.getValue(FACING);
+        BlockState front = world.getBlockState(pos.relative(facing));
         if (isMatchingStairSection(front)) {
-            Direction turn = front.get(FACING);
+            Direction turn = front.getValue(FACING);
             if (turn.getAxis() != facing.getAxis()
-                    && !continuesStraight(world, pos.offset(turn.getOpposite()), facing)) {
-                return turn == facing.rotateYCounterclockwise() ? StairShape.OUTER_LEFT : StairShape.OUTER_RIGHT;
+                    && !continuesStraight(world, pos.relative(turn.getOpposite()), facing)) {
+                return turn == facing.getCounterClockWise() ? StairsShape.OUTER_LEFT : StairsShape.OUTER_RIGHT;
             }
         }
 
-        BlockState back = world.getBlockState(pos.offset(facing.getOpposite()));
+        BlockState back = world.getBlockState(pos.relative(facing.getOpposite()));
         if (isMatchingStairSection(back)) {
-            Direction turn = back.get(FACING);
-            if (turn.getAxis() != facing.getAxis() && !continuesStraight(world, pos.offset(turn), facing)) {
-                return turn == facing.rotateYCounterclockwise() ? StairShape.INNER_LEFT : StairShape.INNER_RIGHT;
+            Direction turn = back.getValue(FACING);
+            if (turn.getAxis() != facing.getAxis() && !continuesStraight(world, pos.relative(turn), facing)) {
+                return turn == facing.getCounterClockWise() ? StairsShape.INNER_LEFT : StairsShape.INNER_RIGHT;
             }
         }
-        return StairShape.STRAIGHT;
+        return StairsShape.STRAIGHT;
     }
 
-    private boolean continuesStraight(BlockView world, BlockPos pos, Direction facing) {
+    private boolean continuesStraight(BlockGetter world, BlockPos pos, Direction facing) {
         BlockState state = world.getBlockState(pos);
-        return isMatchingStairSection(state) && state.get(FACING) == facing;
+        return isMatchingStairSection(state) && state.getValue(FACING) == facing;
     }
 
     private boolean isMatchingStairSection(BlockState state) {
@@ -106,25 +103,25 @@ public abstract class ShallowStairsBlockBase extends StairsBlock implements Wate
         if (state.getBlock() instanceof ShallowStairsBlockBase shallow) {
             return shallow.isTopHalf() == isTopHalf();
         }
-        return StairsBlock.isStairs(state) && state.get(HALF) == getDefaultState().get(HALF);
+        return StairBlock.isStairs(state) && state.getValue(HALF) == defaultBlockState().getValue(HALF);
     }
 
     @Override
     public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        if (mirror == BlockMirror.NONE) return state;
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        if (mirror == Mirror.NONE) return state;
         // Both horizontal reflections reverse handedness, even if the facing stays the same.
-        StairShape shape = switch (state.get(SHAPE)) {
-            case INNER_LEFT -> StairShape.INNER_RIGHT;
-            case INNER_RIGHT -> StairShape.INNER_LEFT;
-            case OUTER_LEFT -> StairShape.OUTER_RIGHT;
-            case OUTER_RIGHT -> StairShape.OUTER_LEFT;
-            case STRAIGHT -> StairShape.STRAIGHT;
+        StairsShape shape = switch (state.getValue(SHAPE)) {
+            case INNER_LEFT -> StairsShape.INNER_RIGHT;
+            case INNER_RIGHT -> StairsShape.INNER_LEFT;
+            case OUTER_LEFT -> StairsShape.OUTER_RIGHT;
+            case OUTER_RIGHT -> StairsShape.OUTER_LEFT;
+            case STRAIGHT -> StairsShape.STRAIGHT;
         };
-        return state.with(FACING, mirror.apply(state.get(FACING))).with(SHAPE, shape);
+        return state.setValue(FACING, mirror.mirror(state.getValue(FACING))).setValue(SHAPE, shape);
     }
 }

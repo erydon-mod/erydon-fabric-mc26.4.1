@@ -5,22 +5,22 @@ import com.google.common.cache.CacheBuilder;
 import com.oliver.erydon.block.entity.CorniceAssemblyBlockEntity;
 import com.oliver.erydon.block.entity.ModBlockEntities;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.fabricmc.fabric.api.rendering.data.v1.RenderAttachedBlockView;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
+import net.fabricmc.fabric.api.blockgetter.v2.FabricBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -70,23 +70,23 @@ public final class CorniceAssembly {
     }
 
     /** Render workers read the immutable attachment, rather than a mutable live entity. */
-    public static Contents contents(BlockView world, BlockPos pos) {
+    public static Contents contents(BlockGetter world, BlockPos pos) {
         return contents(world, pos, world.getBlockState(pos));
     }
 
     /** Reuse a caller's cached state; a part-render proxy can still expose its shared immutable attachment. */
-    public static Contents contents(BlockView world, BlockPos pos, BlockState state) {
+    public static Contents contents(BlockGetter world, BlockPos pos, BlockState state) {
         if ((state.getBlock() instanceof CorniceAssemblyBlock || state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof CoverBlock)
-                && !(world instanceof World) && !(world instanceof LoadedInteractionView)
-                && world instanceof RenderAttachedBlockView attached) {
-            Object attachment = attached.getBlockEntityRenderAttachment(pos);
+                && !(world instanceof Level) && !(world instanceof LoadedInteractionView)
+                && world instanceof FabricBlockGetter attached) {
+            Object attachment = attached.getBlockEntityRenderData(pos);
             if (attachment instanceof Contents snapshot) return snapshot;
             // A render snapshot may contain the carrier state before its entity
             // payload. Never fall through to a mutable entity on that worker.
             if (state.getBlock() instanceof CorniceAssemblyBlock) return EMPTY;
         }
         if (state.getBlock() instanceof CorniceAssemblyBlock) {
-            if (world.getBlockEntity(pos) instanceof CorniceAssemblyBlockEntity entity) return entity.worldContents(entity.getCachedState());
+            if (world.getBlockEntity(pos) instanceof CorniceAssemblyBlockEntity entity) return entity.worldContents(entity.getBlockState());
             return EMPTY;
         }
         if (!(state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof CoverBlock)) return EMPTY;
@@ -101,22 +101,22 @@ public final class CorniceAssembly {
         return state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof CorniceAssemblyBlock;
     }
 
-    public static boolean hasAngled(BlockView world, BlockPos pos) {
-        return contents(world, pos).cornices.stream().anyMatch(s -> s.get(CorniceBlock.SHAPE).isAngled());
+    public static boolean hasAngled(BlockGetter world, BlockPos pos) {
+        return contents(world, pos).cornices.stream().anyMatch(s -> s.getValue(CorniceBlock.SHAPE).isAngled());
     }
 
-    public static boolean canAdd(BlockView world, BlockPos pos, BlockState part) {
+    public static boolean canAdd(BlockGetter world, BlockPos pos, BlockState part) {
         BlockState owner = world.getBlockState(pos);
-        if (!isOwner(owner) && !(owner.getBlock() instanceof CoverBlock) && !owner.isReplaceable()) return false;
+        if (!isOwner(owner) && !(owner.getBlock() instanceof CoverBlock) && !owner.canBeReplaced()) return false;
         if (!supported(world, pos, part)) return false;
         Contents current = contents(world, pos);
         if (part.getBlock() instanceof CoverBlock) return current.cover == null;
         if (!(part.getBlock() instanceof CorniceBlock) || current.cornices.size() >= MAX_CORNICES) return false;
         for (BlockState other : current.cornices) if (sameAttachment(part, other, pos, pos)) return false;
-        if (part.get(CorniceBlock.SHAPE).isAngled()) {
+        if (part.getValue(CorniceBlock.SHAPE).isAngled()) {
             BlockPos support = CorniceSlopePlacement.supportPos(part, pos);
-            for (Direction side : Direction.Type.HORIZONTAL) {
-                BlockPos alternative = support.offset(side);
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                BlockPos alternative = support.relative(side);
                 if (alternative.equals(pos)) continue;
                 for (BlockState other : contents(world, alternative).cornices) {
                     if (sameAttachment(part, other, pos, alternative)) return false;
@@ -128,8 +128,8 @@ public final class CorniceAssembly {
 
     /** Material-independent support identity prevents duplicate mouldings across the two front cells. */
     public static boolean sameAttachment(BlockState a, BlockState b, BlockPos aOwner, BlockPos bOwner) {
-        if (a.get(CorniceBlock.SHAPE).isAngled() || b.get(CorniceBlock.SHAPE).isAngled()) {
-            if (!a.get(CorniceBlock.SHAPE).isAngled() || !b.get(CorniceBlock.SHAPE).isAngled()) return false;
+        if (a.getValue(CorniceBlock.SHAPE).isAngled() || b.getValue(CorniceBlock.SHAPE).isAngled()) {
+            if (!a.getValue(CorniceBlock.SHAPE).isAngled() || !b.getValue(CorniceBlock.SHAPE).isAngled()) return false;
             if (!CorniceSlopePlacement.supportPos(a, aOwner).equals(CorniceSlopePlacement.supportPos(b, bOwner))) return false;
             CorniceRun first = CorniceSlopePlacement.run(a).translated(aOwner.getX(), aOwner.getZ());
             CorniceRun second = CorniceSlopePlacement.run(b).translated(bOwner.getX(), bOwner.getZ());
@@ -142,25 +142,25 @@ public final class CorniceAssembly {
     }
 
     private static List<Direction> walls(BlockState state) {
-        Direction facing = state.get(CorniceBlock.FACING);
-        return state.get(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.STRAIGHT ? List.of(facing)
-                : List.of(facing, facing.rotateYCounterclockwise());
+        Direction facing = state.getValue(CorniceBlock.FACING);
+        return state.getValue(CorniceBlock.SHAPE) == CorniceBlock.CorniceShape.STRAIGHT ? List.of(facing)
+                : List.of(facing, facing.getCounterClockWise());
     }
 
-    public static boolean supported(BlockView world, BlockPos pos, BlockState part) {
+    public static boolean supported(BlockGetter world, BlockPos pos, BlockState part) {
         world = LoadedInteractionView.of(world);
         if (part.getBlock() instanceof CorniceBlock cornice) return cornice.isSupported(part, world, pos);
         if (part.getBlock() instanceof CoverBlock) {
-            Direction attach = part.get(CoverBlock.ATTACH);
-            BlockPos support = pos.offset(attach);
+            Direction attach = part.getValue(CoverBlock.ATTACH);
+            BlockPos support = pos.relative(attach);
             BlockState state = world.getBlockState(support);
-            return !isOwner(state) && state.isSideSolidFullSquare(world, support, attach.getOpposite());
+            return !isOwner(state) && state.isFaceSturdy(world, support, attach.getOpposite());
         }
         return false;
     }
 
-    public static boolean add(World world, BlockPos pos, BlockState part) {
-        if (world.isClient || !canAdd(world, pos, part)) return false;
+    public static boolean add(Level world, BlockPos pos, BlockState part) {
+        if (world.isClientSide() || !canAdd(world, pos, part)) return false;
         Contents current = contents(world, pos);
         List<BlockState> cornices = new ArrayList<>(current.cornices);
         BlockState cover = current.cover;
@@ -168,7 +168,7 @@ public final class CorniceAssembly {
         return replace(world, pos, new Contents(cornices, cover));
     }
 
-    public static boolean replacePart(World world, BlockPos pos, int index, BlockState part) {
+    public static boolean replacePart(Level world, BlockPos pos, int index, BlockState part) {
         Contents current = contents(world, pos);
         if (index < 0 || index >= current.size() || !supported(world, pos, part)) return false;
         List<BlockState> cornices = new ArrayList<>(current.cornices);
@@ -177,10 +177,10 @@ public final class CorniceAssembly {
             for (int other = 0; other < cornices.size(); other++) {
                 if (other != index && sameAttachment(part, cornices.get(other), pos, pos)) return false;
             }
-            if (part.get(CorniceBlock.SHAPE).isAngled()) {
+            if (part.getValue(CorniceBlock.SHAPE).isAngled()) {
                 BlockPos support = CorniceSlopePlacement.supportPos(part, pos);
-                for (Direction side : Direction.Type.HORIZONTAL) {
-                    BlockPos alternative = support.offset(side);
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    BlockPos alternative = support.relative(side);
                     if (alternative.equals(pos)) continue;
                     for (BlockState other : contents(world, alternative).cornices) {
                         if (sameAttachment(part, other, pos, alternative)) return false;
@@ -192,72 +192,72 @@ public final class CorniceAssembly {
         return replace(world, pos, new Contents(cornices, index == cornices.size() ? part : current.cover));
     }
 
-    public static @Nullable BlockState removePart(World world, BlockPos pos, int index) {
+    public static @Nullable BlockState removePart(Level world, BlockPos pos, int index) {
         Contents current = contents(world, pos);
-        if (world.isClient || index < 0 || index >= current.size()) return null;
+        if (world.isClientSide() || index < 0 || index >= current.size()) return null;
         List<BlockState> cornices = new ArrayList<>(current.cornices);
         BlockState removed = index < cornices.size() ? cornices.remove(index) : current.cover;
         return replace(world, pos, new Contents(cornices, index < current.cornices.size() ? current.cover : null)) ? removed : null;
     }
 
     /** Contents are installed before neighbours are notified; no observer sees a half-converted owner. */
-    public static boolean replace(World world, BlockPos pos, Contents desired) {
-        if (world.isClient) return false;
+    public static boolean replace(Level world, BlockPos pos, Contents desired) {
+        if (world.isClientSide()) return false;
         BlockState previous = world.getBlockState(pos);
         BlockState previousCover = contents(world, pos).cover;
-        boolean water = world.getFluidState(pos).isOf(Fluids.WATER);
+        boolean water = world.getFluidState(pos).is(Fluids.WATER);
         if (desired.isEmpty()) {
-            boolean changed = world.setBlockState(pos, (water ? Blocks.WATER : Blocks.AIR).getDefaultState(), ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+            boolean changed = world.setBlock(pos, (water ? Blocks.WATER : Blocks.AIR).defaultBlockState(), ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
             refreshCover(world, pos, previousCover);
             return changed;
         }
         if (desired.size() == 1 && (desired.cover != null || !water)) {
             BlockState single = desired.parts().get(0);
-            if (single.getBlock() instanceof CoverBlock) single = single.with(CoverBlock.WATERLOGGED, water);
-            boolean changed = world.setBlockState(pos, single, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+            if (single.getBlock() instanceof CoverBlock) single = single.setValue(CoverBlock.WATERLOGGED, water);
+            boolean changed = world.setBlock(pos, single, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
             refreshCover(world, pos, previousCover);
             redraw(world, pos);
             return changed || previous == single;
         }
         CorniceAssemblyBlock carrier = ModBlockEntities.corniceAssemblyBlock();
-        BlockState state = previous.getBlock() instanceof CorniceAssemblyBlock ? previous : carrier.getDefaultState();
-        state = state.with(CorniceAssemblyBlock.WATERLOGGED, water)
-                .with(CorniceAssemblyBlock.LIGHT, CorniceAssemblyBlock.Light.ofCover(desired.cover));
+        BlockState state = previous.getBlock() instanceof CorniceAssemblyBlock ? previous : carrier.defaultBlockState();
+        state = state.setValue(CorniceAssemblyBlock.WATERLOGGED, water)
+                .setValue(CorniceAssemblyBlock.LIGHT, CorniceAssemblyBlock.Light.ofCover(desired.cover));
         // Listener-only conversion prevents support callbacks observing an empty new entity.
-        if (previous != state && !world.setBlockState(pos, state, Block.NOTIFY_LISTENERS)) return false;
+        if (previous != state && !world.setBlock(pos, state, Block.UPDATE_CLIENTS)) return false;
         if (!(world.getBlockEntity(pos) instanceof CorniceAssemblyBlockEntity entity)) {
             throw new IllegalStateException("Cornice assembly entity missing after conversion at " + pos);
         }
         entity.setContents(desired);
         CorniceBlock.refreshAroundAssembly(world, pos);
-        if (!ClusterRecalcSafety.isActive()) world.updateNeighbors(pos, state.getBlock());
+        if (!ClusterRecalcSafety.isActive()) world.updateNeighborsAt(pos, state.getBlock(), null);
         refreshCover(world, pos, previousCover);
         redraw(world, pos);
         return true;
     }
 
-    static void refreshCover(World world, BlockPos pos, @Nullable BlockState previousCover) {
+    static void refreshCover(Level world, BlockPos pos, @Nullable BlockState previousCover) {
         if (REFRESHING_COVER.get()) return;
         REFRESHING_COVER.set(true);
         try {
             CoverBlock.refreshSharedCover(world, pos);
             BlockState currentCover = contents(world, pos).cover;
             if (previousCover != null && (currentCover == null || previousCover.getBlock() != currentCover.getBlock()
-                    || previousCover.get(CoverBlock.ATTACH) != currentCover.get(CoverBlock.ATTACH))) {
-                ((CoverBlock) previousCover.getBlock()).updateNeighboursInPlane(world, pos, previousCover.get(CoverBlock.ATTACH));
+                    || previousCover.getValue(CoverBlock.ATTACH) != currentCover.getValue(CoverBlock.ATTACH))) {
+                ((CoverBlock) previousCover.getBlock()).updateNeighboursInPlane(world, pos, previousCover.getValue(CoverBlock.ATTACH));
             }
         } finally { REFRESHING_COVER.remove(); }
     }
 
-    public static int partIndexAt(BlockView world, BlockPos pos, Vec3d start, Vec3d end) {
+    public static int partIndexAt(BlockGetter world, BlockPos pos, Vec3 start, Vec3 end) {
         List<BlockState> parts = contents(world, pos).parts();
         int best = -1;
         double distance = Double.POSITIVE_INFINITY;
         for (int index = 0; index < parts.size(); index++) {
-            var hit = parts.get(index).getOutlineShape(world, pos, ShapeContext.absent()).raycast(start, end, pos);
-            if (hit != null && hit.getPos().squaredDistanceTo(start) < distance) {
+            var hit = parts.get(index).getShape(world, pos, CollisionContext.empty()).clip(start, end, pos);
+            if (hit != null && hit.getLocation().distanceToSqr(start) < distance) {
                 best = index;
-                distance = hit.getPos().squaredDistanceTo(start);
+                distance = hit.getLocation().distanceToSqr(start);
             }
         }
         return best;
@@ -265,31 +265,31 @@ public final class CorniceAssembly {
 
     public static ItemStack stackFor(BlockState part) {
         ItemStack stack = new ItemStack(part.getBlock());
-        var properties = net.minecraft.component.type.BlockStateComponent.DEFAULT;
+        var properties = net.minecraft.world.item.component.BlockItemStateProperties.EMPTY;
         for (var property : part.getProperties()) properties = properties.with(property, part);
-        stack.set(net.minecraft.component.DataComponentTypes.BLOCK_STATE, properties);
+        stack.set(net.minecraft.core.component.DataComponents.BLOCK_STATE, properties);
         return stack;
     }
 
     public static Contents toWorld(Contents local, BlockState basis) {
-        if (basis.get(CorniceAssemblyBlock.FACING) == Direction.NORTH && !basis.get(CorniceAssemblyBlock.MIRRORED)) return local;
+        if (basis.getValue(CorniceAssemblyBlock.FACING) == Direction.NORTH && !basis.getValue(CorniceAssemblyBlock.MIRRORED)) return local;
         return transform(local, part -> {
-            if (basis.get(CorniceAssemblyBlock.MIRRORED)) part = part.mirror(BlockMirror.FRONT_BACK);
-            return part.rotate(rotation(basis.get(CorniceAssemblyBlock.FACING)));
+            if (basis.getValue(CorniceAssemblyBlock.MIRRORED)) part = part.mirror(Mirror.FRONT_BACK);
+            return part.rotate(rotation(basis.getValue(CorniceAssemblyBlock.FACING)));
         });
     }
 
     public static Contents toLocal(Contents world, BlockState basis) {
-        if (basis.get(CorniceAssemblyBlock.FACING) == Direction.NORTH && !basis.get(CorniceAssemblyBlock.MIRRORED)) return world;
+        if (basis.getValue(CorniceAssemblyBlock.FACING) == Direction.NORTH && !basis.getValue(CorniceAssemblyBlock.MIRRORED)) return world;
         return transform(world, part -> {
-            BlockRotation inverse = switch (basis.get(CorniceAssemblyBlock.FACING)) {
-                case EAST -> BlockRotation.COUNTERCLOCKWISE_90;
-                case SOUTH -> BlockRotation.CLOCKWISE_180;
-                case WEST -> BlockRotation.CLOCKWISE_90;
-                default -> BlockRotation.NONE;
+            Rotation inverse = switch (basis.getValue(CorniceAssemblyBlock.FACING)) {
+                case EAST -> Rotation.COUNTERCLOCKWISE_90;
+                case SOUTH -> Rotation.CLOCKWISE_180;
+                case WEST -> Rotation.CLOCKWISE_90;
+                default -> Rotation.NONE;
             };
             part = part.rotate(inverse);
-            return basis.get(CorniceAssemblyBlock.MIRRORED) ? part.mirror(BlockMirror.FRONT_BACK) : part;
+            return basis.getValue(CorniceAssemblyBlock.MIRRORED) ? part.mirror(Mirror.FRONT_BACK) : part;
         });
     }
 
@@ -298,20 +298,20 @@ public final class CorniceAssembly {
                 contents.cover == null ? null : operation.apply(contents.cover));
     }
 
-    private static BlockRotation rotation(Direction facing) {
+    private static Rotation rotation(Direction facing) {
         return switch (facing) {
-            case EAST -> BlockRotation.CLOCKWISE_90;
-            case SOUTH -> BlockRotation.CLOCKWISE_180;
-            case WEST -> BlockRotation.COUNTERCLOCKWISE_90;
-            default -> BlockRotation.NONE;
+            case EAST -> Rotation.CLOCKWISE_90;
+            case SOUTH -> Rotation.CLOCKWISE_180;
+            case WEST -> Rotation.COUNTERCLOCKWISE_90;
+            default -> Rotation.NONE;
         };
     }
 
-    public static void redraw(World world, BlockPos pos) {
+    public static void redraw(Level world, BlockPos pos) {
         for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
-            BlockPos owner = pos.add(x, 0, z);
+            BlockPos owner = pos.offset(x, 0, z);
             BlockState state = world.getBlockState(owner);
-            if (isOwner(state)) world.updateListeners(owner, state, state, Block.NOTIFY_LISTENERS);
+            if (isOwner(state)) world.sendBlockUpdated(owner, state, state, Block.UPDATE_CLIENTS);
         }
     }
 }

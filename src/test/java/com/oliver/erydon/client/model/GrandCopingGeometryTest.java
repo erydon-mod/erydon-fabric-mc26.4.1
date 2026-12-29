@@ -6,7 +6,7 @@ import com.google.gson.JsonParser;
 import com.oliver.erydon.block.CopingBlock;
 import com.oliver.erydon.block.CopingConnections;
 import com.oliver.erydon.block.CopingDesign;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -54,7 +54,7 @@ class GrandCopingGeometryTest {
                     |(name.contains("north") ? CopingConnections.NORTH : 0)
                     |(name.contains("south") ? CopingConnections.SOUTH : 0);
             var one=source.deepCopy(); var elements=new JsonArray(); elements.add(element.deepCopy()); one.add("elements",elements);
-            var snapshots=ErydonRawModelLoadingPlugin.surfaceSnapshots("grand_corner_witness",Identifier.of("erydon","grand_corner_witness"),one);
+            var snapshots=ErydonRawModelLoadingPlugin.surfaceSnapshots("grand_corner_witness",Identifier.fromNamespaceAndPath("erydon","grand_corner_witness"),one);
             assertEquals(1,snapshots.size());
             var points=snapshots.get(0).vertexPositions();
             assertEquals(3,java.util.Arrays.stream(points).map(p -> java.util.Arrays.toString(p)).distinct().count(),"A corner stopped being a genuine triangle");
@@ -77,11 +77,11 @@ class GrandCopingGeometryTest {
             boolean cross=name.equals("edge_north") || name.equals("edge_south");
             boolean lowSide=name.equals("edge_north") || name.equals("edge_west");
             double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY,runLow=Double.POSITIVE_INFINITY,runHigh=Double.NEGATIVE_INFINITY;
-            for(var face:ErydonRawModelLoadingPlugin.surfaceSnapshots("grand_bevel_witness",Identifier.of("erydon","grand_bevel_witness"),one))
+            for(var face:ErydonRawModelLoadingPlugin.surfaceSnapshots("grand_bevel_witness",Identifier.fromNamespaceAndPath("erydon","grand_bevel_witness"),one))
                 for(var point:face.vertexPositions()) {
                     double lateral=cross ? point[2] : point[0],run=cross ? point[0] : point[2];
-                    double offset=lowSide ? lateral : 1-lateral;
-                    low=Math.min(low,offset); high=Math.max(high,offset); runLow=Math.min(runLow,run); runHigh=Math.max(runHigh,run);
+                    double move=lowSide ? lateral : 1-lateral;
+                    low=Math.min(low,move); high=Math.max(high,move); runLow=Math.min(runLow,run); runHigh=Math.max(runHigh,run);
                 }
             var expected=CopingDesign.GEORGIAN_GRAND.bevels().get(element.get("erydon_coping_band").getAsString().equals("upper_band") ? 0 : 1);
             assertEquals(expected.outerOverhang(),-low,.000001,name);
@@ -102,11 +102,11 @@ class GrandCopingGeometryTest {
         return true;
     }
     private static JsonObject source(CopingBlock.Surface profile) throws Exception {
-        return JsonParser.parseString(Files.readString(ROOT.resolve("coping_georgian_grand_"+profile.authoringProfile().asString()+".json"))).getAsJsonObject();
+        return JsonParser.parseString(Files.readString(ROOT.resolve("coping_georgian_grand_"+profile.authoringProfile().getSerializedName()+".json"))).getAsJsonObject();
     }
     private static CopingGeometry geometry(CopingBlock.Surface profile) throws Exception {
         var authored=profile.authoringProfile();
-        var geometry=CopingGeometry.parse(source(profile),Identifier.of("erydon","grand_geometry_test_"+authored.asString()),authored);
+        var geometry=CopingGeometry.parse(source(profile),Identifier.fromNamespaceAndPath("erydon","grand_geometry_test_"+authored.getSerializedName()),authored);
         return profile.aligned() ? geometry.fitted(profile.fit) : geometry.translatedY((float)(profile.high-authored.high));
     }
 }

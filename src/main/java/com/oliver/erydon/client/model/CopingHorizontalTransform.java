@@ -1,9 +1,8 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.CopingHorizontalFit;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.core.Direction;
 
 /** Cached, world-independent yaw and translation of the editable flat coping. */
 final class CopingHorizontalTransform implements RenderContext.QuadTransform {
@@ -16,8 +15,8 @@ final class CopingHorizontalTransform implements RenderContext.QuadTransform {
     float z(float a,float b) { return (float)(z+(a-.5)*sine+(b-.5)*cosine); }
     Direction direction(Direction face) {
         if(face==null || face.getAxis()==Direction.Axis.Y) return face;
-        return Direction.getFacing((float)(face.getOffsetX()*cosine-face.getOffsetZ()*sine),0,
-                (float)(face.getOffsetX()*sine+face.getOffsetZ()*cosine));
+        return Direction.getApproximateNearest((float)(face.getStepX()*cosine-face.getStepZ()*sine),0,
+                (float)(face.getStepX()*sine+face.getStepZ()*cosine));
     }
     int normal(int packed) {
         int a=(byte)packed,b=(byte)(packed>>>16);

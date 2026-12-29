@@ -1,27 +1,22 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -44,43 +39,42 @@ final class SynapheiaFullStairFaceLaunchChecks {
     private SynapheiaFullStairFaceLaunchChecks() { }
 
     static void run() throws Exception {
-        if (RendererAccess.INSTANCE.getRenderer() == null)
-            RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
+        SynapheiaLaunchFixtures.renderer();
         Field current = SynapheiaService.class.getDeclaredField("current"); current.setAccessible(true);
         Object previous = current.get(null);
-        SpriteContents contents = new SpriteContents(Identifier.of("erydon", "full_stair_probe"),
-                new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE);
+        SpriteContents contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "full_stair_probe"),
+                new FrameSize(16, 16), new NativeImage(16, 16, false));
         int states = 0, fullPlanes = 0, partialControls = 0, selections = 0, emissions = 0;
         try {
-            List<Sprite> sprites = IntStream.range(0, 47).mapToObj(i -> (Sprite)new ProbeSprite(contents, i)).toList();
+            List<TextureAtlasSprite> sprites = IntStream.range(0, 47).mapToObj(i -> (TextureAtlasSprite)new ProbeSprite(contents, i)).toList();
             Reflection calls = new Reflection();
             for (String motif : List.of("trim", "guilloche", "quatrefoil", "rosette"))
                 for (String metal : List.of("bronze", "silver")) {
                     String prefix = "glacium_" + motif + "_" + metal + "_";
                     Block stairs = fixture(prefix + "stairs", true), cube = fixture(prefix + "block", false);
-                    Identifier stairId = Registries.BLOCK.getId(stairs), cubeId = Registries.BLOCK.getId(cube);
+                    Identifier stairId = BuiltInRegistries.BLOCK.getKey(stairs), cubeId = BuiltInRegistries.BLOCK.getKey(cube);
                     String family = motif.equals("rosette") ? "rose" : motif;
-                    var rule = new SynapheiaManifest.Rule(Identifier.of("erydon", "full_stair_probe"), "fixture",
-                            SynapheiaManifest.Method.OVERLAY_CTM, IntStream.range(0, 47).mapToObj(i -> Identifier.of("minecraft",
+                    var rule = new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("erydon", "full_stair_probe"), "fixture",
+                            SynapheiaManifest.Method.OVERLAY_CTM, IntStream.range(0, 47).mapToObj(i -> Identifier.fromNamespaceAndPath("minecraft",
                             "optifine/ctm/overlay/" + family + "/" + metal + "/" + i)).toList(), Set.of(Direction.values()),
                             Set.of(stairId, cubeId), Set.of(), SynapheiaManifest.OverlayShape.SOURCE,
                             SynapheiaManifest.OverlayConnection.RULE, true, 20);
                     var plan = SynapheiaBlockPlan.compile(stairId, List.of(rule));
-                    var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<Sprite>>()
+                    var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<TextureAtlasSprite>>()
                             .bind(rule, rule.tiles(), () -> sprites).build();
                     var snapshot = new SynapheiaService.Snapshot(SynapheiaService.current().generation(),
                             Map.of(stairId, List.of(rule)), Map.of(stairId, plan), 1, 1, "full-stair-fixture", handles);
                     current.set(null, snapshot);
-                    BakedModel wrapped = (BakedModel)Proxy.newProxyInstance(BakedModel.class.getClassLoader(),
-                            new Class<?>[]{BakedModel.class}, (proxy, method, arguments) -> {
-                                if (method.getName().equals("getParticleSprite")) return sprites.get(0);
+                    ErydonModel wrapped = (ErydonModel)Proxy.newProxyInstance(ErydonModel.class.getClassLoader(),
+                            new Class<?>[]{ErydonModel.class}, (proxy, method, arguments) -> {
+                                if (method.getName().equals("getParticleIcon")) return sprites.get(0);
                                 throw new AssertionError("Unexpected wrapped model access: " + method);
                             });
-                    var renderer = new SynapheiaRepeatBakedModel(wrapped, new ModelIdentifier(stairId, ""), plan, snapshot);
-                    for (Direction facing : Direction.Type.HORIZONTAL) for (StairShape shape : StairShape.values())
-                        for (BlockHalf half : BlockHalf.values()) {
-                            BlockState state = stairs.getDefaultState().with(StairsBlock.FACING, facing)
-                                    .with(StairsBlock.SHAPE, shape).with(StairsBlock.HALF, half);
+                    var renderer = new SynapheiaRepeatBakedModel(wrapped, new BlockModelId(stairId, ""), plan, snapshot);
+                    for (Direction facing : Direction.Plane.HORIZONTAL) for (StairsShape shape : StairsShape.values())
+                        for (Half half : Half.values()) {
+                            BlockState state = stairs.defaultBlockState().setValue(StairBlock.FACING, facing)
+                                    .setValue(StairBlock.SHAPE, shape).setValue(StairBlock.HALF, half);
                             String context = stairId + "/" + facing + "/" + shape + "/" + half;
                             for (Surface part : SynapheiaMultifaceConnections.surfaces(state)) {
                                 if (SynapheiaMultifaceConnections.fullBoundarySurface(state, part.face) != null) continue;
@@ -94,20 +88,20 @@ final class SynapheiaFullStairFaceLaunchChecks {
                                 require(SynapheiaRepeatBakedModel.isFullBoundaryFace(face, vertices(whole)),
                                         "Cached full plane is not an exact boundary square");
                                 require(whole == SynapheiaMultifaceConnections.fullBoundarySurface(
-                                        state.with(StairsBlock.WATERLOGGED, true), face), "Water duplicated full-plane geometry");
+                                        state.setValue(StairBlock.WATERLOGGED, true), face), "Water duplicated full-plane geometry");
                                 fullPlanes++;
                                 for (int direction = 0; direction < 4; direction++) {
-                                    var offset = SynapheiaRepeatBakedModel.tangentOffset(face, direction);
-                                    BlockPos neighbour = new BlockPos(offset.x(), offset.y(), offset.z());
-                                    var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ORIGIN) ? state
-                                            : pos.equals(neighbour) ? cube.getDefaultState() : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+                                    var relative = SynapheiaRepeatBakedModel.tangentOffset(face, direction);
+                                    BlockPos neighbour = new BlockPos(relative.x(), relative.y(), relative.z());
+                                    var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ZERO) ? state
+                                            : pos.equals(neighbour) ? cube.defaultBlockState() : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
                                     for (int split = 0; split < 2; split++) {
                                         List<Vertex> source = halfFace(face, split * .5F, (split + 1) * .5F);
                                         require(!SynapheiaRepeatBakedModel.isFullBoundaryFace(face, source)
                                                         && SynapheiaRepeatBakedModel.isFullStairBoundaryFace(state, face, source),
                                                 "Authored base/tread split lost its canonical full plane: " + context + "/" + face);
                                         Surface physical = new Surface(source.stream().map(v -> new Point(v.x(), v.y(), v.z())).toArray(Point[]::new));
-                                        int expected = SynapheiaRepeatBakedModel.surfaceConnectionMask(cache, cube.getDefaultState(), face,
+                                        int expected = SynapheiaRepeatBakedModel.surfaceConnectionMask(cache, cube.defaultBlockState(), face,
                                                 rule, physical, (s, f) -> { throw new AssertionError("Unexpected slope in cube fixture"); });
                                         Object selected = calls.select.invoke(renderer, cache, new LinkedHashMap<>(), state, face, rule, source,
                                                 new SynapheiaCellGeometry.Cell(0, 0));
@@ -117,12 +111,12 @@ final class SynapheiaFullStairFaceLaunchChecks {
                                         selections++;
                                         Object captured = calls.capture.newInstance(face, face, null, null, -1, 947, source, null);
                                         Object overlay = calls.source.newInstance(captured, new SynapheiaCellGeometry.Cell(0, 0), rule, -1);
-                                        var builder = RendererAccess.INSTANCE.getRenderer().meshBuilder();
-                                        int returned = (int)calls.emit.invoke(renderer, builder.getEmitter(), cache, new LinkedHashMap<>(),
-                                                state, BlockPos.ORIGIN, overlay);
+                                        var builder = Renderer.get().mutableMesh();
+                                        int returned = (int)calls.emit.invoke(renderer, builder.emitter(), cache, new LinkedHashMap<>(),
+                                                state, BlockPos.ZERO, overlay);
                                         int expectedTile = SynapheiaRepeatBakedModel.connectedTileIndex(expected);
                                         int[] count = {0};
-                                        builder.build().forEach(q -> {
+                                        builder.forEach(q -> {
                                             float u = 0; for (int i = 0; i < 4; i++) u += q.u(i) / 4;
                                             require((int)Math.floor(u * 47) == expectedTile,
                                                     "Actual split full-face emission selected another CTM tile: " + context + "/" + face);
@@ -145,7 +139,7 @@ final class SynapheiaFullStairFaceLaunchChecks {
     }
 
     private static List<Vertex> halfFace(Direction face, float lo, float hi) {
-        float plane = face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+        float plane = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
         Point[] points = new Point[4];
         for (int i = 0; i < 4; i++) {
             float s = i == 1 || i == 2 ? 1 : 0, t = i >= 2 ? hi : lo;
@@ -157,24 +151,24 @@ final class SynapheiaFullStairFaceLaunchChecks {
     private static List<Vertex> vertices(Surface surface) {
         List<Point> points = new ArrayList<>(List.of(surface.points));
         Point n = points.get(1).minus(points.get(0)).cross(points.get(2).minus(points.get(0)));
-        if (n.x() * surface.face.getOffsetX() + n.y() * surface.face.getOffsetY() + n.z() * surface.face.getOffsetZ() < 0)
+        if (n.x() * surface.face.getStepX() + n.y() * surface.face.getStepY() + n.z() * surface.face.getStepZ() < 0)
             Collections.reverse(points);
         return points.stream().map(p -> new Vertex(p.x(), p.y(), p.z(), -1, 0x00F000F0, false, 0, 0, 0)).toList();
     }
     private static Block fixture(String path, boolean stairs) {
-        Identifier id = Identifier.of("erydon", path); Block block = Registries.BLOCK.get(id);
+        Identifier id = Identifier.fromNamespaceAndPath("erydon", path); Block block = BuiltInRegistries.BLOCK.getValue(id);
         if (block == Blocks.AIR) {
-            var settings = Block.Settings.copy(Blocks.STONE);
-            block = Registry.register(Registries.BLOCK, id, stairs ? new StairsBlock(Blocks.STONE.getDefaultState(), settings) : new Block(settings));
-            block.getStateManager().getStates().forEach(BlockState::initShapeCache);
+            var properties = SynapheiaLaunchFixtures.stone(id);
+            block = Registry.register(BuiltInRegistries.BLOCK, id, stairs ? new StairBlock(Blocks.STONE.defaultBlockState(), properties) : new Block(properties));
+            block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
         }
-        require(stairs == (block instanceof StairsBlock), "Wrong full-face fixture class: " + id); return block;
+        require(stairs == (block instanceof StairBlock), "Wrong full-face fixture class: " + id); return block;
     }
     private static Object value(Object record, String name) throws Exception {
         Method method = record.getClass().getDeclaredMethod(name); method.setAccessible(true); return method.invoke(record);
     }
-    private static final class ProbeSprite extends Sprite {
-        ProbeSprite(SpriteContents contents, int slot) { super(Identifier.of("erydon", "full_stair_atlas"), contents, 47 * 16, 16, slot * 16, 0); }
+    private static final class ProbeSprite extends TextureAtlasSprite {
+        ProbeSprite(SpriteContents contents, int slot) { super(Identifier.fromNamespaceAndPath("erydon", "full_stair_atlas"), contents, 47 * 16, 16, slot * 16, 0, 0); }
     }
     private static final class Reflection {
         final Constructor<?> capture, source;

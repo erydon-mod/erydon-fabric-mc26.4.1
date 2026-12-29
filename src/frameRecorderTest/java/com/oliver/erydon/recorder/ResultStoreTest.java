@@ -44,7 +44,7 @@ class ResultStoreTest {
         assertFalse(Files.exists(request));
         Files.writeString(request, "{\"id\":\"run01\"}");
         assertThrows(java.nio.file.FileAlreadyExistsException.class, () -> store.reserve(request));
-        assertEquals("{\"id\":\"run01\"}", Files.readString(output.resolve("request.json")));
+        assertEquals("{\"id\":\"run01\"}", Files.readGreedy(output.resolve("request.json")));
         assertTrue(store.pending().isEmpty());
     }
 
@@ -66,10 +66,10 @@ class ResultStoreTest {
                 assertTrue(Files.exists(pending));
                 Thread.sleep(80);
                 assertFalse(finished.isDone(), "The IO worker must wait for the share lock");
-                assertEquals("old status", Files.readString(status));
+                assertEquals("old status", Files.readGreedy(status));
             }
             finished.get(3, TimeUnit.SECONDS);
-            assertTrue(Files.readString(status).contains("COMPLETE"));
+            assertTrue(Files.readGreedy(status).contains("COMPLETE"));
             assertFalse(Files.exists(pending));
         } finally {
             worker.shutdownNow();
@@ -84,14 +84,14 @@ class ResultStoreTest {
             assertThrows(java.nio.file.FileSystemException.class,
                     () -> ResultStore.atomicJson(status, java.util.Map.of("state", "COMPLETE")));
         }
-        assertEquals("old status", Files.readString(status));
+        assertEquals("old status", Files.readGreedy(status));
         assertFalse(Files.exists(directory.resolve("status.json.pending")));
     }
 
     @Test void csvKeepsLongIntervalsAndAtomicStatusHasNoPendingRemainder() throws Exception {
         Path output = Files.createDirectory(directory.resolve("capture"));
         ResultStore.frames(output, new long[]{10_000_000, 2_345_678_901L});
-        assertEquals("frame_index,frame_ms\n0,10.000000\n1,2345.678901\n", Files.readString(output.resolve("frames.csv")));
+        assertEquals("frame_index,frame_ms\n0,10.000000\n1,2345.678901\n", Files.readGreedy(output.resolve("frames.csv")));
         ResultStore.atomicJson(output.resolve("status.json"), java.util.Map.of("state", "COMPLETE"));
         assertFalse(Files.exists(output.resolve("status.json.pending")));
     }

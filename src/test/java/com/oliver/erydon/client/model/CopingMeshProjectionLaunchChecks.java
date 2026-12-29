@@ -6,8 +6,8 @@ import com.oliver.erydon.block.CopingConnections;
 import com.oliver.erydon.block.CopingHorizontalFit;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.fabricmc.fabric.impl.client.indigo.renderer.helper.NormalHelper;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -16,11 +16,11 @@ import java.nio.charset.StandardCharsets;
 public final class CopingMeshProjectionLaunchChecks {
     public static void run() throws Exception {
         int[] checked={0},changedNormals={0},smoothNormals={0};
-        Identifier id=Identifier.of("erydon","glacium_coping_georgian");
+        Identifier id=Identifier.fromNamespaceAndPath("erydon","glacium_coping_georgian");
         for(var profile:CopingBlock.Surface.values()) {
             if(profile.aligned()) continue;
             var authored=profile.authoringProfile();
-            String resource="assets/erydon/authoring_models/block/coping/georgian/coping_georgian_"+authored.asString()+".json";
+            String resource="assets/erydon/authoring_models/block/coping/georgian/coping_georgian_"+authored.getSerializedName()+".json";
             var stream=CopingMeshProjectionLaunchChecks.class.getClassLoader().getResourceAsStream(resource);
             if(stream==null) throw new AssertionError("Missing coping profile "+resource);
             com.google.gson.JsonObject json;
@@ -33,15 +33,15 @@ public final class CopingMeshProjectionLaunchChecks {
                 var joins=CopingConnections.Joins.samePlane(other,CopingConnections.WEST|CopingConnections.EAST);
                 for(var surface:geometry.joined(profile,joins)) {
                     if(surface.vertices().size()!=4) continue;
-                    var builder=IndigoRenderer.INSTANCE.meshBuilder();
-                    var emitter=builder.getEmitter();
+                    var builder=IndigoRenderer.INSTANCE.mutableMesh();
+                    var emitter=builder.emitter();
                     CopingGeometry.positions(emitter,surface,false,0,1,2,3);
                     for(int i=0;i<4;i++) {
                         var vertex=surface.vertices().get(i);
                         emitter.uv(i,vertex.u(),vertex.v()).color(i,-1).lightmap(i,0);
                     }
                     emitter.emit();
-                    builder.build().forEach(quad -> {
+                    builder.immutableCopy().forEach(quad -> {
                         if(quad.nominalFace()!=surface.face()) changedNormals[0]++;
                         for(int vertex=0;vertex<4;vertex++) {
                             var source=surface.vertices().get(vertex);
@@ -64,7 +64,7 @@ public final class CopingMeshProjectionLaunchChecks {
                         for(int turns=0;turns<4;turns++) {
                             Direction expected=surface.face();
                             if(expected.getAxis()!=Direction.Axis.Y)
-                                for(int turn=0;turn<turns;turn++) expected=expected.rotateYClockwise();
+                                for(int turn=0;turn<turns;turn++) expected=expected.getClockWise();
                             int tag=CopingTexturePlane.rotate(quad.tag(),turns);
                             Direction projection=SynapheiaRepeatBakedModel.repeatProjectionFace(id,quad.lightFace(),quad.nominalFace(),tag);
                             if(projection!=expected) throw new AssertionError("Mesh replay lost coping texture plane: "+profile+" -> "+other);
@@ -88,15 +88,15 @@ public final class CopingMeshProjectionLaunchChecks {
             flat=CopingGeometry.parse(JsonParser.parseReader(reader).getAsJsonObject(),id,CopingBlock.Surface.FLAT);
         }
         int[] count={0};
-        for(var fit:CopingHorizontalFit.values()) for(Direction facing:Direction.Type.HORIZONTAL) {
+        for(var fit:CopingHorizontalFit.values()) for(Direction facing:Direction.Plane.HORIZONTAL) {
             var pose=fit.pose(facing); var transform=new CopingHorizontalTransform(pose);
             for(var surface:flat.fitted(fit).joined(CopingBlock.Surface.FLAT,0)) {
                 if(surface.vertices().size()!=4) continue;
-                var builder=IndigoRenderer.INSTANCE.meshBuilder(); var emitter=builder.getEmitter();
+                var builder=IndigoRenderer.INSTANCE.mutableMesh(); var emitter=builder.emitter();
                 CopingGeometry.positions(emitter,surface,false,0,1,2,3);
                 for(int vertex=0;vertex<4;vertex++) emitter.uv(vertex,surface.vertices().get(vertex).u(),surface.vertices().get(vertex).v()).color(vertex,-1).lightmap(vertex,0);
                 transform.transform(emitter); emitter.emit();
-                builder.build().forEach(quad -> {
+                builder.immutableCopy().forEach(quad -> {
                     Direction projection=SynapheiaRepeatBakedModel.repeatProjectionFace(id,quad.lightFace(),quad.nominalFace(),quad.tag());
                     if(projection!=transform.direction(surface.face())) throw new AssertionError("Aligned coping lost its placed texture plane");
                     for(int vertex=0;vertex<4;vertex++) {

@@ -2,7 +2,7 @@ package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -49,19 +49,19 @@ class RawRomanesqueArchModelTest {
                 for (boolean aged : new boolean[]{false, true}) {
                     String path = "block/arch/romanesque/" + material + "_arch_romanesque_" + suffix
                             + (aged ? "_aged" : "");
-                    Object routed = from.invoke(null, Identifier.of("erydon", path));
+                    Object routed = from.invoke(null, Identifier.fromNamespaceAndPath("erydon", path));
                     assertNotNull(routed, path);
                     assertEquals("arch_romanesque/" + suffix, key.get(routed), path);
-                    assertEquals(Identifier.of("erydon", "block/" + material + "_block"
+                    assertEquals(Identifier.fromNamespaceAndPath("erydon", "block/" + material + "_block"
                             + (aged ? "_aged" : "")), texture.get(routed), path);
-                    assertEquals(Identifier.of("erydon", "block/arch/romanesque/arch_romanesque_" + suffix),
+                    assertEquals(Identifier.fromNamespaceAndPath("erydon", "block/arch/romanesque/arch_romanesque_" + suffix),
                             parent.invoke(routed), path);
-                    assertNull(from.invoke(null, Identifier.of("other_mod", path)), path);
+                    assertNull(from.invoke(null, Identifier.fromNamespaceAndPath("other_mod", path)), path);
                 }
             }
         }
-        assertNull(from.invoke(null, Identifier.of("erydon", "block/arch/modern/aganite_arch_modern_side_small")));
-        assertNull(from.invoke(null, Identifier.of("erydon", "block/arch/romanesque/aganite_arch_romanesque_unknown")));
+        assertNull(from.invoke(null, Identifier.fromNamespaceAndPath("erydon", "block/arch/modern/aganite_arch_modern_side_small")));
+        assertNull(from.invoke(null, Identifier.fromNamespaceAndPath("erydon", "block/arch/romanesque/aganite_arch_romanesque_unknown")));
     }
 
     @Test
@@ -70,7 +70,7 @@ class RawRomanesqueArchModelTest {
         for (String suffix : SUFFIXES) {
             String filename = "arch_romanesque_" + suffix + ".json";
             JsonObject source = JsonParser.parseString(Files.readString(root.resolve(filename))).getAsJsonObject();
-            Identifier id = Identifier.of("erydon", "authoring_models/block/arch/romanesque/" + filename);
+            Identifier id = Identifier.fromNamespaceAndPath("erydon", "authoring_models/block/arch/romanesque/" + filename);
             var faces = ErydonRawModelLoadingPlugin.surfaceSnapshots("arch_romanesque/" + suffix, id, source);
             assertFalse(faces.isEmpty(), suffix);
             assertTrue(ErydonRawModelLoadingPlugin.reusesWorldUvSurfacesForTest(id, source), suffix);

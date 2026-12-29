@@ -22,7 +22,7 @@ class HighPolishBlissShaderPackTest {
             for (String dimension : List.of("world0", "world-1", "world1")) {
                 HighPolishShaderAdapter.beginShaderLoad(HighPolishShaderAdapter.Profile.BLISS, true);
                 HighPolishShaderAdapter.acceptMaterialIds(id -> false);
-                String expanded = HighPolishShaderPackTest.expand(zip, "shaders/" + dimension + "/gbuffers_terrain.fsh", 0)
+                String expanded = HighPolishShaderPackTest.inflate(zip, "shaders/" + dimension + "/gbuffers_terrain.fsh", 0)
                         .replace("// #define Specular_Reflections", "#define Specular_Reflections");
                 String source = JcppProcessor.glslPreprocessSource(expanded,
                         List.of(new StringPair("MC_VERSION", "12101"), new StringPair("IS_IRIS", "1")));

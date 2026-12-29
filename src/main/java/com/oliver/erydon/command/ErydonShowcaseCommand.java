@@ -1,6 +1,6 @@
 package com.oliver.erydon.command;
 
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
@@ -8,21 +8,21 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.command.ErydonBlockTypeShowcase.Style;
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.HoverEvent;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -35,8 +35,8 @@ import java.util.TreeMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.UUID;
 
-import static net.minecraft.server.command.CommandManager.argument;
-import static net.minecraft.server.command.CommandManager.literal;
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
 
 public final class ErydonShowcaseCommand {
 
@@ -44,7 +44,7 @@ public final class ErydonShowcaseCommand {
     private static final int CELL_STRIDE = PAD_SIZE + 1;
     private static final int SECTION_GAP_ROWS = 1;
     private static final long CONFIRMATION_WINDOW_MILLIS = 300_000L;
-    private static final SuggestionProvider<ServerCommandSource> NO_SUGGESTIONS =
+    private static final SuggestionProvider<CommandSourceStack> NO_SUGGESTIONS =
             (context, builder) -> builder.buildFuture();
 
     private static final Map<String, Integer> VARIANT_ORDER = createVariantOrder();
@@ -52,20 +52,20 @@ public final class ErydonShowcaseCommand {
     private static final Map<UUID, PendingShowcase> PENDING_SHOWCASES = new HashMap<>();
 
     private static final SimpleCommandExceptionType NO_TEXTURE_BLOCKS =
-            new SimpleCommandExceptionType(Text.literal("No ERYDON texture blocks were found for the showcase."));
+            new SimpleCommandExceptionType(Component.literal("No ERYDON texture blocks were found for the showcase."));
     private static final SimpleCommandExceptionType NO_PENDING_SHOWCASE =
-            new SimpleCommandExceptionType(Text.literal("No matching showcase placement is pending. Run the showcase command again."));
+            new SimpleCommandExceptionType(Component.literal("No matching showcase placement is pending. Run the showcase command again."));
     private static final SimpleCommandExceptionType SHOWCASE_CONFIRMATION_EXPIRED =
-            new SimpleCommandExceptionType(Text.literal("Showcase confirmation expired. Run the showcase command again."));
+            new SimpleCommandExceptionType(Component.literal("Showcase confirmation expired. Run the showcase command again."));
     private static final SimpleCommandExceptionType SHOWCASE_WRONG_WORLD =
-            new SimpleCommandExceptionType(Text.literal("Confirm the showcase in the same world where it was prepared."));
+            new SimpleCommandExceptionType(Component.literal("Confirm the showcase in the same world where it was prepared."));
     private static final SimpleCommandExceptionType SHOWCASE_WRONG_CODE =
-            new SimpleCommandExceptionType(Text.literal("Incorrect confirmation code. Use the code from the warning, or run the showcase command again."));
+            new SimpleCommandExceptionType(Component.literal("Incorrect confirmation code. Use the code from the warning, or run the showcase command again."));
 
     private ErydonShowcaseCommand() {
     }
 
-    public static LiteralArgumentBuilder<ServerCommandSource> createCommand() {
+    public static LiteralArgumentBuilder<CommandSourceStack> createCommand() {
         var blockTypes = literal("blocktypes");
         for (Style style : Style.values()) {
             blockTypes.then(choice(style.key, style));
@@ -74,17 +74,17 @@ public final class ErydonShowcaseCommand {
     }
 
     // Only the material grid has no architectural style.
-    private static LiteralArgumentBuilder<ServerCommandSource> choice(String name, @Nullable Style style) {
+    private static LiteralArgumentBuilder<CommandSourceStack> choice(String name, @Nullable Style style) {
         return literal(name)
                 .executes(ctx -> style == null ? prepareTextureShowcase(ctx.getSource())
                         : prepareBlockTypes(ctx.getSource(), style))
-                .then(argument("confirmation_code", IntegerArgumentType.integer(10, 99))
+                .then(argument("confirmation_code", IntegerArgument.integer(10, 99))
                         .suggests(NO_SUGGESTIONS)
                         .executes(ctx -> confirmShowcase(ctx.getSource(),
-                                IntegerArgumentType.getInteger(ctx, "confirmation_code"), style)));
+                                IntegerArgument.getInteger(ctx, "confirmation_code"), style)));
     }
 
-    private static int prepareTextureShowcase(ServerCommandSource source) throws CommandSyntaxException {
+    private static int prepareTextureShowcase(CommandSourceStack source) throws CommandSyntaxException {
         TextureShowcasePlan plan = buildTexturePlan();
         if (plan.totalPads() == 0) {
             throw NO_TEXTURE_BLOCKS.create();
@@ -95,97 +95,97 @@ public final class ErydonShowcaseCommand {
                 + " blocks, " + plan.familyColumns() + " columns x " + plan.textureRows() + " variant rows"
                 + (plan.includesGlazing() ? " plus glazing." : ".");
         String note = "Empty white cells mean that variant does not exist for that material.";
-        return prepareShowcase(source, null, plan, Text.literal(details), Text.literal(note));
+        return prepareShowcase(source, null, plan, Component.literal(details), Component.literal(note));
     }
 
-    private static int prepareBlockTypes(ServerCommandSource source, Style style) throws CommandSyntaxException {
-        var plan = style.prepare(source.getWorld(), BlockPos.ofFloored(source.getPosition()).getY());
-        return prepareShowcase(source, style, plan, Text.translatable("showcase.erydon.blocktypes.details",
+    private static int prepareBlockTypes(CommandSourceStack source, Style style) throws CommandSyntaxException {
+        var plan = style.prepare(source.getLevel(), BlockPos.containing(source.getPosition()).getY());
+        return prepareShowcase(source, style, plan, Component.translatable("showcase.erydon.blocktypes.details",
                         plan.width(), plan.height(), plan.depth(), plan.displayCount()),
-                Text.translatable("showcase.erydon.blocktypes.note"));
+                Component.translatable("showcase.erydon.blocktypes.note"));
     }
 
-    private static int prepareShowcase(ServerCommandSource source,
+    private static int prepareShowcase(CommandSourceStack source,
                                        @Nullable Style type,
                                        ShowcasePlacementPlan plan,
-                                       Text detailsMessage,
-                                       Text noteMessage) throws CommandSyntaxException {
+                                       Component detailsMessage,
+                                       Component noteMessage) throws CommandSyntaxException {
         pruneExpiredPendingShowcases();
 
         int confirmationCode = ThreadLocalRandom.current().nextInt(10, 100);
-        ServerPlayerEntity player = source.getPlayerOrThrow();
-        BlockPos outerMin = BlockPos.ofFloored(source.getPosition()).add(1, 0, 1);
-        int replacedBlocks = countOccupiedBlocksInFootprint(source.getWorld(), outerMin, plan);
-        PENDING_SHOWCASES.put(player.getUuid(), new PendingShowcase(
+        ServerPlayer player = source.getPlayerOrException();
+        BlockPos outerMin = BlockPos.containing(source.getPosition()).offset(1, 0, 1);
+        int replacedBlocks = countOccupiedBlocksInFootprint(source.getLevel(), outerMin, plan);
+        PENDING_SHOWCASES.put(player.getUUID(), new PendingShowcase(
                 type,
-                source.getWorld().getRegistryKey(),
+                source.getLevel().dimension(),
                 outerMin,
                 plan,
                 confirmationCode,
                 System.currentTimeMillis()
         ));
 
-        BlockPos outerMax = outerMin.add(plan.width() - 1, plan.height() - 1, plan.depth() - 1);
+        BlockPos outerMax = outerMin.offset(plan.width() - 1, plan.height() - 1, plan.depth() - 1);
         String command = "/erydon showcase " + (type == null ? "texture" : "blocktypes " + type.key)
                 + " " + confirmationCode;
-        Text header = (type == null ? Text.literal("Texture showcase ready.")
-                : Text.translatable("showcase.erydon.blocktypes.ready", type.title())).formatted(Formatting.GOLD);
-        Text details = detailsMessage.copy().formatted(Formatting.YELLOW);
-        Text bounds = Text.literal("Area: " + formatPos(outerMin) + " to " + formatPos(outerMax)
+        Component header = (type == null ? Component.literal("Texture showcase ready.")
+                : Component.translatable("showcase.erydon.blocktypes.ready", type.title())).withStyle(ChatFormatting.GOLD);
+        Component details = detailsMessage.copy().withStyle(ChatFormatting.YELLOW);
+        Component bounds = Component.literal("Area: " + formatPos(outerMin) + " to " + formatPos(outerMax)
                 + ". Existing non-air blocks replaced in this volume: " + replacedBlocks + ".")
-                .formatted(Formatting.YELLOW);
-        Text note = noteMessage.copy().formatted(Formatting.YELLOW);
-        Text confirm = Text.literal("To place within 5 minutes: " + command)
-                .formatted(Formatting.GREEN)
-                .styled(style -> style
-                        .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command))
-                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                                Text.literal("Click to insert the exact confirmation command."))));
+                .withStyle(ChatFormatting.YELLOW);
+        Component note = noteMessage.copy().withStyle(ChatFormatting.YELLOW);
+        Component confirm = Component.literal("To place within 5 minutes: " + command)
+                .withStyle(ChatFormatting.GREEN)
+                .withStyle(style -> style
+                        .withClickEvent(new ClickEvent.SuggestCommand( command))
+                        .withHoverEvent(new HoverEvent.ShowText(
+                                Component.literal("Click to insert the exact confirmation command."))));
 
-        source.sendFeedback(() -> header, false);
-        source.sendFeedback(() -> details, false);
-        source.sendFeedback(() -> bounds, false);
-        source.sendFeedback(() -> note, false);
-        source.sendFeedback(() -> confirm, false);
+        source.sendSuccess(() -> header, false);
+        source.sendSuccess(() -> details, false);
+        source.sendSuccess(() -> bounds, false);
+        source.sendSuccess(() -> note, false);
+        source.sendSuccess(() -> confirm, false);
         return plan.displayCount();
     }
 
-    private static int confirmShowcase(ServerCommandSource source,
+    private static int confirmShowcase(CommandSourceStack source,
                                        int confirmationCode,
                                        @Nullable Style expectedType) throws CommandSyntaxException {
         pruneExpiredPendingShowcases();
 
-        ServerPlayerEntity player = source.getPlayerOrThrow();
-        PendingShowcase pending = PENDING_SHOWCASES.get(player.getUuid());
+        ServerPlayer player = source.getPlayerOrException();
+        PendingShowcase pending = PENDING_SHOWCASES.get(player.getUUID());
         if (pending == null || pending.type() != expectedType) {
             throw NO_PENDING_SHOWCASE.create();
         }
         if (isExpired(pending)) {
-            PENDING_SHOWCASES.remove(player.getUuid());
+            PENDING_SHOWCASES.remove(player.getUUID());
             throw SHOWCASE_CONFIRMATION_EXPIRED.create();
         }
-        if (!pending.worldKey().equals(source.getWorld().getRegistryKey())) {
+        if (!pending.worldKey().equals(source.getLevel().dimension())) {
             throw SHOWCASE_WRONG_WORLD.create();
         }
         if (pending.confirmationCode() != confirmationCode) {
             throw SHOWCASE_WRONG_CODE.create();
         }
 
-        PENDING_SHOWCASES.remove(player.getUuid());
-        clearShowcaseVolume(source.getWorld(), pending.outerMin(), pending.plan());
-        pending.plan().place(source.getWorld(), pending.outerMin());
+        PENDING_SHOWCASES.remove(player.getUUID());
+        clearShowcaseVolume(source.getLevel(), pending.outerMin(), pending.plan());
+        pending.plan().place(source.getLevel(), pending.outerMin());
 
-        BlockPos outerMax = pending.outerMin().add(
+        BlockPos outerMax = pending.outerMin().offset(
                 pending.plan().width() - 1,
                 pending.plan().height() - 1,
                 pending.plan().depth() - 1);
         int count = pending.plan().displayCount();
-        Text message = expectedType == null
-                ? Text.literal("Placed texture showcase with " + count + " pads from "
+        Component message = expectedType == null
+                ? Component.literal("Placed texture showcase with " + count + " pads from "
                         + formatPos(pending.outerMin()) + " to " + formatPos(outerMax) + ".")
-                : Text.translatable("showcase.erydon.blocktypes.placed", expectedType.title(), count,
+                : Component.translatable("showcase.erydon.blocktypes.placed", expectedType.title(), count,
                         formatPos(pending.outerMin()), formatPos(outerMax));
-        source.sendFeedback(() -> message, false);
+        source.sendSuccess(() -> message, false);
         return count;
     }
 
@@ -194,7 +194,7 @@ public final class ErydonShowcaseCommand {
         Map<String, Map<String, ShowcaseEntry>> entriesByVariant = new TreeMap<>();
         List<ShowcaseEntry> glazingEntries = new ArrayList<>();
 
-        for (Identifier id : Registries.BLOCK.getIds()) {
+        for (Identifier id : BuiltInRegistries.BLOCK.keySet()) {
             if (!Erydon.MOD_ID.equals(id.getNamespace())) {
                 continue;
             }
@@ -205,9 +205,9 @@ public final class ErydonShowcaseCommand {
                 continue;
             }
 
-            Block block = Registries.BLOCK.get(id);
+            Block block = BuiltInRegistries.BLOCK.getValue(id);
             ShowcaseEntry entry = new ShowcaseEntry(
-                    path, block.getDefaultState(), normalizeVariant(resourcePath));
+                    path, block.defaultBlockState(), normalizeVariant(resourcePath));
             if (resourcePath.startsWith("glazing_")) {
                 glazingEntries.add(entry);
                 continue;
@@ -277,9 +277,9 @@ public final class ErydonShowcaseCommand {
         return new TextureShowcasePlan(List.copyOf(placedRows), width, depth, totalPads, includesGlazing, familyColumns, textureRows);
     }
 
-    private static void placeTextureShowcase(ServerWorld world, BlockPos outerMin, TextureShowcasePlan plan) {
-        BlockState borderState = Blocks.WHITE_WOOL.getDefaultState();
-        BlockPos.Mutable mutable = new BlockPos.Mutable();
+    private static void placeTextureShowcase(ServerLevel world, BlockPos outerMin, TextureShowcasePlan plan) {
+        BlockState borderState = Blocks.WOOL.pick(net.minecraft.world.item.DyeColor.WHITE).defaultBlockState();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         int minX = outerMin.getX();
         int minY = outerMin.getY();
         int minZ = outerMin.getZ();
@@ -289,7 +289,7 @@ public final class ErydonShowcaseCommand {
         for (int z = minZ; z <= maxZ; z++) {
             for (int x = minX; x <= maxX; x++) {
                 mutable.set(x, minY, z);
-                world.setBlockState(mutable, borderState, Block.NOTIFY_ALL);
+                world.setBlock(mutable, borderState, Block.UPDATE_ALL);
             }
         }
 
@@ -302,11 +302,11 @@ public final class ErydonShowcaseCommand {
         }
     }
 
-    private static void fillPad(ServerWorld world, BlockPos.Mutable mutable, int startX, int y, int startZ, BlockState state) {
+    private static void fillPad(ServerLevel world, BlockPos.MutableBlockPos mutable, int startX, int y, int startZ, BlockState state) {
         for (int dz = 0; dz < PAD_SIZE; dz++) {
             for (int dx = 0; dx < PAD_SIZE; dx++) {
                 mutable.set(startX + dx, y, startZ + dz);
-                world.setBlockState(mutable, state, Block.NOTIFY_ALL);
+                world.setBlock(mutable, state, Block.UPDATE_ALL);
             }
         }
     }
@@ -324,11 +324,11 @@ public final class ErydonShowcaseCommand {
         return path.endsWith("_block") || path.contains("_block_");
     }
 
-    private static int countOccupiedBlocksInFootprint(ServerWorld world,
+    private static int countOccupiedBlocksInFootprint(ServerLevel world,
                                                       BlockPos outerMin,
                                                       ShowcasePlacementPlan plan) {
         int occupied = 0;
-        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         int minX = outerMin.getX();
         int minY = outerMin.getY();
         int minZ = outerMin.getZ();
@@ -350,10 +350,10 @@ public final class ErydonShowcaseCommand {
         return occupied;
     }
 
-    private static void clearShowcaseVolume(ServerWorld world,
+    private static void clearShowcaseVolume(ServerLevel world,
                                             BlockPos outerMin,
                                             ShowcasePlacementPlan plan) {
-        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         int maxX = outerMin.getX() + plan.width() - 1;
         int maxY = outerMin.getY() + plan.height() - 1;
         int maxZ = outerMin.getZ() + plan.depth() - 1;
@@ -362,7 +362,7 @@ public final class ErydonShowcaseCommand {
             for (int z = outerMin.getZ(); z <= maxZ; z++) {
                 for (int x = outerMin.getX(); x <= maxX; x++) {
                     mutable.set(x, y, z);
-                    world.setBlockState(mutable, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+                    world.setBlock(mutable, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
                 }
             }
         }
@@ -483,7 +483,7 @@ public final class ErydonShowcaseCommand {
     }
 
     private record PendingShowcase(@Nullable Style type,
-                                   RegistryKey<World> worldKey,
+                                   ResourceKey<Level> worldKey,
                                    BlockPos outerMin,
                                    ShowcasePlacementPlan plan,
                                    int confirmationCode,
@@ -508,7 +508,7 @@ public final class ErydonShowcaseCommand {
         }
 
         @Override
-        public void place(ServerWorld world, BlockPos outerMin) {
+        public void place(ServerLevel world, BlockPos outerMin) {
             placeTextureShowcase(world, outerMin, this);
         }
     }

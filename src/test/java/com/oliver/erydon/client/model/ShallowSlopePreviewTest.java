@@ -1,16 +1,14 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.ShallowSlopeBlock.SlopeShape;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.server.packs.resources.ResourceMetadata;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -27,7 +25,7 @@ class ShallowSlopePreviewTest {
     @Test
     void previewsMatchPlacedGeometryForBothVariantsAllShapesAndRotations() throws Exception {
         try (SpriteContents contents = contents()) {
-            Sprite sprite = new TestSprite(contents);
+            TextureAtlasSprite sprite = new TestSprite(contents);
             ErydonCtmService.FaceSprites sprites = face -> null;
             int configurations = 0;
             for (boolean upper : new boolean[]{false, true}) {
@@ -43,7 +41,7 @@ class ShallowSlopePreviewTest {
                             RenderContext context = (RenderContext) Proxy.newProxyInstance(getClass().getClassLoader(),
                                     new Class<?>[]{RenderContext.class}, (proxy, method, args) -> capture.emitter);
                             emit.invoke(null, context, sprites, FixedSlopeRotation.of(x, y), upper);
-                            List<BakedQuad> preview = ShallowSlopeBakedModel.previewQuads(sprite, upper, shape, x, y);
+                            List<GeometryQuad> preview = ShallowSlopeBakedModel.previewQuads(sprite, upper, shape, x, y);
                             String label = upper + " " + shape + " " + x + "/" + y;
                             assertEquals(capture.sources.size(), preview.size(), label);
                             for (int q = 0; q < preview.size(); q++) {
@@ -52,9 +50,9 @@ class ShallowSlopePreviewTest {
                                         assertEquals(capture.sources.get(q)[v][axis], value(preview.get(q), v, axis),
                                                 0.000001, label);
                                     }
-                                    assertEquals(sprite.getFrameU((capture.sources.get(q)[v][3]) / 16.0F),
+                                    assertEquals(sprite.getU((capture.sources.get(q)[v][3]) / 16.0F),
                                             value(preview.get(q), v, 4), 0.000001, label);
-                                    assertEquals(sprite.getFrameV((capture.sources.get(q)[v][4]) / 16.0F),
+                                    assertEquals(sprite.getV((capture.sources.get(q)[v][4]) / 16.0F),
                                             value(preview.get(q), v, 5), 0.000001, label);
                                 }
                             }
@@ -70,13 +68,13 @@ class ShallowSlopePreviewTest {
     @Test
     void shallowSurfacesHaveCorrectHeightsAndUpperVariantsHaveClosingEnds() {
         try (SpriteContents contents = contents()) {
-            Sprite sprite = new TestSprite(contents);
+            TextureAtlasSprite sprite = new TestSprite(contents);
             for (boolean upper : new boolean[]{false, true}) {
                 float base = upper ? 0.5F : 0;
                 for (SlopeShape shape : SlopeShape.values()) {
-                    List<BakedQuad> quads = ShallowSlopeBakedModel.previewQuads(sprite, upper, shape, 0, 0);
-                    for (BakedQuad quad : quads) {
-                        if (quad.getFace() != Direction.UP) continue;
+                    List<GeometryQuad> quads = ShallowSlopeBakedModel.previewQuads(sprite, upper, shape, 0, 0);
+                    for (GeometryQuad quad : quads) {
+                        if (quad.direction() != Direction.UP) continue;
                         for (int v = 0; v < 4; v++) {
                             float x = value(quad, v, 0), z = value(quad, v, 2);
                             float height = shape == SlopeShape.STRAIGHT ? 1 - x
@@ -86,10 +84,10 @@ class ShallowSlopePreviewTest {
                         }
                     }
                     if (upper && (shape == SlopeShape.STRAIGHT || isOuter(shape))) {
-                        assertTrue(quads.stream().anyMatch(q -> q.getFace() == Direction.EAST
+                        assertTrue(quads.stream().anyMatch(q -> q.direction() == Direction.EAST
                                 && maximumY(q) == 0.5F), "Upper slope must close its half-height east end");
                         if (isOuter(shape)) {
-                            assertTrue(quads.stream().anyMatch(q -> q.getFace() == Direction.SOUTH
+                            assertTrue(quads.stream().anyMatch(q -> q.direction() == Direction.SOUTH
                                     && maximumY(q) == 0.5F), "Upper outer corner must close its south end");
                         }
                     }
@@ -102,24 +100,24 @@ class ShallowSlopePreviewTest {
         return shape == SlopeShape.OUTER_LEFT || shape == SlopeShape.OUTER_RIGHT;
     }
 
-    private static float value(BakedQuad quad, int vertex, int component) {
-        return Float.intBitsToFloat(quad.getVertexData()[vertex * 8 + component]);
+    private static float value(GeometryQuad quad, int vertex, int component) {
+        return Float.intBitsToFloat(quad.getVertices()[vertex * 8 + component]);
     }
 
-    private static float maximumY(BakedQuad quad) {
+    private static float maximumY(GeometryQuad quad) {
         float max = Float.NEGATIVE_INFINITY;
         for (int v = 0; v < 4; v++) max = Math.max(max, value(quad, v, 1));
         return max;
     }
 
     private static SpriteContents contents() {
-        return new SpriteContents(Identifier.of("erydon", "preview_fixture"), new SpriteDimensions(16, 16),
-                new NativeImage(16, 16, false), ResourceMetadata.NONE);
+        return new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "preview_fixture"), new FrameSize(16, 16),
+                new NativeImage(16, 16, false));
     }
 
-    private static final class TestSprite extends Sprite {
+    private static final class TestSprite extends TextureAtlasSprite {
         TestSprite(SpriteContents contents) {
-            super(Identifier.of("erydon", "fixture_atlas"), contents, 64, 64, 16, 32);
+            super(Identifier.fromNamespaceAndPath("erydon", "fixture_atlas"), contents, 64, 64, 16, 32, 0);
         }
     }
 
@@ -139,13 +137,15 @@ class ShallowSlopePreviewTest {
                         normals = new boolean[4];
                         properties.clear();
                     } else if (name.equals("pos") || name.equals("uv") || name.equals("normal")) {
-                        int offset = name.equals("pos") ? 0 : name.equals("uv") ? 3 : 5;
-                        for (int i = 1; i < count; i++) data[(int) args[0]][offset + i - 1] = (float) args[i];
+                        int move = name.equals("pos") ? 0 : name.equals("uv") ? 3 : 5;
+                        for (int i = 1; i < count; i++) data[(int) args[0]][move + i - 1] = (float) args[i];
                         if (name.equals("normal")) normals[(int) args[0]] = true;
                     } else if (List.of("x", "y", "z", "u", "v", "normalX", "normalY", "normalZ").contains(name)) {
                         return data[(int) args[0]][List.of("x", "y", "z", "u", "v", "normalX", "normalY", "normalZ").indexOf(name)];
                     } else if (name.equals("hasNormal")) return normals[(int) args[0]];
-                    else if (List.of("material", "nominalFace", "cullFace", "colorIndex", "tag").contains(name)) {
+                    else if (name.equals("emissive") && count == 0) return properties.getOrDefault(name, false);
+                    else if (name.equals("ambientOcclusion") && count == 0) return properties.getOrDefault(name, net.fabricmc.fabric.api.util.TriState.DEFAULT);
+                    else if (List.of("emissive", "ambientOcclusion", "chunkLayer", "nominalFace", "cullFace", "tintIndex", "tag").contains(name)) {
                         if (count == 1) properties.put(name, args[0]);
                         else return properties.getOrDefault(name, method.getReturnType() == int.class ? 0 : null);
                     } else if (name.equals("color") && count == 4) {

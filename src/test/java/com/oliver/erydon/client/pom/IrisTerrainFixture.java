@@ -2,39 +2,26 @@ package com.oliver.erydon.client.pom;
 
 import net.irisshaders.iris.vertices.NormI8;
 import net.irisshaders.iris.vertices.NormalHelper;
-import org.joml.Vector2f;
 import org.joml.Vector3f;
-import org.joml.Vector4f;
 
-/** Reference the actual Iris packing functions and decode the vectors as in Sodium's GLSL. */
+/** Iris 1.12 stores a 24-bit octahedral normal and an 8-bit diamond tangent. */
 public final class IrisTerrainFixture {
     private IrisTerrainFixture() {}
 
     public static int normal(float x, float y, float z) {
-        var result = new Vector2f();
-        NormalHelper.octahedronEncode(result, x, y, z);
-        return NormI8.pack(result.x, result.y, 0, 0);
+        return NormalHelper.encodeNormal(x, y, z);
     }
 
-    public static int tangent(int packed) {
-        var result = new Vector2f();
-        NormalHelper.tangentEncode(result, new Vector4f(NormI8.unpackX(packed), NormI8.unpackY(packed),
-                NormI8.unpackZ(packed), NormI8.unpackW(packed)));
-        return NormI8.pack(0, 0, result.x, result.y);
+    public static int tangent(int normal, int tangent) {
+        return NormalHelper.encodeNormalTangent(unpack(normal), unpack(tangent),
+                new Vector3f(), new Vector3f(), new Vector3f()) & 0xff000000;
     }
 
-    public static int decode(int encoded, boolean tangent) {
-        float u = tangent ? NormI8.unpackZ(encoded) : NormI8.unpackX(encoded);
-        float v = tangent ? NormI8.unpackW(encoded) : NormI8.unpackY(encoded);
-        float sign = 0;
-        if (tangent) {
-            v = v * 2 - 1;
-            sign = v >= 0 ? 1 : -1;
-            v = Math.abs(v);
-        }
-        float x = u * 2 - 1, y = v * 2 - 1, z = 1 - Math.abs(x) - Math.abs(y);
-        float shift = Math.clamp(-z, 0f, 1f);
-        var decoded = new Vector3f(x + (x >= 0 ? -shift : shift), y + (y >= 0 ? -shift : shift), z).normalize();
-        return NormI8.pack(decoded, sign);
+    public static int project(net.minecraft.core.Direction face, int normal) {
+        return ColumnMeshTangentFrame.pack(face, normal);
+    }
+
+    private static Vector3f unpack(int vector) {
+        return new Vector3f(NormI8.unpackX(vector), NormI8.unpackY(vector), NormI8.unpackZ(vector));
     }
 }

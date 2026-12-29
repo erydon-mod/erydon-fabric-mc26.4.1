@@ -1,7 +1,7 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -100,13 +100,13 @@ class GeorgianWallPierPolicyTest {
                 GeorgianWallSlopeResolver.Variant.REGULAR
         );
 
-        assertEquals(origin.north().up(),
+        assertEquals(origin.north().above(),
                 GeorgianWallSlopeResolver.uphillNeighbourPos(origin, lower));
         assertEquals(origin.south(),
                 GeorgianWallSlopeResolver.downhillNeighbourPos(origin, lower));
         assertEquals(origin.north(),
                 GeorgianWallSlopeResolver.uphillNeighbourPos(origin, upper));
-        assertEquals(origin.south().down(),
+        assertEquals(origin.south().below(),
                 GeorgianWallSlopeResolver.downhillNeighbourPos(origin, upper));
     }
 
@@ -128,9 +128,9 @@ class GeorgianWallPierPolicyTest {
 
         assertEquals(origin.west(),
                 GeorgianWallSlopeResolver.downhillNeighbourPos(origin, onramp));
-        assertEquals(origin.east().up(),
+        assertEquals(origin.east().above(),
                 GeorgianWallSlopeResolver.uphillNeighbourPos(origin, onramp));
-        assertEquals(origin.west().down(),
+        assertEquals(origin.west().below(),
                 GeorgianWallSlopeResolver.downhillNeighbourPos(origin, offramp));
         assertEquals(origin.east(),
                 GeorgianWallSlopeResolver.uphillNeighbourPos(origin, offramp));

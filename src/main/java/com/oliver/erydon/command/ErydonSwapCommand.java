@@ -1,7 +1,7 @@
 package com.oliver.erydon.command;
 
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -11,19 +11,19 @@ import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.oliver.erydon.state.ClusterManualLockState;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.command.argument.BlockPosArgumentType;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.property.Property;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,8 +35,8 @@ import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
-import static net.minecraft.server.command.CommandManager.argument;
-import static net.minecraft.server.command.CommandManager.literal;
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
 
 public final class ErydonSwapCommand {
 
@@ -44,40 +44,40 @@ public final class ErydonSwapCommand {
     private static final long MAX_BOX_VOLUME = 524_288L;
     // Builders and Axiom can intentionally place unsupported architectural states.
     // A material swap must preserve those placements instead of re-running survival checks.
-    private static final int MATERIAL_SWAP_FLAGS = Block.NOTIFY_LISTENERS | Block.FORCE_STATE;
+    private static final int MATERIAL_SWAP_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
     private static final String SOURCE_ARGUMENT = "source";
     private static final String TARGET_ARGUMENT = "target";
-    private static final Map<ServerWorld, LastSwapUndo> LAST_UNDO_BY_WORLD = new WeakHashMap<>();
+    private static final Map<ServerLevel, LastSwapUndo> LAST_UNDO_BY_WORLD = new WeakHashMap<>();
 
     private static final SimpleCommandExceptionType SAME_FAMILY =
-            new SimpleCommandExceptionType(Text.literal("Source and target families must be different."));
+            new SimpleCommandExceptionType(Component.literal("Source and target families must be different."));
     private static final SimpleCommandExceptionType SAME_OVERLAY =
-            new SimpleCommandExceptionType(Text.translatable("command.erydon.swap.overlay.same"));
+            new SimpleCommandExceptionType(Component.translatable("command.erydon.swap.overlay.same"));
     private static final DynamicCommandExceptionType INVALID_OVERLAY =
-            new DynamicCommandExceptionType(metal -> Text.translatable("command.erydon.swap.overlay.invalid", metal));
+            new DynamicCommandExceptionType(metal -> Component.translatable("command.erydon.swap.overlay.invalid", metal));
     private static final SimpleCommandExceptionType ALL_ERYDON_BLOCKS_TARGET =
-            new SimpleCommandExceptionType(Text.literal("All-block selectors can only be used as the source."));
+            new SimpleCommandExceptionType(Component.literal("All-block selectors can only be used as the source."));
     private static final SimpleCommandExceptionType NO_SWAP_TO_UNDO =
-            new SimpleCommandExceptionType(Text.literal("There is no swap to undo in this world."));
+            new SimpleCommandExceptionType(Component.literal("There is no swap to undo in this world."));
     private static final DynamicCommandExceptionType NO_MATCHING_BLOCKS =
             new DynamicCommandExceptionType(family ->
-                    Text.literal("No ERYDON-family blocks in family '")
-                            .append(family instanceof Text text ? text : Text.literal(String.valueOf(family)))
+                    Component.literal("No ERYDON-family blocks in family '")
+                            .append(family instanceof Component text ? text : Component.literal(String.valueOf(family)))
                             .append("' were found in the selected area."));
     private static final DynamicCommandExceptionType INVALID_FAMILY =
             new DynamicCommandExceptionType(family ->
-                    Text.literal("Invalid family '" + family + "'. Use a name such as Aganite, \"Aganite Family\", \"Aganite Aged\", or \"Borealis Rusticated\"."));
+                    Component.literal("Invalid family '" + family + "'. Use a name such as Aganite, \"Aganite Family\", \"Aganite Aged\", or \"Borealis Rusticated\"."));
     private static final DynamicCommandExceptionType INVALID_NAMESPACE =
             new DynamicCommandExceptionType(family ->
-                    Text.literal("Only ERYDON, Daedalon, and Themelios families are supported here: '" + family + "'."));
+                    Component.literal("Only ERYDON, Daedalon, and Themelios families are supported here: '" + family + "'."));
     private static final Dynamic2CommandExceptionType BOX_TOO_LARGE =
             new Dynamic2CommandExceptionType((actual, limit) ->
-                    Text.literal("Selected volume is " + actual + " blocks, which exceeds the limit of " + limit + "."));
+                    Component.literal("Selected volume is " + actual + " blocks, which exceeds the limit of " + limit + "."));
 
     private ErydonSwapCommand() {
     }
 
-    public static LiteralArgumentBuilder<ServerCommandSource> createCommand() {
+    public static LiteralArgumentBuilder<CommandSourceStack> createCommand() {
         var root = literal("swap")
                 .executes(ctx -> sendHelp(ctx.getSource()))
                 .then(literal("help").executes(ctx -> sendHelp(ctx.getSource())))
@@ -94,44 +94,44 @@ public final class ErydonSwapCommand {
                 .then(literal("help").executes(ctx -> sendOverlayHelp(ctx.getSource()))), true));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> addScopes(
-            LiteralArgumentBuilder<ServerCommandSource> root, boolean overlay) {
+    private static LiteralArgumentBuilder<CommandSourceStack> addScopes(
+            LiteralArgumentBuilder<CommandSourceStack> root, boolean overlay) {
         for (String scope : List.of("chunk", "radius", "box")) {
             root.then(addSwapArguments(literal(scope), scope, overlay));
         }
         return root;
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> addSwapArguments(
-            LiteralArgumentBuilder<ServerCommandSource> root, String scope, boolean overlay) {
-        var target = argument(TARGET_ARGUMENT, StringArgumentType.string())
+    private static LiteralArgumentBuilder<CommandSourceStack> addSwapArguments(
+            LiteralArgumentBuilder<CommandSourceStack> root, String scope, boolean overlay) {
+        var target = argument(TARGET_ARGUMENT, StringArgument.string())
                 .suggests((context, builder) -> suggestTargets(context, builder, overlay));
         switch (scope) {
             case "chunk" -> target.executes(ctx -> executeChunk(ctx.getSource(), resolvePlan(ctx, overlay)));
-            case "radius" -> target.then(argument("radius", IntegerArgumentType.integer(1, MAX_RADIUS))
+            case "radius" -> target.then(argument("radius", IntegerArgument.integer(1, MAX_RADIUS))
                     .executes(ctx -> executeRadius(ctx.getSource(), resolvePlan(ctx, overlay),
-                            IntegerArgumentType.getInteger(ctx, "radius"))));
-            case "box" -> target.then(argument("from", BlockPosArgumentType.blockPos())
-                    .then(argument("to", BlockPosArgumentType.blockPos())
+                            IntegerArgument.getInteger(ctx, "radius"))));
+            case "box" -> target.then(argument("from", BlockPosArgument.blockPos())
+                    .then(argument("to", BlockPosArgument.blockPos())
                             .executes(ctx -> executeBox(ctx.getSource(), resolvePlan(ctx, overlay),
-                                    BlockPosArgumentType.getBlockPos(ctx, "from"),
-                                    BlockPosArgumentType.getBlockPos(ctx, "to")))));
+                                    BlockPosArgument.getLoadedBlockPos(ctx, "from"),
+                                    BlockPosArgument.getLoadedBlockPos(ctx, "to")))));
             default -> throw new IllegalArgumentException("Unknown swap area: " + scope);
         }
-        return root.then(argument(SOURCE_ARGUMENT, StringArgumentType.string())
+        return root.then(argument(SOURCE_ARGUMENT, StringArgument.string())
                 .suggests((context, builder) -> suggestSources(builder, overlay))
                 .then(target));
     }
 
-    private static int sendOverlayHelp(ServerCommandSource source) {
-        source.sendFeedback(() -> Text.translatable("command.erydon.swap.overlay.help"), false);
+    private static int sendOverlayHelp(CommandSourceStack source) {
+        source.sendSuccess(() -> Component.translatable("command.erydon.swap.overlay.help"), false);
         return 1;
     }
 
-    private static SwapPlan resolvePlan(CommandContext<ServerCommandSource> context, boolean overlay)
+    private static SwapPlan resolvePlan(CommandContext<CommandSourceStack> context, boolean overlay)
             throws CommandSyntaxException {
-        String from = StringArgumentType.getString(context, SOURCE_ARGUMENT);
-        String to = StringArgumentType.getString(context, TARGET_ARGUMENT);
+        String from = StringArgument.getString(context, SOURCE_ARGUMENT);
+        String to = StringArgument.getString(context, TARGET_ARGUMENT);
         if (overlay) {
             return resolveOverlayPlan(from, to);
         }
@@ -149,8 +149,8 @@ public final class ErydonSwapCommand {
         if (source == target) {
             throw SAME_OVERLAY.create();
         }
-        return new SwapPlan(Text.translatable("command.erydon.swap.overlay." + source.key()),
-                Text.translatable("command.erydon.swap.overlay." + target.key()),
+        return new SwapPlan(Component.translatable("command.erydon.swap.overlay." + source.key()),
+                Component.translatable("command.erydon.swap.overlay." + target.key()),
                 id -> source.targetId(id, target));
     }
 
@@ -160,9 +160,9 @@ public final class ErydonSwapCommand {
     }
 
     private static CompletableFuture<Suggestions> suggestTargets(
-            CommandContext<ServerCommandSource> context, SuggestionsBuilder builder, boolean overlay)
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder, boolean overlay)
             throws CommandSyntaxException {
-        return overlay ? suggestMetals(builder, ErydonSwapOverlay.parse(StringArgumentType.getString(context, SOURCE_ARGUMENT)))
+        return overlay ? suggestMetals(builder, ErydonSwapOverlay.parse(StringArgument.getString(context, SOURCE_ARGUMENT)))
                 : suggestTargetFamilies(context, builder);
     }
 
@@ -177,30 +177,30 @@ public final class ErydonSwapCommand {
         return builder.buildFuture();
     }
 
-    private static int sendHelp(ServerCommandSource source) {
-        source.sendFeedback(() -> Text.translatable("command.erydon.swap.help"), false);
+    private static int sendHelp(CommandSourceStack source) {
+        source.sendSuccess(() -> Component.translatable("command.erydon.swap.help"), false);
         return 1;
     }
 
-    private static int executeChunk(ServerCommandSource source, SwapPlan plan) throws CommandSyntaxException {
-        ServerWorld world = source.getWorld();
-        ChunkPos chunkPos = new ChunkPos(BlockPos.ofFloored(source.getPosition()));
+    private static int executeChunk(CommandSourceStack source, SwapPlan plan) throws CommandSyntaxException {
+        ServerLevel world = source.getLevel();
+        ChunkPos chunkPos = ChunkPos.containing(BlockPos.containing(source.getPosition()));
         Box box = new Box(
-                chunkPos.getStartX(),
-                world.getBottomY(),
-                chunkPos.getStartZ(),
-                chunkPos.getEndX(),
-                world.getTopY() - 1,
-                chunkPos.getEndZ()
+                chunkPos.getMinBlockX(),
+                world.getMinY(),
+                chunkPos.getMinBlockZ(),
+                chunkPos.getMaxBlockX(),
+                world.getMaxY(),
+                chunkPos.getMaxBlockZ()
         );
         SwapOutcome outcome = swapInBox(world, box, plan);
-        sendSummary(source, "chunk " + chunkPos.x + "," + chunkPos.z, plan, outcome);
+        sendSummary(source, "chunk " + chunkPos.x() + "," + chunkPos.z(), plan, outcome);
         return outcome.replacedBlocks();
     }
 
-    private static int executeRadius(ServerCommandSource source, SwapPlan plan, int radius)
+    private static int executeRadius(CommandSourceStack source, SwapPlan plan, int radius)
             throws CommandSyntaxException {
-        BlockPos origin = BlockPos.ofFloored(source.getPosition());
+        BlockPos origin = BlockPos.containing(source.getPosition());
         Box box = new Box(
                 origin.getX() - radius,
                 origin.getY() - radius,
@@ -209,21 +209,21 @@ public final class ErydonSwapCommand {
                 origin.getY() + radius,
                 origin.getZ() + radius
         );
-        SwapOutcome outcome = swapInBox(source.getWorld(), box, plan);
+        SwapOutcome outcome = swapInBox(source.getLevel(), box, plan);
         sendSummary(source, "radius " + radius + " around " + formatPos(origin), plan, outcome);
         return outcome.replacedBlocks();
     }
 
-    private static int executeBox(ServerCommandSource source, SwapPlan plan, BlockPos first, BlockPos second)
+    private static int executeBox(CommandSourceStack source, SwapPlan plan, BlockPos first, BlockPos second)
             throws CommandSyntaxException {
         Box box = Box.fromCorners(first, second);
-        SwapOutcome outcome = swapInBox(source.getWorld(), box, plan);
+        SwapOutcome outcome = swapInBox(source.getLevel(), box, plan);
         sendSummary(source, "box " + formatPos(box.minPos()) + " to " + formatPos(box.maxPos()), plan, outcome);
         return outcome.replacedBlocks();
     }
 
-    private static int executeUndoLast(ServerCommandSource source) throws CommandSyntaxException {
-        ServerWorld world = source.getWorld();
+    private static int executeUndoLast(CommandSourceStack source) throws CommandSyntaxException {
+        ServerLevel world = source.getLevel();
         LastSwapUndo undo = LAST_UNDO_BY_WORLD.get(world);
         if (undo == null || undo.entries().isEmpty()) {
             throw NO_SWAP_TO_UNDO.create();
@@ -302,8 +302,8 @@ public final class ErydonSwapCommand {
     }
 
     private static CompletableFuture<Suggestions> suggestTargetFamilies(
-            CommandContext<ServerCommandSource> context, SuggestionsBuilder builder) throws CommandSyntaxException {
-        String sourceKey = normalizeFamilyKey(StringArgumentType.getString(context, SOURCE_ARGUMENT));
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) throws CommandSyntaxException {
+        String sourceKey = normalizeFamilyKey(StringArgument.getString(context, SOURCE_ARGUMENT));
         return suggestFamilies(ErydonSwapFamilyDatabase.targetKeysForSource(sourceKey), builder);
     }
 
@@ -332,7 +332,7 @@ public final class ErydonSwapCommand {
         return normalized.replace('-', '_').replaceAll("\\s+", "_");
     }
 
-    private static SwapOutcome swapInBox(ServerWorld world, Box requestedBox, SwapPlan plan)
+    private static SwapOutcome swapInBox(ServerLevel world, Box requestedBox, SwapPlan plan)
             throws CommandSyntaxException {
         Box box = requestedBox.clampY(world);
         if (box.isEmpty()) {
@@ -343,7 +343,7 @@ public final class ErydonSwapCommand {
         List<Replacement> replacements = new ArrayList<>();
         Map<Identifier, Optional<Block>> counterpartCache = new HashMap<>();
         Map<Identifier, Optional<Identifier>> matchCache = new HashMap<>();
-        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
 
         int matchingBlocks = 0;
         int missingCounterparts = 0;
@@ -354,10 +354,10 @@ public final class ErydonSwapCommand {
                     mutable.set(x, y, z);
                     BlockState sourceState = world.getBlockState(mutable);
                     if (sourceState.getBlock() instanceof com.oliver.erydon.block.CorniceAssemblyBlock) {
-                        BlockPos pos = mutable.toImmutable();
-                        NbtCompound previousNbt = createBlockEntityNbt(world, pos);
+                        BlockPos pos = mutable.immutable();
+                        CompoundTag previousNbt = createBlockEntityNbt(world, pos);
                         int[] componentCounts = {0, 0};
-                        NbtCompound targetNbt = ErydonSwapBlockEntitySupport.swapComponents(previousNbt, componentId -> {
+                        CompoundTag targetNbt = ErydonSwapBlockEntitySupport.swapComponents(previousNbt, componentId -> {
                             var mapped = plan.targetId().apply(componentId);
                             if (mapped.isEmpty()) return componentId;
                             componentCounts[0]++;
@@ -374,7 +374,7 @@ public final class ErydonSwapCommand {
                         }
                         continue;
                     }
-                    Identifier sourceId = Registries.BLOCK.getId(sourceState.getBlock());
+                    Identifier sourceId = BuiltInRegistries.BLOCK.getKey(sourceState.getBlock());
                     Optional<Identifier> match = matchCache.computeIfAbsent(sourceId, plan.targetId());
                     if (match.isEmpty()) {
                         continue;
@@ -393,9 +393,9 @@ public final class ErydonSwapCommand {
                         continue;
                     }
                     ErydonSwapBlockEntitySupport.validateRefresh(targetState);
-                    BlockPos pos = mutable.toImmutable();
-                    NbtCompound previousNbt = createBlockEntityNbt(world, pos);
-                    NbtCompound targetNbt = ErydonSwapBlockEntitySupport.swapComponents(previousNbt, componentId ->
+                    BlockPos pos = mutable.immutable();
+                    CompoundTag previousNbt = createBlockEntityNbt(world, pos);
+                    CompoundTag targetNbt = ErydonSwapBlockEntitySupport.swapComponents(previousNbt, componentId ->
                             plan.targetId().apply(componentId)
                                     .filter(id -> resolveTargetBlock(id, counterpartCache) != null)
                                     .orElse(componentId));
@@ -420,7 +420,7 @@ public final class ErydonSwapCommand {
                      ClusterManualLockState.beginSwapPreservation(positionsOf(replacements))) {
             for (Replacement replacement : replacements) {
                 if (replacement.state() == replacement.previousState()
-                        || world.setBlockState(replacement.pos(), replacement.state(), MATERIAL_SWAP_FLAGS)) {
+                        || world.setBlock(replacement.pos(), replacement.state(), MATERIAL_SWAP_FLAGS)) {
                     try {
                         restoreBlockEntityNbt(world, replacement.pos(), replacement.targetBlockEntityNbt());
                     } finally {
@@ -453,7 +453,7 @@ public final class ErydonSwapCommand {
         return new SwapOutcome(replacedBlocks, missingCounterparts);
     }
 
-    private static void sendSummary(ServerCommandSource source, String scope, SwapPlan plan, SwapOutcome outcome) {
+    private static void sendSummary(CommandSourceStack source, String scope, SwapPlan plan, SwapOutcome outcome) {
         StringBuilder message = new StringBuilder();
         message.append("Swapped ")
                 .append(outcome.replacedBlocks())
@@ -462,7 +462,7 @@ public final class ErydonSwapCommand {
                 .append(" in ")
                 .append(scope)
                 .append(" (");
-        Text prefix = Text.literal(message.toString()).append(plan.fromLabel()).append(" -> ").append(plan.toLabel());
+        Component prefix = Component.literal(message.toString()).append(plan.fromLabel()).append(" -> ").append(plan.toLabel());
         message.setLength(0);
 
         if (outcome.missingCounterparts() > 0) {
@@ -474,10 +474,10 @@ public final class ErydonSwapCommand {
         }
 
         message.append(").");
-        source.sendFeedback(() -> prefix.copy().append(message.toString()), false);
+        source.sendSuccess(() -> prefix.copy().append(message.toString()), false);
     }
 
-    private static void sendUndoSummary(ServerCommandSource source, UndoOutcome outcome) {
+    private static void sendUndoSummary(CommandSourceStack source, UndoOutcome outcome) {
         StringBuilder message = new StringBuilder();
         message.append("Undid last swap: restored ")
                 .append(outcome.restoredBlocks())
@@ -489,10 +489,10 @@ public final class ErydonSwapCommand {
         }
 
         message.append(".");
-        source.sendFeedback(() -> Text.literal(message.toString()), false);
+        source.sendSuccess(() -> Component.literal(message.toString()), false);
     }
 
-    private static UndoOutcome undoSwap(ServerWorld world, LastSwapUndo undo) {
+    private static UndoOutcome undoSwap(ServerLevel world, LastSwapUndo undo) {
         int restoredBlocks = 0;
         // Restoring one cell may update a neighbouring assembly's extension
         // metadata. Establish eligibility before any restoration changes it.
@@ -506,7 +506,7 @@ public final class ErydonSwapCommand {
                              .toList())) {
             for (UndoEntry entry : eligible) {
                 if (entry.state() == entry.swappedState()
-                        || world.setBlockState(entry.pos(), entry.state(), MATERIAL_SWAP_FLAGS)) {
+                        || world.setBlock(entry.pos(), entry.state(), MATERIAL_SWAP_FLAGS)) {
                     restoredBlocks++;
                 }
                 restoreBlockEntityNbt(world, entry.pos(), entry.blockEntityNbt());
@@ -529,15 +529,15 @@ public final class ErydonSwapCommand {
             return cached.orElse(null);
         }
 
-        Optional<Block> resolved = Registries.BLOCK.containsId(targetId)
-                ? Optional.of(Registries.BLOCK.get(targetId))
+        Optional<Block> resolved = BuiltInRegistries.BLOCK.containsKey(targetId)
+                ? Optional.of(BuiltInRegistries.BLOCK.getValue(targetId))
                 : Optional.empty();
         counterpartCache.put(targetId, resolved);
         return resolved.orElse(null);
     }
 
     private static BlockState copySharedProperties(BlockState sourceState, Block targetBlock) {
-        BlockState targetState = targetBlock.getDefaultState();
+        BlockState targetState = targetBlock.defaultBlockState();
         for (Property<?> sourceProperty : sourceState.getProperties()) {
             Property<?> targetProperty = findProperty(targetState, sourceProperty.getName());
             if (targetProperty == null) {
@@ -560,35 +560,36 @@ public final class ErydonSwapCommand {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static BlockState copyProperty(BlockState sourceState, BlockState targetState,
                                            Property sourceProperty, Property targetProperty) {
-        Comparable value = sourceState.get(sourceProperty);
-        Optional parsed = targetProperty.parse(sourceProperty.name(value));
+        Comparable value = sourceState.getValue(sourceProperty);
+        Optional parsed = targetProperty.getValue(sourceProperty.getName(value));
         if (parsed.isEmpty()) {
             return targetState;
         }
-        return targetState.with(targetProperty, (Comparable) parsed.get());
+        return targetState.setValue(targetProperty, (Comparable) parsed.get());
     }
 
-    private static NbtCompound createBlockEntityNbt(ServerWorld world, BlockPos pos) {
+    private static CompoundTag createBlockEntityNbt(ServerLevel world, BlockPos pos) {
         BlockEntity blockEntity = world.getBlockEntity(pos);
-        return blockEntity == null ? null : blockEntity.createNbtWithId(world.getRegistryManager()).copy();
+        return blockEntity == null ? null : blockEntity.saveWithFullMetadata(world.registryAccess());
     }
 
-    private static void restoreBlockEntityNbt(ServerWorld world, BlockPos pos, NbtCompound nbt) {
+    private static void restoreBlockEntityNbt(ServerLevel world, BlockPos pos, CompoundTag nbt) {
         if (nbt == null) {
             return;
         }
 
         BlockEntity blockEntity = world.getBlockEntity(pos);
-        if (blockEntity == null || !nbt.getString("id").equals(
-                String.valueOf(Registries.BLOCK_ENTITY_TYPE.getId(blockEntity.getType())))) {
+        if (blockEntity == null || !nbt.getStringOr("id", "").equals(
+                String.valueOf(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType())))) {
             return;
         }
 
-        blockEntity.read(nbt.copy(), world.getRegistryManager());
-        blockEntity.markDirty();
+        blockEntity.loadWithComponents(net.minecraft.world.level.storage.TagValueInput.create(
+                net.minecraft.util.ProblemReporter.DISCARDING, world.registryAccess(), nbt.copy()));
+        blockEntity.setChanged();
         BlockState state = world.getBlockState(pos);
         ErydonSwapBlockEntitySupport.refreshAssembly(world, pos, state);
-        world.updateListeners(pos, state, state, Block.NOTIFY_LISTENERS);
+        world.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
     }
 
     private static List<BlockPos> positionsOf(List<Replacement> replacements) {
@@ -607,16 +608,16 @@ public final class ErydonSwapCommand {
                               ErydonSwapFamilyDatabase.FamilySpec toFamily) {
     }
 
-    record SwapPlan(Text fromLabel, Text toLabel, Function<Identifier, Optional<Identifier>> targetId) {
+    record SwapPlan(Component fromLabel, Component toLabel, Function<Identifier, Optional<Identifier>> targetId) {
     }
 
     private record Replacement(BlockPos pos, BlockState state,
-                               BlockState previousState, NbtCompound previousBlockEntityNbt,
-                               NbtCompound targetBlockEntityNbt) {
+                               BlockState previousState, CompoundTag previousBlockEntityNbt,
+                               CompoundTag targetBlockEntityNbt) {
     }
 
-    private record UndoEntry(BlockPos pos, BlockState state, NbtCompound blockEntityNbt,
-                             BlockState swappedState, NbtCompound swappedBlockEntityNbt) {
+    private record UndoEntry(BlockPos pos, BlockState state, CompoundTag blockEntityNbt,
+                             BlockState swappedState, CompoundTag swappedBlockEntityNbt) {
     }
 
     private record LastSwapUndo(List<UndoEntry> entries) {
@@ -641,13 +642,13 @@ public final class ErydonSwapCommand {
             );
         }
 
-        private Box clampY(ServerWorld world) {
+        private Box clampY(ServerLevel world) {
             return new Box(
                     minX,
-                    Math.max(minY, world.getBottomY()),
+                    Math.max(minY, world.getMinY()),
                     minZ,
                     maxX,
-                    Math.min(maxY, world.getTopY() - 1),
+                    Math.min(maxY, world.getMaxY()),
                     maxZ
             );
         }

@@ -1,13 +1,14 @@
 package com.oliver.erydon.client.config;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -78,7 +79,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
     private ErydonConfigUi.ScrollBar optionScrollBar;
 
     public ErydonTextureGalleryScreen(Screen parent) {
-        super(Text.translatable("screen.erydon.texture_gallery.title"));
+        super(Component.translatable("screen.erydon.texture_gallery.title"));
         this.parent = parent;
     }
 
@@ -93,15 +94,15 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
         listScrollBar = null;
         optionScrollBar = null;
 
-        addDrawableChild(new ErydonConfigUi.Button(
+        addRenderableWidget(new ErydonConfigUi.Button(
                 panelLeft + (panelWidth() - buttonWidth) / 2,
                 panelTop + panelHeight() - 28,
                 buttonWidth,
                 20,
-                Text.translatable("gui.back"),
+                Component.translatable("gui.back"),
                 16,
                 42,
-                button -> close()
+                button -> onClose()
         ).withStyle(ErydonConfigUi.Button.Style.QUIET));
 
         for (int index = 0; index < ENTRIES.size(); index++) {
@@ -117,11 +118,11 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
                     36,
                     button -> toggleDropdown(entryIndex)
             ).withStyle(ErydonConfigUi.Button.Style.QUIET);
-            selector.setTooltip(Tooltip.of(selectorNarration(index)));
-            selectorButtons.add(addDrawableChild(selector));
+            selector.setTooltip(Tooltip.create(selectorNarration(index)));
+            selectorButtons.add(addRenderableWidget(selector));
         }
 
-        listScrollBar = addDrawableChild(new ErydonConfigUi.ScrollBar(
+        listScrollBar = addRenderableWidget(new ErydonConfigUi.ScrollBar(
                 listRight() - 7,
                 listTop(),
                 listBottom() - listTop(),
@@ -132,7 +133,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
                 scrollStep()
         ));
         setScrollY(scrollY);
-        if (openDropdownIndex >= 0 && openDropdownIndex < ENTRIES.size() && selectorButtons.get(openDropdownIndex).visible) {
+        if (openDropdownIndex >= 0 && openDropdownIndex < ENTRIES.size() && selectorButtons.get(openDropdownIndex).isVisible()) {
             createDropdownWidgets();
         } else {
             openDropdownIndex = -1;
@@ -140,17 +141,18 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX(), mouseY = context.mouseY();
         ErydonConfigUi.drawBlackBackground(context, width, height);
         drawPanel(context, mouseX, mouseY);
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double amount) {
         if (isInsideOpenDropdownOptions(mouseX, mouseY) && openDropdownIndex >= 0) {
             int maxOptionScroll = maxOptionScroll(openDropdownIndex);
-            optionScrollIndexes[openDropdownIndex] = MathHelper.clamp(
+            optionScrollIndexes[openDropdownIndex] = Math.clamp(
                     optionScrollIndexes[openDropdownIndex] - (int) Math.round(amount),
                     0,
                     maxOptionScroll
@@ -166,53 +168,55 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x(), mouseY = event.y();
         int clickedDropdown = openDropdownIndex;
         boolean clickedOptionArea = isInsideOpenDropdownOptions(mouseX, mouseY);
-        if (super.mouseClicked(mouseX, mouseY, button)) {
+        if (super.mouseClicked(event, doubleClick)) {
             if (clickedOptionArea && openDropdownIndex == -1 && clickedDropdown >= 0 && clickedDropdown < selectorButtons.size()) {
                 setFocused(selectorButtons.get(clickedDropdown));
             }
             return true;
         }
-        if (button == 0 && openDropdownIndex >= 0) {
+        if (event.isLeftMouse() && openDropdownIndex >= 0) {
             closeDropdown(false);
         }
         return false;
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && openDropdownIndex >= 0) {
+    public boolean keyPressed(KeyEvent input) {
+        int keyCode = input.key();
+        if (keyCode == InputConstants.KEY_ESCAPE && openDropdownIndex >= 0) {
             closeDropdown(true);
             return true;
         }
         int focusedSelector = selectorButtons.indexOf(getFocused());
-        if (focusedSelector >= 0 && (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT)) {
-            int direction = keyCode == GLFW.GLFW_KEY_LEFT ? -1 : 1;
+        if (focusedSelector >= 0 && (keyCode == InputConstants.KEY_LEFT || keyCode == InputConstants.KEY_RIGHT)) {
+            int direction = keyCode == InputConstants.KEY_LEFT ? -1 : 1;
             cycleVariation(focusedSelector, direction);
             return true;
         }
         switch (keyCode) {
-            case GLFW.GLFW_KEY_PAGE_UP -> setScrollY(scrollY - scrollStep());
-            case GLFW.GLFW_KEY_PAGE_DOWN -> setScrollY(scrollY + scrollStep());
-            case GLFW.GLFW_KEY_HOME -> setScrollY(0);
-            case GLFW.GLFW_KEY_END -> setScrollY(maxScroll());
+            case InputConstants.KEY_PAGEUP -> setScrollY(scrollY - scrollStep());
+            case InputConstants.KEY_PAGEDOWN -> setScrollY(scrollY + scrollStep());
+            case InputConstants.KEY_HOME -> setScrollY(0);
+            case InputConstants.KEY_END -> setScrollY(maxScroll());
             default -> {
-                return super.keyPressed(keyCode, scanCode, modifiers);
+                return super.keyPressed(input);
             }
         }
         return true;
     }
 
     @Override
-    public void close() {
-        if (client != null) {
-            client.setScreen(parent);
+    public void onClose() {
+        if (minecraft != null) {
+            minecraft.gui.setScreen(parent);
         }
     }
 
-    private void drawPanel(DrawContext context, int mouseX, int mouseY) {
+    private void drawPanel(GuiGraphicsExtractor context, int mouseX, int mouseY) {
         int left = panelLeft();
         int top = panelTop();
         int right = left + panelWidth();
@@ -226,7 +230,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
         context.disableScissor();
     }
 
-    private void drawEntries(DrawContext context, int mouseX, int mouseY) {
+    private void drawEntries(GuiGraphicsExtractor context, int mouseX, int mouseY) {
         for (int index = 0; index < ENTRIES.size(); index++) {
             int y = entryTop(index);
             if (y + entryHeight() >= listTop() && y <= listBottom()) {
@@ -235,7 +239,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
         }
     }
 
-    private void drawEntry(DrawContext context, Entry entry, int index, int x, int y, int mouseX, int mouseY) {
+    private void drawEntry(GuiGraphicsExtractor context, Entry entry, int index, int x, int y, int mouseX, int mouseY) {
         int entryHeight = entryHeight();
         int cardRight = listRight() - 10;
         boolean hovered = mouseX >= x && mouseX < cardRight
@@ -254,7 +258,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
         }
 
         int previewSize = previewSize();
-        int selectedIndex = MathHelper.clamp(selectedVariationIndexes[index], 0, entry.variations().size() - 1);
+        int selectedIndex = Math.clamp(selectedVariationIndexes[index], 0, entry.variations().size() - 1);
         Variation selectedVariation = entry.variations().get(selectedIndex);
         if (compactLayout()) {
             int previewX = x + 4;
@@ -311,37 +315,23 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
     }
 
     private int descriptionLineCount(int availableHeight) {
-        int glyphHeight = Math.max(1, Math.round(textRenderer.fontHeight * ErydonConfigUi.DESCRIPTION_TEXT_SCALE));
+        int glyphHeight = Math.max(1, Math.round(font.lineHeight * ErydonConfigUi.DESCRIPTION_TEXT_SCALE));
         if (availableHeight < glyphHeight) return 0;
         // The final line needs its glyph height, not another trailing line gap.
         return 1 + (availableHeight - glyphHeight) / ErydonConfigUi.lineHeight(ErydonConfigUi.DESCRIPTION_TEXT_SCALE);
     }
 
-    private void drawPreview(DrawContext context, Variation variation, int x, int y) {
+    private void drawPreview(GuiGraphicsExtractor context, Variation variation, int x, int y) {
         int tileDisplaySize = previewTileSize();
         int previewSize = tileDisplaySize * 3;
         context.fill(x, y, x + previewSize, y + previewSize, 0xFFFFFFFF);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 3; column++) {
                 Identifier texture = variation.previewTexture(row * 3 + column);
-                context.drawTexture(
-                        texture,
-                        x + column * tileDisplaySize,
-                        y + row * tileDisplaySize,
-                        tileDisplaySize,
-                        tileDisplaySize,
-                        0.0F,
-                        0.0F,
-                        FULL_TILE_UV_SIZE,
-                        FULL_TILE_UV_SIZE,
-                        FULL_TILE_UV_SIZE,
-                        FULL_TILE_UV_SIZE
-                );
+                context.blit(GuiPipeline.TEXTURED, texture, x + column * tileDisplaySize, y + row * tileDisplaySize, 0.0F, 0.0F,
+                    tileDisplaySize, tileDisplaySize, FULL_TILE_UV_SIZE, FULL_TILE_UV_SIZE, FULL_TILE_UV_SIZE, FULL_TILE_UV_SIZE);
             }
         }
-        RenderSystem.disableBlend();
         ErydonConfigUi.drawSolidBronzeOutline(context, x, y, x + previewSize, y + previewSize);
     }
 
@@ -377,11 +367,11 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
                     262,
                     button -> selectVariation(entryIndex, selectedIndex)
             ).withSelection(optionIndex == selectedVariationIndexes[entryIndex]);
-            option.setTooltip(Tooltip.of(entry.title().copy().append(" — ").append(variation.label())));
-            optionButtons.add(addDrawableChild(option));
+            option.setTooltip(Tooltip.create(entry.title().copy().append(" — ").append(variation.label())));
+            optionButtons.add(addRenderableWidget(option));
         }
         if (maxOptionScroll(entryIndex) > 0) {
-            optionScrollBar = addDrawableChild(new ErydonConfigUi.ScrollBar(
+            optionScrollBar = addRenderableWidget(new ErydonConfigUi.ScrollBar(
                     dropdownOptionsLeft() + OPTION_WIDTH - 7,
                     dropdownOptionsTop(entryIndex),
                     visibleOptionCount(entryIndex) * OPTION_HEIGHT,
@@ -411,13 +401,13 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
             boolean visible = optionIndex >= firstOption && optionIndex < firstOption + visibleOptions;
             option.setX(left);
             option.setY(top + (optionIndex - firstOption) * OPTION_HEIGHT);
-            option.visible = visible;
+            option.setVisible(visible);
             option.active = visible;
         }
         if (optionScrollBar != null) {
             optionScrollBar.setX(left + OPTION_WIDTH - 7);
             optionScrollBar.setY(top);
-            optionScrollBar.visible = true;
+            optionScrollBar.setVisible(true);
         }
     }
 
@@ -427,11 +417,11 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
             setFocused(null);
         }
         for (ErydonConfigUi.Button option : optionButtons) {
-            remove(option);
+            removeWidget(option);
         }
         optionButtons.clear();
         if (optionScrollBar != null) {
-            remove(optionScrollBar);
+            removeWidget(optionScrollBar);
             optionScrollBar = null;
         }
         openDropdownIndex = -1;
@@ -444,7 +434,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
         if (entryIndex < 0 || entryIndex >= ENTRIES.size()) {
             return;
         }
-        selectedVariationIndexes[entryIndex] = MathHelper.clamp(variationIndex, 0, ENTRIES.get(entryIndex).variations().size() - 1);
+        selectedVariationIndexes[entryIndex] = Math.clamp(variationIndex, 0, ENTRIES.get(entryIndex).variations().size() - 1);
         updateSelectorMessage(entryIndex);
         closeDropdown(true);
     }
@@ -462,17 +452,17 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
         Variation selected = selectedVariation(entryIndex);
         ErydonConfigUi.Button selector = selectorButtons.get(entryIndex);
         selector.setDisplayMessage(selected.label(), selectorNarration(entryIndex));
-        selector.setTooltip(Tooltip.of(selectorNarration(entryIndex)));
+        selector.setTooltip(Tooltip.create(selectorNarration(entryIndex)));
     }
 
     private Variation selectedVariation(int entryIndex) {
         Entry entry = ENTRIES.get(entryIndex);
-        int selectedIndex = MathHelper.clamp(selectedVariationIndexes[entryIndex], 0, entry.variations().size() - 1);
+        int selectedIndex = Math.clamp(selectedVariationIndexes[entryIndex], 0, entry.variations().size() - 1);
         return entry.variations().get(selectedIndex);
     }
 
-    private Text selectorNarration(int entryIndex) {
-        return Text.empty()
+    private Component selectorNarration(int entryIndex) {
+        return Component.empty()
                 .append(ENTRIES.get(entryIndex).title())
                 .append(": ")
                 .append(selectedVariation(entryIndex).label())
@@ -495,7 +485,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
             boolean visible = top >= listTop() && top + DROPDOWN_HEIGHT <= listBottom();
             selector.setX(dropdownLeft());
             selector.setY(top);
-            selector.visible = visible;
+            selector.setVisible(visible);
             selector.active = visible;
             if (!visible && index == openDropdownIndex) {
                 openSelectorHidden = true;
@@ -512,7 +502,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
     }
 
     private void setScrollY(int value) {
-        int clampedValue = MathHelper.clamp(value, 0, maxScroll());
+        int clampedValue = Math.clamp(value, 0, maxScroll());
         if (clampedValue != scrollY && openDropdownIndex >= 0) {
             closeDropdown(false);
         }
@@ -543,7 +533,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
         int optionHeight = visibleOptionCount(index) * OPTION_HEIGHT;
         int below = dropdownTop + DROPDOWN_HEIGHT;
         int preferredTop = below + optionHeight <= listBottom() ? below : dropdownTop - optionHeight;
-        return MathHelper.clamp(preferredTop, listTop(), Math.max(listTop(), listBottom() - optionHeight));
+        return Math.clamp(preferredTop, listTop(), Math.max(listTop(), listBottom() - optionHeight));
     }
 
     private int visibleOptionCount(int index) {
@@ -566,7 +556,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
     }
 
     private void clampOptionScroll(int index) {
-        optionScrollIndexes[index] = MathHelper.clamp(optionScrollIndexes[index], 0, maxOptionScroll(index));
+        optionScrollIndexes[index] = Math.clamp(optionScrollIndexes[index], 0, maxOptionScroll(index));
     }
 
     private boolean isInsideOpenDropdownOptions(double mouseX, double mouseY) {
@@ -675,23 +665,23 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
         List<Entry> entries = new ArrayList<>();
         for (String material : MATERIALS) {
             List<Variation> variations = new ArrayList<>();
-            variations.add(ctm(Text.translatable("option.erydon.gallery.variant.base"), material));
-            variations.add(ctm(Text.translatable("option.erydon.gallery.variant.rock"), material + "_rock"));
-            variations.add(ctm(Text.translatable("option.erydon.gallery.variant.aged"), material + "_aged"));
-            variations.add(ctm(Text.translatable("option.erydon.gallery.variant.ashlar"), material + "_ashlar"));
-            variations.add(ctm(Text.translatable("option.erydon.gallery.variant.herringbone_bronze"), material + "_herringbone_bronze"));
-            variations.add(ctm(Text.translatable("option.erydon.gallery.variant.herringbone_grout"), material + "_herringbone_grout"));
-            variations.add(ctm(Text.translatable("option.erydon.gallery.variant.hewn"), material + "_hewn"));
-            variations.add(ctm(Text.translatable("option.erydon.gallery.variant.rusticated"), material + "_rusticated"));
+            variations.add(ctm(Component.translatable("option.erydon.gallery.variant.base"), material));
+            variations.add(ctm(Component.translatable("option.erydon.gallery.variant.rock"), material + "_rock"));
+            variations.add(ctm(Component.translatable("option.erydon.gallery.variant.aged"), material + "_aged"));
+            variations.add(ctm(Component.translatable("option.erydon.gallery.variant.ashlar"), material + "_ashlar"));
+            variations.add(ctm(Component.translatable("option.erydon.gallery.variant.herringbone_bronze"), material + "_herringbone_bronze"));
+            variations.add(ctm(Component.translatable("option.erydon.gallery.variant.herringbone_grout"), material + "_herringbone_grout"));
+            variations.add(ctm(Component.translatable("option.erydon.gallery.variant.hewn"), material + "_hewn"));
+            variations.add(ctm(Component.translatable("option.erydon.gallery.variant.rusticated"), material + "_rusticated"));
             if (hasDiaphanes(material)) {
-                variations.add(ctm(Text.translatable("option.erydon.gallery.variant.diaphanes"), material + "_diaphanes"));
+                variations.add(ctm(Component.translatable("option.erydon.gallery.variant.diaphanes"), material + "_diaphanes"));
             }
             addWeaveVariations(material, variations);
 
             String materialName = titleCase(material);
             entries.add(new Entry(
-                    Text.literal(materialName),
-                    Text.translatable("option.erydon.gallery." + material + ".description"),
+                    Component.literal(materialName),
+                    Component.translatable("option.erydon.gallery." + material + ".description"),
                     List.copyOf(variations)
             ));
         }
@@ -718,7 +708,7 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
             String partner = pair[0].equals(material) ? pair[1] : pair[0];
             String finish = folder.endsWith("_bronze") ? "bronze" : "grout";
             variations.add(ctm(
-                    Text.translatable("option.erydon.gallery.variant.weave_" + finish, titleCase(partner)),
+                    Component.translatable("option.erydon.gallery.variant.weave_" + finish, titleCase(partner)),
                     folder
             ));
         }
@@ -742,33 +732,33 @@ public final class ErydonTextureGalleryScreen extends ErydonConfigUi.PanelScreen
         return title.toString();
     }
 
-    private static Variation ctm(Text label, String folder) {
+    private static Variation ctm(Component label, String folder) {
         return new Variation(label, folder);
     }
 
-    private record Entry(Text title, Text description, List<Variation> variations) {
+    private record Entry(Component title, Component description, List<Variation> variations) {
     }
 
     private static final class Variation {
-        private final Text label;
+        private final Component label;
         private final Identifier[] previewTextures = new Identifier[CTM_PREVIEW_TILES.length];
 
-        private Variation(Text label, String folder) {
+        private Variation(Component label, String folder) {
             this.label = label;
             for (int index = 0; index < CTM_PREVIEW_TILES.length; index++) {
-                previewTextures[index] = Identifier.of(
+                previewTextures[index] = Identifier.fromNamespaceAndPath(
                         "minecraft",
                         "textures/optifine/ctm/" + folder + "/" + CTM_PREVIEW_TILES[index] + ".png"
                 );
             }
         }
 
-        private Text label() {
+        private Component label() {
             return label;
         }
 
         private Identifier previewTexture(int index) {
-            return previewTextures[MathHelper.clamp(index, 0, previewTextures.length - 1)];
+            return previewTextures[Math.clamp(index, 0, previewTextures.length - 1)];
         }
     }
 }

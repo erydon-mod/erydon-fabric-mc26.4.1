@@ -221,22 +221,14 @@ class AlcoveSafetyTests(unittest.TestCase):
         for index, root in enumerate(ctm_roots):
             if not root.is_dir():
                 continue
-            contents = []
+            # Match the generator's identifier boundaries in one pass per file.
+            identifiers = set()
             for path in root.rglob("*.properties"):
                 raw = path.read_bytes()
                 self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), str(path))
-                contents.append(raw.decode("utf-8"))
-            joined = "\n".join(contents)
-            georgian_present = {
-                source
-                for source in mapping
-                if GENERATOR._contains_identifier(joined, source)
-            }
-            gothic_present = {
-                target
-                for target in mapping.values()
-                if GENERATOR._contains_identifier(joined, target)
-            }
+                identifiers.update(re.findall(r"(?<![a-z0-9_])erydon:[a-z0-9_]+", raw.decode("utf-8")))
+            georgian_present = identifiers.intersection(mapping)
+            gothic_present = identifiers.intersection(mapping.values())
             self.assertEqual(
                 {mapping[source] for source in georgian_present},
                 gothic_present,
@@ -251,14 +243,14 @@ class AlcoveSafetyTests(unittest.TestCase):
         self.assertIn("public enum AlcoveClusterWidth", block_source)
         self.assertIn("WIDTH_OVERRIDE_SCOPE", block_source)
         self.assertNotIn("EnumProperty<AlcoveClusterWidth>", block_source)
-        self.assertRegex(block_source, r"sameClusterBlock[\s\S]*state\.isOf\(this\)")
+        self.assertRegex(block_source, r"sameClusterBlock[\s\S]*state\.is\(this\)")
         self.assertRegex(
             block_source,
-            r"frontLeftDirection\(Direction facing\)[\s\S]*?return facing\.rotateYClockwise\(\)",
+            r"frontLeftDirection\(Direction facing\)[\s\S]*?return facing\.getClockWise\(\)",
         )
         self.assertRegex(
             block_source,
-            r"frontRightDirection\(Direction facing\)[\s\S]*?return facing\.rotateYCounterclockwise\(\)",
+            r"frontRightDirection\(Direction facing\)[\s\S]*?return facing\.getCounterClockWise\(\)",
         )
         self.assertRegex(
             block_source,

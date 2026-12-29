@@ -10,7 +10,7 @@ tasks.register('verifyWideArches', JavaExec) {
             .map { it.toBoolean() }.getOrElse(false)
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotClient'
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     maxHeapSize = '3G'
     systemProperty 'erydon.arch.sharePropertyMaps', providers.gradleProperty('erydon.arch.sharePropertyMaps').getOrElse('true')
     systemProperty 'erydon.arch.metadataSample', providers.gradleProperty('erydon.arch.metadataSample').getOrElse('0')
@@ -50,9 +50,8 @@ tasks.register('verifyWideArches', JavaExec) {
                 throw new GradleException('erydon.arch.testMods must name existing optimizer JARs')
             }
             systemProperty 'fabric.addMods', mods.collect { it.absolutePath }.join(File.pathSeparator)
-            systemProperty 'fabric.remapClasspathFile', file('.gradle/loom-cache/remapClasspath.txt').absolutePath
         }
-        args '--gameDir', root.absolutePath, '--version', '1.21.1', '--accessToken', '0'
+        args '--gameDir', root.absolutePath, '--version', '26.4.1', '--accessToken', '0'
     }
 }
 tasks.named('check') { dependsOn tasks.named('verifyWideArches') }

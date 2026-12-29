@@ -2,8 +2,8 @@ package com.oliver.erydon.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.util.Identifier;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -40,7 +40,7 @@ class ErydonSwapOverlayTest {
             String expectedPath = id.getPath().startsWith("cover_")
                     ? "cover_" + (bronze ? "silver" : "bronze")
                     : id.getPath().replace(bronze ? "_bronze_" : "_silver_", bronze ? "_silver_" : "_bronze_");
-            assertEquals(Identifier.of(id.getNamespace(), expectedPath), target);
+            assertEquals(Identifier.fromNamespaceAndPath(id.getNamespace(), expectedPath), target);
             assertTrue(ids.contains(target), "Missing counterpart: " + target);
             assertEquals(id, reverse.targetId().apply(target).orElseThrow());
             assertTrue(reverse.targetId().apply(id).isEmpty(), "Wrong source metal: " + id);
@@ -53,16 +53,16 @@ class ErydonSwapOverlayTest {
         for (String source : Set.of("bronze", "silver")) {
             String target = source.equals("bronze") ? "silver" : "bronze";
             var plan = ErydonSwapCommand.resolveOverlayPlan(source, target);
-            Identifier sourceId = Identifier.of("erydon", "cover_" + source);
-            Identifier targetId = Identifier.of("erydon", "cover_" + target);
+            Identifier sourceId = Identifier.fromNamespaceAndPath("erydon", "cover_" + source);
+            Identifier targetId = Identifier.fromNamespaceAndPath("erydon", "cover_" + target);
             assertEquals(targetId, plan.targetId().apply(sourceId).orElseThrow());
             assertTrue(plan.targetId().apply(targetId).isEmpty());
-            for (Identifier excluded : Set.of(Identifier.of("erydon", "cover_black"),
-                    Identifier.of("erydon", "cover_white"),
-                    Identifier.of("themelios", "cover_" + source),
-                    Identifier.of("daedalon", "cover_" + source),
-                    Identifier.of("othermod", "cover_" + source),
-                    Identifier.of("erydon", "cover_" + source + "_block"))) {
+            for (Identifier excluded : Set.of(Identifier.fromNamespaceAndPath("erydon", "cover_black"),
+                    Identifier.fromNamespaceAndPath("erydon", "cover_white"),
+                    Identifier.fromNamespaceAndPath("themelios", "cover_" + source),
+                    Identifier.fromNamespaceAndPath("daedalon", "cover_" + source),
+                    Identifier.fromNamespaceAndPath("othermod", "cover_" + source),
+                    Identifier.fromNamespaceAndPath("erydon", "cover_" + source + "_block"))) {
                 assertTrue(plan.targetId().apply(excluded).isEmpty(), excluded.toString());
             }
         }
@@ -71,11 +71,11 @@ class ErydonSwapOverlayTest {
     @Test
     void unrelatedNamespacesAndSolidBronzeRemainOutsideTheSelection() throws Exception {
         var plan = ErydonSwapCommand.resolveOverlayPlan("bronze", "silver");
-        for (Identifier id : Set.of(Identifier.of("minecraft", "aganite_trim_bronze_block"),
-                Identifier.of("othermod", "aganite_rosette_bronze_block"),
-                Identifier.of("daedalon", "bronze_athena_statue"),
-                Identifier.of("erydon", "aganite_herringbone_bronze_block"),
-                Identifier.of("erydon", "chalstrom_calacattum_weave_bronze_block"))) {
+        for (Identifier id : Set.of(Identifier.fromNamespaceAndPath("minecraft", "aganite_trim_bronze_block"),
+                Identifier.fromNamespaceAndPath("othermod", "aganite_rosette_bronze_block"),
+                Identifier.fromNamespaceAndPath("daedalon", "bronze_athena_statue"),
+                Identifier.fromNamespaceAndPath("erydon", "aganite_herringbone_bronze_block"),
+                Identifier.fromNamespaceAndPath("erydon", "chalstrom_calacattum_weave_bronze_block"))) {
             assertTrue(plan.targetId().apply(id).isEmpty(), id.toString());
         }
     }
@@ -125,13 +125,13 @@ class ErydonSwapOverlayTest {
         assertEquals(Set.of("silver"), suggestions(dispatcher, "swap overlay radius bronze s"));
     }
 
-    private static CommandDispatcher<ServerCommandSource> dispatcher() {
-        var dispatcher = new CommandDispatcher<ServerCommandSource>();
+    private static CommandDispatcher<CommandSourceStack> dispatcher() {
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
         dispatcher.register(ErydonSwapCommand.createCommand());
         return dispatcher;
     }
 
-    private static Set<String> suggestions(CommandDispatcher<ServerCommandSource> dispatcher, String input) throws Exception {
+    private static Set<String> suggestions(CommandDispatcher<CommandSourceStack> dispatcher, String input) throws Exception {
         Set<String> values = new HashSet<>();
         for (var suggestion : dispatcher.getCompletionSuggestions(dispatcher.parse(input, null)).get().getList()) {
             values.add(suggestion.getText());
@@ -143,7 +143,7 @@ class ErydonSwapOverlayTest {
         Set<Identifier> ids = new HashSet<>();
         try (var files = Files.list(Path.of("src/main/resources/assets/erydon/blockstates"))) {
             files.filter(path -> path.toString().endsWith(".json"))
-                    .forEach(path -> ids.add(Identifier.of("erydon", path.getFileName().toString().replaceFirst("\\.json$", ""))));
+                    .forEach(path -> ids.add(Identifier.fromNamespaceAndPath("erydon", path.getFileName().toString().replaceFirst("\\.json$", ""))));
         }
         for (String line : Files.readAllLines(Path.of("src/test/resources/swap/companion-blocks.tsv"))) {
             if (line.isBlank() || line.startsWith("#")) {
@@ -151,7 +151,7 @@ class ErydonSwapOverlayTest {
             }
             String[] fields = line.split("\t");
             for (String material : fields[2].split(",")) {
-                ids.add(Identifier.of(fields[0], fields[1].replace("{material}", material)));
+                ids.add(Identifier.fromNamespaceAndPath(fields[0], fields[1].replace("{material}", material)));
             }
         }
         return ids;

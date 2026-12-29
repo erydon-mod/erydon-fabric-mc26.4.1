@@ -1,22 +1,18 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.SlopeBlock;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -31,15 +27,14 @@ import java.util.stream.IntStream;
 
 /** Exercises actual overlay selection and its skipped work without a window or an atlas. */
 final class SynapheiaOverlaySelectionLaunchChecks {
-    private static final Identifier TRIM = Identifier.of("erydon", "glacium_trim_bronze_slope");
-    private static final Identifier MOTIF = Identifier.of("erydon", "glacium_guilloche_bronze_slope");
+    private static final Identifier TRIM = Identifier.fromNamespaceAndPath("erydon", "glacium_trim_bronze_slope");
+    private static final Identifier MOTIF = Identifier.fromNamespaceAndPath("erydon", "glacium_guilloche_bronze_slope");
 
     private SynapheiaOverlaySelectionLaunchChecks() { }
 
     static void run() {
         try {
-            if (RendererAccess.INSTANCE.getRenderer() == null)
-                RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
+            SynapheiaLaunchFixtures.renderer();
             BlockState trimState = fixture(TRIM);
             BlockState motifState = fixture(MOTIF);
             Method select = method("selectOverlay", SynapheiaNeighbourCache.class, Map.class,
@@ -57,12 +52,12 @@ final class SynapheiaOverlaySelectionLaunchChecks {
             var previousShape = shapes.get(shapeIndex);
             int checked = 0;
             int bypassed = 0;
-            try (var contents = new SpriteContents(Identifier.of("erydon", "trim_selection_probe"),
-                    new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE)) {
-                Sprite sprite = new TestSprite(contents);
-                BakedModel wrapped = (BakedModel) Proxy.newProxyInstance(BakedModel.class.getClassLoader(),
-                        new Class<?>[]{BakedModel.class}, (proxy, method, args) -> {
-                            if (method.getName().equals("getParticleSprite")) return sprite;
+            try (var contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "trim_selection_probe"),
+                    new FrameSize(16, 16), new NativeImage(16, 16, false))) {
+                TextureAtlasSprite sprite = new TestSprite(contents);
+                ErydonModel wrapped = (ErydonModel) Proxy.newProxyInstance(ErydonModel.class.getClassLoader(),
+                        new Class<?>[]{ErydonModel.class}, (proxy, method, args) -> {
+                            if (method.getName().equals("getParticleIcon")) return sprite;
                             throw new AssertionError("Unexpected wrapped-model access: " + method);
                         });
                 for (Direction face : Direction.values()) {
@@ -73,13 +68,13 @@ final class SynapheiaOverlaySelectionLaunchChecks {
                         BlockState state = variant == 1 ? motifState : trimState;
                         var rule = rule(id, variant == 2 ? "replacement" : "trim");
                         var plan = SynapheiaBlockPlan.compile(id, List.of(rule));
-                        var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<Sprite>>()
+                        var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<TextureAtlasSprite>>()
                                 .bind(rule, rule.tiles(), () -> java.util.Collections.nCopies(47, sprite)).build();
                         var snapshot = new SynapheiaService.Snapshot(1L, Map.of(id, List.of(rule)),
                                 Map.of(id, plan), 0, 1, "fixture", handles);
                         current.set(null, snapshot);
                         var renderer = new SynapheiaRepeatBakedModel(wrapped,
-                                new net.minecraft.client.util.ModelIdentifier(id, ""), plan, snapshot);
+                                new com.oliver.erydon.client.model.BlockModelId(id, ""), plan, snapshot);
                         // The fourth case is an inset face sharing the same light direction.
                         // It must not borrow the boundary's cached physical Trim target.
                         var source = vertices(whole, variant == 3 ? 0.25F : 0.0F);
@@ -146,33 +141,33 @@ final class SynapheiaOverlaySelectionLaunchChecks {
 
     private static void cubeJoin(Method select, Method physical, Field current,
                                  AtomicReferenceArray<List<SynapheiaSlopeConnections.Surface>> shapes,
-                                 int shapeIndex, BlockState slope, Sprite sprite, BakedModel wrapped)
+                                 int shapeIndex, BlockState slope, TextureAtlasSprite sprite, ErydonModel wrapped)
             throws ReflectiveOperationException {
-        Identifier id = Identifier.of("erydon", "glacium_trim_bronze_block");
-        Block block = Registries.BLOCK.get(id);
+        Identifier id = Identifier.fromNamespaceAndPath("erydon", "glacium_trim_bronze_block");
+        Block block = BuiltInRegistries.BLOCK.getValue(id);
         if (block == Blocks.AIR)
-            block = Registry.register(Registries.BLOCK, id, new Block(Block.Settings.copy(Blocks.STONE)));
-        BlockState state = block.getDefaultState();
-        state.initShapeCache();
+            block = Registry.register(BuiltInRegistries.BLOCK, id, new Block(SynapheiaLaunchFixtures.stone(id)));
+        BlockState state = block.defaultBlockState();
+        state.initCache();
         var base = rule(id, "trim");
         var rule = new SynapheiaManifest.Rule(base.resourceId(), base.sourcePack(), base.method(), base.tiles(),
                 base.faces(), Set.of(id, TRIM), base.matchTiles(), base.overlayShape(),
                 base.overlayConnection(), base.innerSeams(), base.priority());
         var plan = SynapheiaBlockPlan.compile(id, List.of(rule));
-        var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<Sprite>>()
+        var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<TextureAtlasSprite>>()
                 .bind(rule, rule.tiles(), () -> java.util.Collections.nCopies(47, sprite)).build();
         var snapshot = new SynapheiaService.Snapshot(1L, Map.of(id, List.of(rule)),
                 Map.of(id, plan), 0, 1, "fixture", handles);
         current.set(null, snapshot);
         var renderer = new SynapheiaRepeatBakedModel(wrapped,
-                new net.minecraft.client.util.ModelIdentifier(id, ""), plan, snapshot);
+                new com.oliver.erydon.client.model.BlockModelId(id, ""), plan, snapshot);
         var side = new SynapheiaSlopeConnections.Surface(Direction.NORTH,
                 new SynapheiaSlopeConnections.Point(0, 0, 0), new SynapheiaSlopeConnections.Point(1, 0, 0),
                 new SynapheiaSlopeConnections.Point(0, 1, 0));
         shapes.set(shapeIndex, List.of(side));
         for (boolean joined : new boolean[]{false, true}) {
-            var cache = new SynapheiaNeighbourCache(pos -> BlockPos.ORIGIN.equals(pos) ? state
-                    : joined && pos.equals(BlockPos.ORIGIN.up()) ? slope : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+            var cache = new SynapheiaNeighbourCache(pos -> BlockPos.ZERO.equals(pos) ? state
+                    : joined && pos.equals(BlockPos.ZERO.above()) ? slope : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
             int expectedMask = SynapheiaRepeatBakedModel.connectionMask(cache, state, Direction.NORTH, rule);
             Object expectedTrim = physical.invoke(renderer, cache, state, Direction.NORTH, rule, null);
             require((expectedTrim != null) == joined, "Cube/ramp physical Trim fixture was not representative");
@@ -188,40 +183,40 @@ final class SynapheiaOverlaySelectionLaunchChecks {
     }
 
     private static BlockState fixture(Identifier id) {
-        Block block = Registries.BLOCK.get(id);
+        Block block = BuiltInRegistries.BLOCK.getValue(id);
         if (!(block instanceof SlopeBlock)) {
-            block = Registry.register(Registries.BLOCK, id,
-                    new SlopeBlock(Block.Settings.copy(Blocks.STONE)));
-            block.getStateManager().getStates().forEach(BlockState::initShapeCache);
+            block = Registry.register(BuiltInRegistries.BLOCK, id,
+                    new SlopeBlock(SynapheiaLaunchFixtures.stone(id)));
+            block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
         }
-        return block.getDefaultState();
+        return block.defaultBlockState();
     }
 
     private static int shapeIndex(BlockState state) {
         return ((((ErydonSlopeModelClassifier.Family.STANDARD.ordinal() * 4
-                + state.get(SlopeBlock.FACING).getHorizontal()) * 5
-                + state.get(SlopeBlock.SHAPE).ordinal()) * 2 + state.get(SlopeBlock.HALF).ordinal()) * 2);
+                + state.getValue(SlopeBlock.FACING).get2DDataValue()) * 5
+                + state.getValue(SlopeBlock.SHAPE).ordinal()) * 2 + state.getValue(SlopeBlock.HALF).ordinal()) * 2);
     }
 
     private static SynapheiaNeighbourCache cache(BlockState state, int[] reads) {
         return new SynapheiaNeighbourCache(pos -> {
             reads[0]++;
-            return BlockPos.ORIGIN.equals(pos) ? state : Blocks.AIR.getDefaultState();
-        }, BlockPos.ORIGIN);
+            return BlockPos.ZERO.equals(pos) ? state : Blocks.AIR.defaultBlockState();
+        }, BlockPos.ZERO);
     }
 
     private static List<SpiralStairCtmGeometry.Vertex> vertices(SynapheiaSlopeConnections.Surface surface,
                                                                float inset) {
         return java.util.Arrays.stream(surface.points).map(point -> new SpiralStairCtmGeometry.Vertex(
-                point.x() - surface.face.getOffsetX() * inset,
-                point.y() - surface.face.getOffsetY() * inset,
-                point.z() - surface.face.getOffsetZ() * inset, -1, 0, false, 0, 0, 0)).toList();
+                point.x() - surface.face.getStepX() * inset,
+                point.y() - surface.face.getStepY() * inset,
+                point.z() - surface.face.getStepZ() * inset, -1, 0, false, 0, 0, 0)).toList();
     }
 
     private static SynapheiaManifest.Rule rule(Identifier block, String tileFamily) {
-        var tiles = IntStream.range(0, 47).mapToObj(index -> Identifier.of("minecraft",
+        var tiles = IntStream.range(0, 47).mapToObj(index -> Identifier.fromNamespaceAndPath("minecraft",
                 "optifine/ctm/overlay/" + tileFamily + "/bronze/" + index)).toList();
-        return new SynapheiaManifest.Rule(Identifier.of("erydon", "trim_selection_probe"), "fixture",
+        return new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("erydon", "trim_selection_probe"), "fixture",
                 SynapheiaManifest.Method.OVERLAY_CTM, tiles, Set.of(Direction.values()), Set.of(block), Set.of(),
                 SynapheiaManifest.OverlayShape.SOURCE, SynapheiaManifest.OverlayConnection.RULE, false, 20);
     }
@@ -242,9 +237,9 @@ final class SynapheiaOverlaySelectionLaunchChecks {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static final class TestSprite extends Sprite {
+    private static final class TestSprite extends TextureAtlasSprite {
         TestSprite(SpriteContents contents) {
-            super(Identifier.of("erydon", "trim_selection_probe_atlas"), contents, 32, 32, 0, 0);
+            super(Identifier.fromNamespaceAndPath("erydon", "trim_selection_probe_atlas"), contents, 32, 32, 0, 0, 0);
         }
     }
 }

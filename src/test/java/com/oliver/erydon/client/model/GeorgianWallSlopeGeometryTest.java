@@ -5,11 +5,10 @@ import com.oliver.erydon.block.GeorgianWallJunction;
 import com.oliver.erydon.block.GeorgianWallOblique;
 import com.oliver.erydon.block.GeorgianWallPierFooting;
 import com.oliver.erydon.block.GeorgianWallSlopeResolver;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.util.Identifier;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -60,7 +59,7 @@ class GeorgianWallSlopeGeometryTest {
 
         GeorgianWallSlopeGeometry geometry = GeorgianWallSlopeGeometry.parse(
                 model,
-                Identifier.of("erydon", "canonical_faces")
+                Identifier.fromNamespaceAndPath("erydon", "canonical_faces")
         );
 
         assertEquals(1, geometry.surfaceCount());
@@ -72,7 +71,7 @@ class GeorgianWallSlopeGeometryTest {
         for (ModelExpectation expectation : EXPECTATIONS) {
             GeorgianWallSlopeGeometry geometry = GeorgianWallSlopeGeometry.parse(
                     read(expectation.name()),
-                    Identifier.of("erydon", "wall_georgian_" + expectation.name())
+                    Identifier.fromNamespaceAndPath("erydon", "wall_georgian_" + expectation.name())
             );
             assertEquals(expectation.faces(), geometry.surfaceCount(), expectation.name());
             assertEquals(
@@ -97,7 +96,7 @@ class GeorgianWallSlopeGeometryTest {
         );
         GeorgianWallSlopeGeometry fullSide = GeorgianWallSlopeGeometry.parse(
                 model,
-                Identifier.of("erydon", "flat_side")
+                Identifier.fromNamespaceAndPath("erydon", "flat_side")
         );
         GeorgianWallSlopeGeometry arm = fullSide.levelArm(false, 0);
 
@@ -114,9 +113,9 @@ class GeorgianWallSlopeGeometryTest {
     void junctionArmsKeepTheInclineSeamAndTerminateInsideTheLevelPost() throws Exception {
         for (String name : List.of("27_lower_onramp", "27_upper_offramp", "45_onramp", "45_offramp")) {
             boolean rises = name.endsWith("_onramp");
-            var source = GeorgianWallSlopeGeometry.parse(read(name), Identifier.of("erydon", name));
+            var source = GeorgianWallSlopeGeometry.parse(read(name), Identifier.fromNamespaceAndPath("erydon", name));
             var arm = source.inclineArm(rises, name.startsWith("27"));
-            for (Direction facing : Direction.Type.HORIZONTAL) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
                 var full = capture(source, facing).quads();
                 var shortened = capture(arm, facing).quads();
                 // All original vertices within two pixels of the mating edge remain exact.
@@ -147,10 +146,10 @@ class GeorgianWallSlopeGeometryTest {
             String name = diagonal ? "wall_georgian_side_diagonal" : "wall_georgian_side";
             var source = GeorgianWallSlopeGeometry.parse(readResource(
                     "assets/erydon/models/block/wall/georgian/" + name + ".json"),
-                    Identifier.of("erydon", name));
+                    Identifier.fromNamespaceAndPath("erydon", name));
             for (int centreRise : new int[]{-4, 0, 4}) {
                 var arm = source.levelArm(diagonal, centreRise);
-                for (Direction facing : Direction.Type.HORIZONTAL) {
+                for (Direction facing : Direction.Plane.HORIZONTAL) {
                     var quads = capture(arm, facing).quads();
                     var expected = seam(capture(source, facing).quads(), facing, true);
                     assertFalse(expected.isEmpty());
@@ -195,11 +194,11 @@ class GeorgianWallSlopeGeometryTest {
             int flights = 0;
             int count = 0;
             int expectedFaces = post.surfaceCount();
-            for (Direction outward : Direction.Type.HORIZONTAL) {
+            for (Direction outward : Direction.Plane.HORIZONTAL) {
                 int code = digits % 5;
                 digits /= 5;
                 if (code != 0) {
-                    flights |= code << (3 * outward.getHorizontal());
+                    flights |= code << (3 * outward.get2DDataValue());
                     expectedFaces += arms[code].surfaceCount();
                     count++;
                 }
@@ -210,8 +209,8 @@ class GeorgianWallSlopeGeometryTest {
                     GeorgianWallSlopeResolver.Variant.REGULAR, flights);
             var actual = capture(context -> assertTrue(model.emitResolved(mode, 0, false, GeorgianWallPierFooting.FLAT, context, null)));
             assertEquals(expectedFaces, actual.emitted(), "layout " + layout);
-            for (Direction outward : Direction.Type.HORIZONTAL) {
-                int code = (flights >> (3 * outward.getHorizontal())) & 7;
+            for (Direction outward : Direction.Plane.HORIZONTAL) {
+                int code = (flights >> (3 * outward.get2DDataValue())) & 7;
                 if (code == 0) continue;
                 boolean rising = code == 1 || code == 3;
                 Direction facing = rising ? outward : outward.getOpposite();
@@ -226,7 +225,7 @@ class GeorgianWallSlopeGeometryTest {
 
     private static GeorgianWallSlopeGeometry flatModel(String suffix) throws Exception {
         return GeorgianWallSlopeGeometry.parse(readResource("assets/erydon/models/block/wall/georgian/wall_georgian_"
-                + suffix + ".json"), Identifier.of("erydon", suffix));
+                + suffix + ".json"), Identifier.fromNamespaceAndPath("erydon", suffix));
     }
 
     @Test
@@ -237,7 +236,7 @@ class GeorgianWallSlopeGeometryTest {
                 parsed("45_offramp"), side, flatModel("side_diagonal"), flatModel("post"),
                 flatModel("pier"), flatModel("pier_stub"));
         var model = new GeorgianWallSlopeBakedModel(null, models);
-        for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
             var end = capture(models.columnEnd, facing);
             assertEquals(18, end.emitted());
             var seam = seam(capture(side, facing).quads(), facing, true);
@@ -338,7 +337,7 @@ class GeorgianWallSlopeGeometryTest {
                 parsed("45_offramp"), flatModel("side"), flatModel("side_diagonal"), flatModel("post"),
                 pier, flatModel("pier_stub"));
         var model = new GeorgianWallSlopeBakedModel(null, models);
-        for (Direction uphill : Direction.Type.HORIZONTAL) {
+        for (Direction uphill : Direction.Plane.HORIZONTAL) {
             var lower = GeorgianWallSlopeResolver.Part.LOWER;
             var upper = GeorgianWallSlopeResolver.Part.UPPER;
             var steep = GeorgianWallSlopeResolver.Profile.STEEP_45;
@@ -354,12 +353,12 @@ class GeorgianWallSlopeGeometryTest {
                     new GeorgianWallSlopeResolver.Mode(lower, uphill, shallow, run),
                     new GeorgianWallSlopeResolver.Mode(upper, uphill, shallow, run))) {
                 boolean through = mode.variant() == run;
-                Direction levelSide = through ? uphill.rotateYClockwise() : mode.variant() == on
+                Direction levelSide = through ? uphill.getClockWise() : mode.variant() == on
                         ? uphill.getOpposite() : uphill;
                 int mask = GeorgianWallJunction.bit(levelSide);
                 int rise = GeorgianWallJunction.centreRise(mode);
                 var footing = new GeorgianWallPierFooting(mode.profile() == steep ? 1 : .5F,
-                        mode.part() == upper ? -.5F : 0, uphill, StairShape.STRAIGHT);
+                        mode.part() == upper ? -.5F : 0, uphill, StairsShape.STRAIGHT);
                 var actual = capture(ctx -> assertTrue(model.emitResolved(mode, mask, true, footing, ctx, null)));
                 var centre = capture(ctx -> pier.seatedPier(footing, rise).emit(ctx, Direction.NORTH, null, rise)).quads();
                 var outer = rise == 0 ? models.pierStub : models.levelArm(false, rise, true);
@@ -386,8 +385,8 @@ class GeorgianWallSlopeGeometryTest {
     @Test
     void completePierSoleMeetsTheGradeUnderTheLipAndAcrossCornerCreases() throws Exception {
         var pier = flatModel("pier");
-        for (Direction uphill : Direction.Type.HORIZONTAL) {
-            for (StairShape turn : StairShape.values()) {
+        for (Direction uphill : Direction.Plane.HORIZONTAL) {
+            for (StairsShape turn : StairsShape.values()) {
                 for (var terrain : List.of(new GeorgianWallPierFooting(1, 0, uphill, turn),
                         new GeorgianWallPierFooting(.5F, 0, uphill, turn),
                         new GeorgianWallPierFooting(.5F, -.5F, uphill, turn))) {
@@ -408,12 +407,12 @@ class GeorgianWallSlopeGeometryTest {
     }
 
     private static GeorgianWallSlopeGeometry parsed(String name) throws Exception {
-        return GeorgianWallSlopeGeometry.parse(read(name), Identifier.of("erydon", name));
+        return GeorgianWallSlopeGeometry.parse(read(name), Identifier.fromNamespaceAndPath("erydon", name));
     }
 
     @Test
     void continuousBaseFollowsTheActualSmoothRampSurfaceInEveryFacing() throws Exception {
-        for (Direction uphill : Direction.Type.HORIZONTAL) {
+        for (Direction uphill : Direction.Plane.HORIZONTAL) {
             for (String name : List.of("45", "27_upper", "27_lower")) {
                 boolean steep = name.equals("45");
                 boolean lowRamp = name.equals("27_upper");
@@ -422,13 +421,13 @@ class GeorgianWallSlopeGeometryTest {
                 // Part of the continuous base is emitted by the wall next door. Include both seams.
                 for (int i = 0; i < 32; i++) {
                     double progress = (i + .5) / 32;
-                    double x = .5 + (progress - .5) * uphill.getOffsetX();
-                    double z = .5 + (progress - .5) * uphill.getOffsetZ();
+                    double x = .5 + (progress - .5) * uphill.getStepX();
+                    double z = .5 + (progress - .5) * uphill.getStepZ();
                     double base = lowestFace(centre, x, z);
                     for (int step : new int[]{-1, 1}) {
                         int dy = steep ? step : Math.floorDiv(step + (lowRamp ? 0 : 1), 2);
                         base = Math.min(base, dy + lowestFace(adjacent,
-                                x - step * uphill.getOffsetX(), z - step * uphill.getOffsetZ()));
+                                x - step * uphill.getStepX(), z - step * uphill.getStepZ()));
                     }
                     // Heights are relative to the wall cell one block above the ramp's origin.
                     double support = steep ? progress - 1 : progress * .5 - (lowRamp ? 1 : .5);
@@ -483,7 +482,7 @@ class GeorgianWallSlopeGeometryTest {
     private static void assertSourceEmission(ModelExpectation expectation) throws Exception {
         GeorgianWallSlopeGeometry geometry = GeorgianWallSlopeGeometry.parse(
                 read(expectation.name()),
-                Identifier.of("erydon", "wall_georgian_" + expectation.name())
+                Identifier.fromNamespaceAndPath("erydon", "wall_georgian_" + expectation.name())
         );
         for (Direction uphill : new Direction[]{
                 Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
@@ -583,7 +582,7 @@ class GeorgianWallSlopeGeometryTest {
         float secondX = positions[2][0] - positions[0][0];
         float secondY = positions[2][1] - positions[0][1];
         float secondZ = positions[2][2] - positions[0][2];
-        return Direction.getFacing(
+        return Direction.getApproximateNearest(
                 firstY * secondZ - firstZ * secondY,
                 firstZ * secondX - firstX * secondZ,
                 firstX * secondY - firstY * secondX

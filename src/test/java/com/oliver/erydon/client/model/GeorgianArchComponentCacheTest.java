@@ -2,14 +2,11 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.ArchRomanesqueBlock;
 import com.oliver.erydon.block.GeorgianArchLayout;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.HashSet;
@@ -53,8 +50,8 @@ class GeorgianArchComponentCacheTest {
             assertSame(cache.forState(ArchRomanesqueBlock.Arrangement.SMALL_TOP, 1),
                     cache.forState(ArchRomanesqueBlock.Arrangement.SMALL_TOP, 1));
         }
-        cache.forState(ArchRomanesqueBlock.Arrangement.SMALL_TOP, 1).get(0).getQuads(null, null, Random.create(1));
-        cache.forState(ArchRomanesqueBlock.Arrangement.SMALL_TOP, 1).get(0).getQuads(null, null, Random.create(2));
+        cache.forState(ArchRomanesqueBlock.Arrangement.SMALL_TOP, 1).get(0).getQuads(null, null, RandomSource.create(1));
+        cache.forState(ArchRomanesqueBlock.Arrangement.SMALL_TOP, 1).get(0).getQuads(null, null, RandomSource.create(2));
         assertEquals(56, resolutions.get()); assertEquals(2, calls.get());
         var replacement = model(new AtomicInteger());
         var reloaded = new ArchGeorgianBakedModel.ComponentModels("aganite_aged_arch_georgian", id -> replacement);
@@ -62,19 +59,19 @@ class GeorgianArchComponentCacheTest {
         assertSame(replacement, reloaded.forState(ArchRomanesqueBlock.Arrangement.SMALL_TOP, 1).get(0));
     }
 
-    private static BakedModel model(AtomicInteger calls) {
-        return new BakedModel() {
-            @Override public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    private static ErydonModel model(AtomicInteger calls) {
+        return new ErydonModel() {
+            @Override public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
                 calls.incrementAndGet();
                 return List.of();
             }
             @Override public boolean useAmbientOcclusion() { return false; }
-            @Override public boolean hasDepth() { return false; }
-            @Override public boolean isSideLit() { return false; }
-            @Override public boolean isBuiltin() { return false; }
-            @Override public Sprite getParticleSprite() { return null; }
-            @Override public ModelTransformation getTransformation() { return null; }
-            @Override public ModelOverrideList getOverrides() { return null; }
+            @Override public boolean isGui3d() { return false; }
+            @Override public boolean usesBlockLight() { return false; }
+            @Override public boolean isCustomRenderer() { return false; }
+            @Override public TextureAtlasSprite getParticleIcon() { return null; }
+            @Override public ItemTransforms getTransform() { return null; }
+            @Override public ItemOverrides getOverrides() { return null; }
         };
     }
 }

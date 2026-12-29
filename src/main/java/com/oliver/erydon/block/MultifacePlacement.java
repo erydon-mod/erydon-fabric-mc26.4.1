@@ -1,6 +1,6 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 /** Shared face selection for plain and inlaid multiface layers. */
 final class MultifacePlacement {
@@ -15,7 +15,7 @@ final class MultifacePlacement {
             case Y -> y;
             case Z -> z;
         };
-        double boundary = clickedSide.getDirection() == Direction.AxisDirection.POSITIVE ? 0.0 : 1.0;
+        double boundary = clickedSide.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 0.0 : 1.0;
         return Math.abs(coordinate - boundary) <= FACE_EPS ? clickedSide.getOpposite() : null;
     }
 

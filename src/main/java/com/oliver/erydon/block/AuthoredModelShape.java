@@ -3,8 +3,8 @@ package com.oliver.erydon.block;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.util.shape.BitSetVoxelSet;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -18,9 +18,9 @@ final class AuthoredModelShape {
 
     private AuthoredModelShape() {}
 
-    static VoxelShape rotateClockwise(VoxelShape shape) {
+    static VoxelShape getClockWise(VoxelShape shape) {
         var boxes = new ArrayList<double[]>();
-        shape.forEachBox((x0, y0, z0, x1, y1, z1) ->
+        shape.forAllBoxes((x0, y0, z0, x1, y1, z1) ->
                 boxes.add(new double[]{1 - z1, y0, x0, 1 - z0, y1, x1}));
         return AlcoveVoxelShapes.fromBoxes(boxes, true);
     }
@@ -69,7 +69,7 @@ final class AuthoredModelShape {
             values[values.length - 1] = outer[axis + 3];
             coordinates[axis] = values;
         }
-        BitSetVoxelSet cells = new BitSetVoxelSet(coordinates[0].length - 1, coordinates[1].length - 1, coordinates[2].length - 1);
+        BitSetDiscreteVoxelShape cells = new BitSetDiscreteVoxelShape(coordinates[0].length - 1, coordinates[1].length - 1, coordinates[2].length - 1);
         for (Element element : elements) element.scan(cells, origin, 16.0 / resolution);
         return AlcoveVoxelShapes.fromGrid(cells, coordinates[0], coordinates[1], coordinates[2]);
     }
@@ -130,7 +130,7 @@ final class AuthoredModelShape {
             return box;
         }
 
-        void scan(BitSetVoxelSet cells, int[] origin, double step) {
+        void scan(BitSetDiscreteVoxelShape cells, int[] origin, double step) {
             int[] lo = new int[3], hi = new int[3];
             for (int i = 0; i < 3; i++) {
                 lo[i] = (int) Math.floor((center[i] - extent[i]) / step + EPS);
@@ -147,7 +147,7 @@ final class AuthoredModelShape {
                         // separating axes are the two rotated face normals of the element.
                         if (Math.abs(cos * delta[u] + sin * delta[v]) < half[u] + step * .5 * projectedWidth - EPS
                                 && Math.abs(-sin * delta[u] + cos * delta[v]) < half[v] + step * .5 * projectedWidth - EPS) {
-                            cells.set(x - origin[0], y - origin[1], z - origin[2]);
+                            cells.fill(x - origin[0], y - origin[1], z - origin[2]);
                         }
                     }
                 }

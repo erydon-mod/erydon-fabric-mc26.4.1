@@ -17,11 +17,11 @@ public final class CorniceAssemblyWorldEditTransform {
         Vector3 zero = transform.apply(Vector3.ZERO);
         Vector3 east = transform.apply(Vector3.at(1, 0, 0)).subtract(zero);
         Vector3 south = transform.apply(Vector3.at(0, 0, 1)).subtract(zero);
-        Vector3 up = transform.apply(Vector3.at(0, 1, 0)).subtract(zero);
+        Vector3 above = transform.apply(Vector3.at(0, 1, 0)).subtract(zero);
         // The saved architecture supports horizontal transforms. Do not turn a
         // vertical flip or tilt into an unrelated horizontal mirror.
-        if (Math.abs(east.y()) > 1e-6 || Math.abs(south.y()) > 1e-6 || up.y() < 1e-6
-                || Math.abs(up.x()) > 1e-6 || Math.abs(up.z()) > 1e-6) return transformed;
+        if (Math.abs(east.y()) > 1e-6 || Math.abs(south.y()) > 1e-6 || above.y() < 1e-6
+                || Math.abs(above.x()) > 1e-6 || Math.abs(above.z()) > 1e-6) return transformed;
         double determinant = east.x() * south.z() - south.x() * east.z();
         return determinant < -1e-6 ? transformed.with(mirrored, !original.getState(mirrored)) : transformed;
     }

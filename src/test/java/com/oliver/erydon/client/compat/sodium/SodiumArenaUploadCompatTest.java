@@ -2,17 +2,17 @@ package com.oliver.erydon.client.compat.sodium;
 
 import com.oliver.erydon.mixin.ErydonMixinPlugin;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.tree.*;
 
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class SodiumArenaUploadCompatTest {
-    @Test void actualPinnedSodiumHasTheUnfixedContractAndOtherVersionsAreExcluded() {
-        assertTrue(SodiumArenaUploadCompat.supported("0.6.13+mc1.21.1"));
+    @Test void currentSodiumDoesNotUseTheLegacyOpenGlArena() {
+        assertFalse(SodiumArenaUploadCompat.supported("0.9.4+mc26.4.1"));
+        assertFalse(SodiumArenaUploadCompat.supported("0.6.13+mc1.21.1"));
+        assertNull(getClass().getResource("/" + SodiumArenaUploadCompat.ARENA + ".class"));
+        assertNotNull(getClass().getResource("/net/caffeinemc/mods/sodium/client/gpu/arena/BufferArena.class"));
         for (String version : new String[]{"0.5.12+mc1.20.1", "0.5.13", "0.5.13+mc1.20.4", "0.6.0", "0.7.0", ""}) {
             assertFalse(SodiumArenaUploadCompat.supported(version), version);
         }
@@ -32,21 +32,6 @@ class SodiumArenaUploadCompatTest {
         assertThrows(IllegalArgumentException.class, () -> SodiumArenaUploadCompat.elements(80, -40));
         assertThrows(IllegalArgumentException.class, () -> SodiumArenaUploadCompat.elements(-40, 40));
         assertThrows(IllegalArgumentException.class, () -> SodiumArenaUploadCompat.elements(81, 40));
-    }
-
-    @Test void alreadyFixedOrChangedBytecodeDoesNotGetConvertedTwice() throws Exception {
-        for (int mutation = 0; mutation < 4; mutation++) {
-            ClassNode type = read();
-            if (mutation == 0) {
-                MethodNode mapper = type.methods.stream().filter(m -> m.name.equals("lambda$upload$0")).findFirst().orElseThrow();
-                mapper.instructions.insertBefore(mapper.instructions.getLast(), new InsnNode(Opcodes.IDIV));
-            } else for (MethodNode method : type.methods) for (AbstractInsnNode instruction : method.instructions) {
-                if (mutation == 1 && method.name.equals("upload") && instruction instanceof MethodInsnNode call && call.name.equals("mapToInt")) call.name = "mapToLong";
-                if (mutation == 2 && method.name.equals("upload") && instruction.getOpcode() == Opcodes.I2L) method.instructions.insertBefore(instruction, new InsnNode(Opcodes.IDIV));
-                if (mutation == 3 && method.name.equals("tryUpload") && instruction instanceof FieldInsnNode field && field.name.equals("stride")) field.name = "differentStride";
-            }
-            assertFalse(SodiumArenaUploadCompat.matches(type), "Mutation " + mutation);
-        }
     }
 
     @Test void debugBypassExcludesTheMixinBeforeOptionalModLookup() {
@@ -80,14 +65,8 @@ class SodiumArenaUploadCompatTest {
                 return super.loadClass(name, resolve);
             }
         };
-        assertEquals(Boolean.TRUE, Class.forName(helper, true, isolated).getMethod("supported", String.class)
+        assertEquals(Boolean.FALSE, Class.forName(helper, true, isolated).getMethod("supported", String.class)
                 .invoke(null, "0.6.13+mc1.21.1"));
     }
 
-    private static ClassNode read() throws Exception {
-        try (var input = SodiumArenaUploadCompat.class.getClassLoader().getResourceAsStream(SodiumArenaUploadCompat.ARENA + ".class")) {
-            assertNotNull(input);
-            ClassNode type = new ClassNode(); new ClassReader(input).accept(type, 0); return type;
-        }
-    }
 }

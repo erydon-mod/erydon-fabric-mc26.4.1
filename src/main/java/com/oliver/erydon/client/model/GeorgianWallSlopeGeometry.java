@@ -7,14 +7,13 @@ import com.google.gson.JsonParser;
 import com.oliver.erydon.block.GeorgianWallJunction;
 import com.oliver.erydon.block.GeorgianWallOblique;
 import com.oliver.erydon.block.GeorgianWallPierFooting;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.resource.Resource;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.joml.Vector3f;
 
 import java.io.IOException;
@@ -37,7 +36,7 @@ final class GeorgianWallSlopeGeometry {
     static GeorgianWallSlopeGeometry load(ResourceManager resourceManager, Identifier id) throws IOException {
         Resource resource = resourceManager.getResource(id)
                 .orElseThrow(() -> new IOException("Missing Georgian wall slope model " + id));
-        try (Reader reader = resource.getReader()) {
+        try (Reader reader = resource.openAsReader()) {
             JsonElement root = JsonParser.parseReader(reader);
             if (!root.isJsonObject()) {
                 throw new IOException("Georgian wall slope model must be a JSON object: " + id);
@@ -60,11 +59,11 @@ final class GeorgianWallSlopeGeometry {
 
     void emit(RenderContext context,
               Direction uphill,
-              Sprite sourceSprite) {
+              TextureAtlasSprite sourceSprite) {
         emit(context, uphill, sourceSprite, 0);
     }
 
-    void emit(RenderContext context, Direction uphill, Sprite sourceSprite, int risePixels) {
+    void emit(RenderContext context, Direction uphill, TextureAtlasSprite sourceSprite, int risePixels) {
         QuadEmitter emitter = context.getEmitter();
         for (Surface surface : surfaces) {
             Vector3f[] rotated = rotate(surface.vertices, uphill);
@@ -222,12 +221,12 @@ final class GeorgianWallSlopeGeometry {
     }
 
     record PreparedArm(float[] positions, Direction[] faces) {
-        void emit(RenderContext context, Sprite sprite) {
+        void emit(RenderContext context, TextureAtlasSprite sprite) {
             var emitter = context.getEmitter();
-            int offset = 0;
+            int move = 0;
             for (Direction face : faces) {
-                for (int i = 0; i < 4; i++, offset += 3) {
-                    emitter.pos(i, positions[offset], positions[offset + 1], positions[offset + 2]);
+                for (int i = 0; i < 4; i++, move += 3) {
+                    emitter.pos(i, positions[move], positions[move + 1], positions[move + 2]);
                 }
                 finishSourceQuad(emitter, face, sprite);
             }
@@ -371,13 +370,13 @@ final class GeorgianWallSlopeGeometry {
         if (normal.lengthSquared() <= minimumAreaSquared) {
             return Direction.UP;
         }
-        return Direction.getFacing(normal.x, normal.y, normal.z);
+        return Direction.getApproximateNearest(normal.x, normal.y, normal.z);
     }
 
     private static void emitSourceQuad(QuadEmitter emitter,
                                        Vector3f[] vertices,
                                        Direction face,
-                                       Sprite sourceSprite, float rise) {
+                                       TextureAtlasSprite sourceSprite, float rise) {
         for (int index = 0; index < vertices.length; index++) {
             Vector3f vertex = vertices[index];
             emitter.pos(index, vertex.x, vertex.y + rise, vertex.z);
@@ -385,7 +384,7 @@ final class GeorgianWallSlopeGeometry {
         finishSourceQuad(emitter, face, sourceSprite);
     }
 
-    private static void finishSourceQuad(QuadEmitter emitter, Direction face, Sprite sourceSprite) {
+    private static void finishSourceQuad(QuadEmitter emitter, Direction face, TextureAtlasSprite sourceSprite) {
         // Keep the source coordinates safely inside the base sprite so the outer
         // Synapheia pass can identify the material. Synapheia then derives the
         // repeat UVs from the real vertex positions and performs the only split.
@@ -396,7 +395,7 @@ final class GeorgianWallSlopeGeometry {
         emitter.color(-1, -1, -1, -1);
         emitter.cullFace(null);
         emitter.nominalFace(face);
-        emitter.spriteBake(sourceSprite, MutableQuadView.BAKE_NORMALIZED);
+        emitter.materialBake(new net.minecraft.client.resources.model.sprite.Material.Baked(sourceSprite, false), MutableQuadView.BAKE_NORMALIZED);
         emitter.emit();
     }
 

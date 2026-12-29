@@ -4,38 +4,30 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.block.GlazingSlopeGeometry;
 import com.oliver.erydon.block.GlazingSlopeGeometry.Profile;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelBakeSettings;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.AffineTransformation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.client.renderer.block.dispatch.ModelState;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import com.mojang.math.Quadrant;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import java.io.InputStreamReader;
 import java.lang.reflect.Proxy;
@@ -54,29 +46,33 @@ public final class GlazingSlopeMeshLaunchChecks {
 
     public static void run() throws Exception {
         GlazingSlopePlacementLaunchChecks.run();
-        if (RendererAccess.INSTANCE.getRenderer() == null) RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
+        try {
+            Renderer.get();
+        } catch (UnsupportedOperationException missingRenderer) {
+            Renderer.register(IndigoRenderer.INSTANCE);
+        }
         int states = 0, rays = 0, creaseRays = 0, layerRays = 0, triangles = 0, straightVertices = 0;
         try (SpriteContents glassContents = contents("glass"); SpriteContents leadContents = contents("lead")) {
-            Sprite glass = new TestSprite(glassContents, 0, 0), lead = new TestSprite(leadContents, 32, 32);
-            BakedModel wrapped = wrapped(glass);
+            TextureAtlasSprite glass = new TestSprite(glassContents, 0, 0), lead = new TestSprite(leadContents, 32, 32);
+            ErydonModel wrapped = wrapped(glass);
             Map<String, List<Quad>> sourceCache = new HashMap<>();
             for (Profile profile : Profile.values()) for (String finish : FINISHES) {
                 String form = form(profile);
                 var block = GlazingSlopePlacementLaunchChecks.block(finish, form);
                 GlazingSlopeBakedModel model = new GlazingSlopeBakedModel(wrapped, profile, glass, lead);
-                for (BlockState state : block.getStateManager().getStates()) {
-                    Direction facing = state.get(Properties.HORIZONTAL_FACING);
-                    BlockHalf half = state.get(Properties.BLOCK_HALF);
+                for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                    Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+                    Half half = state.getValue(BlockStateProperties.HALF);
                     String shape = Arrays.stream(SHAPES).filter(s -> GlazingSlopePlacementLaunchChecks.isShape(state, s)).findFirst().orElseThrow();
                     List<Quad> source = sourceCache.computeIfAbsent(profile + "/" + facing + "/" + half,
                             ignored -> nativeSource(profile, facing, half, glass, lead));
                     var faces = GlazingSlopeGeometry.faces(profile, facing, shape, half);
                     List<Quad> nativeMesh = nativeFaces(faces, glass, lead);
-                    List<Quad> preview = baked(model.getQuads(state, null, Random.create(0)));
+                    List<Quad> preview = baked(model.getQuads(state, null, RandomSource.create(0)));
                     List<Quad> placed = placed(model, state, glass, lead);
                     if (profile == Profile.STANDARD) {
                         layerRays += checkLayerFrames(placed, sourceCache.computeIfAbsent("layer-neighbour",
-                                ignored -> nativeSource(Profile.STANDARD, Direction.SOUTH, BlockHalf.BOTTOM, glass, lead)),
+                                ignored -> nativeSource(Profile.STANDARD, Direction.SOUTH, Half.BOTTOM, glass, lead)),
                                 facing, half, shape, glass, lead);
                     }
                     require(!preview.isEmpty() && preview.size() == placed.size(), "Actual glazing renderer/preview quad counts differ: " + state);
@@ -86,24 +82,24 @@ public final class GlazingSlopeMeshLaunchChecks {
                     for (Quad quad : placed) {
                         require(quad.sprite == glass || quad.sprite == lead, "Glazing used an unrelated texture slot");
                         for (Point p : quad.points) require(Double.isFinite(p.x + p.y + p.z + p.u + p.v)
-                                        && p.u >= quad.sprite.getMinU() - EPS && p.u <= quad.sprite.getMaxU() + EPS
-                                        && p.v >= quad.sprite.getMinV() - EPS && p.v <= quad.sprite.getMaxV() + EPS,
+                                        && p.u >= quad.sprite.getU0() - EPS && p.u <= quad.sprite.getU1() + EPS
+                                        && p.v >= quad.sprite.getV0() - EPS && p.v <= quad.sprite.getV1() + EPS,
                                 "Glazing emitted invalid/atlas-crossing vertices: " + state);
                         if (distinct(quad) == 3) { require(area(quad) > 1e-10, "Degenerate visible glass triangle"); triangles++; }
                     }
-                    VoxelShape outline = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent());
-                    VoxelShape collision = block.getCollisionShape(state, EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent());
-                    require(!VoxelShapes.matchesAnywhere(outline, collision, BooleanBiFunction.NOT_SAME), "Glazing targeting/collision differ: " + state);
+                    VoxelShape outline = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
+                    VoxelShape collision = block.getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
+                    require(!Shapes.joinIsNotEmpty(outline, collision, BooleanOp.NOT_SAME), "Glazing targeting/collision differ: " + state);
                     if (shape.equals("straight")) {
                         // Actual vanilla bake is the oracle for model rotations, original source UVs and UV-lock.
                         compareMeshes(source, preview, "Approved straight glazing changed: " + profile + " " + state);
                         straightVertices += source.size() * 4;
                     }
-                    Direction otherFacing = shape.endsWith("left") ? facing.rotateYCounterclockwise() : facing.rotateYClockwise();
+                    Direction otherFacing = shape.endsWith("left") ? facing.getCounterClockWise() : facing.getClockWise();
                     List<Quad> other = sourceCache.computeIfAbsent(profile + "/" + otherFacing + "/" + half,
                             ignored -> nativeSource(profile, otherFacing, half, glass, lead));
                     List<Triangle> actualTriangles = triangles(placed), sourceTriangles = triangles(source), otherTriangles = triangles(other);
-                    List<Box> boxes = outline.getBoundingBoxes();
+                    List<AABB> boxes = outline.toAabbs();
                     // Off-grid points expose old strip stair-steps and holes between the two analytic facets.
                     for (int ix = 0; ix < 25; ix++) for (int iz = 0; iz < 25; iz++) {
                         double x = (ix + .371) / 25, z = (iz + .619) / 25;
@@ -137,10 +133,10 @@ public final class GlazingSlopeMeshLaunchChecks {
                         }
                     }
                     if (profile != Profile.STANDARD) {
-                        BlockHalf opposite = half == BlockHalf.TOP ? BlockHalf.BOTTOM : BlockHalf.TOP;
+                        Half opposite = half == Half.TOP ? Half.BOTTOM : Half.TOP;
                         require(faces == GlazingSlopeGeometry.faces(profile, facing, shape, opposite), "Saved shallow HALF duplicates geometry/cache");
-                        require(outline == state.with(Properties.BLOCK_HALF, opposite).getOutlineShape(EmptyBlockView.INSTANCE,
-                                BlockPos.ORIGIN, ShapeContext.absent()), "Saved shallow HALF changed its registered section");
+                        require(outline == state.setValue(BlockStateProperties.HALF, opposite).getShape(EmptyBlockGetter.INSTANCE,
+                                BlockPos.ZERO, CollisionContext.empty()), "Saved shallow HALF changed its registered section");
                     }
                     states++;
                 }
@@ -154,7 +150,7 @@ public final class GlazingSlopeMeshLaunchChecks {
 
     /** Adjacent height layers must expose an opaque bar, without coplanar glass hiding it. */
     private static int checkLayerFrames(List<Quad> actual, List<Quad> neighbour, Direction facing,
-                                         BlockHalf half, String shape, Sprite glass, Sprite lead) {
+                                         Half half, String shape, TextureAtlasSprite glass, TextureAtlasSprite lead) {
         int turns = facing == Direction.SOUTH ? 0 : facing == Direction.WEST ? 1 : facing == Direction.NORTH ? 2 : 3;
         List<Quad> canonical = new ArrayList<>();
         for (Quad quad : actual) {
@@ -163,7 +159,7 @@ public final class GlazingSlopeMeshLaunchChecks {
                 Point p = quad.points[i];
                 double x = p.x, y = p.y, z = p.z;
                 for (int turn = 0; turn < turns; turn++) { double old = x; x = z; z = 1 - old; }
-                if (half == BlockHalf.TOP) { y = 1 - y; z = 1 - z; }
+                if (half == Half.TOP) { y = 1 - y; z = 1 - z; }
                 points[i] = new Point(x, y, z, p.u, p.v);
             }
             canonical.add(new Quad(points, quad.sprite));
@@ -172,7 +168,7 @@ public final class GlazingSlopeMeshLaunchChecks {
         int rays = 0;
         for (int end : new int[]{0, 1}) {
             // Undoing X180 also reverses the retained high/low edge of a corner.
-            int retainedEnd = shape.startsWith("inner") == (half == BlockHalf.TOP) ? 1 : 0;
+            int retainedEnd = shape.startsWith("inner") == (half == Half.TOP) ? 1 : 0;
             if (!shape.equals("straight") && end != retainedEnd) continue;
             List<Quad> joined = new ArrayList<>(canonical);
             double shift = end == 0 ? -1 : 1;
@@ -197,32 +193,28 @@ public final class GlazingSlopeMeshLaunchChecks {
         return rays;
     }
 
-    private static List<Quad> nativeSource(Profile profile, Direction facing, BlockHalf half, Sprite glass, Sprite lead) {
+    private static List<Quad> nativeSource(Profile profile, Direction facing, Half half, TextureAtlasSprite glass, TextureAtlasSprite lead) {
         String path = profile == Profile.STANDARD ? "models/block/glazing/slope/glazing_framed_slope.json"
                 : "models/block/glazing/shallow_slope/glazing_slope_shallow_" + (profile == Profile.SHALLOW_UPPER ? "upper" : "lower") + "_straight.json";
         JsonObject json = resource(path);
-        JsonUnbakedModel model = JsonUnbakedModel.deserialize(json.toString());
+        ArchitecturalModel model = TestModelBaker.read(json.toString());
         int yaw = facing == Direction.SOUTH ? 0 : facing == Direction.WEST ? 90 : facing == Direction.NORTH ? 180 : 270;
-        ModelRotation rotation = ModelRotation.get(profile == Profile.STANDARD && half == BlockHalf.TOP ? 180 : 0, yaw);
-        ModelBakeSettings settings = new ModelBakeSettings() {
-            @Override public AffineTransformation getRotation() { return rotation.getRotation(); }
-            @Override public boolean isUvLocked() { return true; }
-        };
-        List<BakedQuad> quads = new ArrayList<>();
-        BakedQuadFactory factory = new BakedQuadFactory();
-        for (var element : model.getElements()) for (var face : element.faces.entrySet()) {
-            Sprite sprite = face.getValue().textureId().equals("#glass") ? glass : lead;
-            quads.add(factory.bake(element.from, element.to, face.getValue(), sprite, face.getKey(), settings,
-                    element.rotation, element.shade));
+        ModelState properties = BlockModelRotation.get(Quadrant.fromXYAngles(
+                Quadrant.parseJson(profile == Profile.STANDARD && half == Half.TOP ? 180 : 0), Quadrant.parseJson(yaw))).withUvLock();
+        List<GeometryQuad> quads = new ArrayList<>();
+        for (var element : model.getElements()) for (var face : element.faces().entrySet()) {
+            TextureAtlasSprite sprite = face.getValue().texture().equals("#glass") ? glass : lead;
+            quads.add(model.bake(element.from(), element.to(), face.getValue(), sprite, face.getKey(), properties,
+                    element.rotation(), element.shadeDirectionOverride()));
         }
         return baked(quads);
     }
 
-    private static List<Quad> nativeFaces(List<GlazingSlopeGeometry.Face> faces, Sprite glass, Sprite lead) {
+    private static List<Quad> nativeFaces(List<GlazingSlopeGeometry.Face> faces, TextureAtlasSprite glass, TextureAtlasSprite lead) {
         List<Quad> result = new ArrayList<>();
         for (var face : faces) {
-            Sprite sprite = face.texture().equals("glass") ? glass : lead;
-            List<Point> points = face.vertices().stream().map(p -> new Point(p.x(), p.y(), p.z(), sprite.getFrameU((float) (p.u()) / 16.0F), sprite.getFrameV((float) (p.v()) / 16.0F))).toList();
+            TextureAtlasSprite sprite = face.texture().equals("glass") ? glass : lead;
+            List<Point> points = face.vertices().stream().map(p -> new Point(p.x(), p.y(), p.z(), sprite.getU((float) (p.u()) / 16.0F), sprite.getV((float) (p.v()) / 16.0F))).toList();
             require(points.size() >= 3, "Native glazing emitted a sub-triangle polygon");
             if (points.size() == 4) result.add(new Quad(points.toArray(Point[]::new), sprite));
             else for (int i = 1; i < points.size() - 1; i++) result.add(new Quad(new Point[]{points.get(0), points.get(i), points.get(i + 1), points.get(i + 1)}, sprite));
@@ -231,54 +223,54 @@ public final class GlazingSlopeMeshLaunchChecks {
     }
 
     @SuppressWarnings("removal")
-    private static List<Quad> placed(GlazingSlopeBakedModel model, BlockState state, Sprite glass, Sprite lead) {
-        var builder = IndigoRenderer.INSTANCE.meshBuilder();
+    private static List<Quad> placed(GlazingSlopeBakedModel model, BlockState state, TextureAtlasSprite glass, TextureAtlasSprite lead) {
+        var builder = IndigoRenderer.INSTANCE.mutableMesh();
         RenderContext context = (RenderContext) Proxy.newProxyInstance(RenderContext.class.getClassLoader(), new Class<?>[]{RenderContext.class},
                 (proxy, method, args) -> {
-                    if (method.getName().equals("getEmitter")) return builder.getEmitter();
+                    if (method.getName().equals("getEmitter")) return builder.emitter();
                     throw new AssertionError("Glazing bypassed the real native emitter: " + method.getName());
                 });
-        ((FabricBakedModel) model).emitBlockQuads(null, state, BlockPos.ORIGIN, () -> Random.create(0), context);
+        ((ErydonModel) model).emitBlockQuads(null, state, BlockPos.ZERO, () -> RandomSource.create(0), context);
         List<Quad> result = new ArrayList<>();
-        builder.build().forEach(quad -> {
+        builder.forEach(quad -> {
             require(quad.tag() == 0 || quad.tag() == 1, "Glazing mesh lost its glass/lead material tag");
-            Sprite sprite = quad.tag() == 0 ? glass : lead;
+            TextureAtlasSprite sprite = quad.tag() == 0 ? glass : lead;
             Point[] points = new Point[4];
-            Vec3d[] normals = new Vec3d[4];
+            Vec3[] normals = new Vec3[4];
             for (int i = 0; i < 4; i++) {
                 points[i] = new Point(quad.x(i), quad.y(i), quad.z(i), quad.u(i), quad.v(i));
                 require(quad.hasNormal(i), "Glazing mesh lost the sloped vertex normal");
-                normals[i] = new Vec3d(quad.normalX(i), quad.normalY(i), quad.normalZ(i));
+                normals[i] = new Vec3(quad.normalX(i), quad.normalY(i), quad.normalZ(i));
                 double length = normals[i].length();
                 require(Double.isFinite(length) && length > .98 && length < 1.01, "Glazing replay corrupted its packed normal");
             }
             // Quantized normals must remain perpendicular to both independent facet directions.
-            Vec3d first = position(points[1]).subtract(position(points[0]));
-            Vec3d second = position(points[2]).subtract(position(points[0]));
-            Vec3d winding = first.crossProduct(second);
-            require(winding.lengthSquared() > 1e-20, "Glazing emitted a facet without a winding");
-            for (Vec3d normal : normals) {
-                require(Math.abs(normal.dotProduct(first.normalize())) <= Math.sqrt(3) / 127 + EPS
-                                && Math.abs(normal.dotProduct(second.normalize())) <= Math.sqrt(3) / 127 + EPS,
+            Vec3 first = position(points[1]).subtract(position(points[0]));
+            Vec3 second = position(points[2]).subtract(position(points[0]));
+            Vec3 winding = first.cross(second);
+            require(winding.lengthSqr() > 1e-20, "Glazing emitted a facet without a winding");
+            for (Vec3 normal : normals) {
+                require(Math.abs(normal.dot(first.normalize())) <= Math.sqrt(3) / 127 + EPS
+                                && Math.abs(normal.dot(second.normalize())) <= Math.sqrt(3) / 127 + EPS,
                         "Glazing normal is not perpendicular to its real sloped facet");
-                require(normal.dotProduct(winding) > 0, "Glazing normal points against its outward facet winding");
+                require(normal.dot(winding) > 0, "Glazing normal points against its outward facet winding");
             }
-            Vec3d finalWinding = second.crossProduct(position(points[3]).subtract(position(points[0])));
-            require(finalWinding.lengthSquared() < 1e-20 || normals[3].dotProduct(finalWinding) > 0,
+            Vec3 finalWinding = second.cross(position(points[3]).subtract(position(points[0])));
+            require(finalWinding.lengthSqr() < 1e-20 || normals[3].dot(finalWinding) > 0,
                     "Glazing quad folds against its triangle winding");
             result.add(new Quad(points, sprite, normals));
         });
         return result;
     }
 
-    private static List<Quad> baked(List<BakedQuad> quads) {
+    private static List<Quad> baked(List<GeometryQuad> quads) {
         List<Quad> result = new ArrayList<>();
-        for (BakedQuad quad : quads) {
-            Point[] points = new Point[4]; Vec3d[] normals = new Vec3d[4]; int[] data = quad.getVertexData();
+        for (GeometryQuad quad : quads) {
+            Point[] points = new Point[4]; Vec3[] normals = new Vec3[4]; int[] data = quad.getVertices();
             for (int i = 0; i < 4; i++) {
                 points[i] = new Point(value(data, i, 0), value(data, i, 1), value(data, i, 2), value(data, i, 4), value(data, i, 5));
                 int normal = data[i * 8 + 7];
-                normals[i] = new Vec3d((byte) normal / 127.0, (byte) (normal >>> 8) / 127.0, (byte) (normal >>> 16) / 127.0);
+                normals[i] = new Vec3((byte) normal / 127.0, (byte) (normal >>> 8) / 127.0, (byte) (normal >>> 16) / 127.0);
             }
             result.add(new Quad(points, quad.getSprite(), normals));
         }
@@ -289,14 +281,14 @@ public final class GlazingSlopeMeshLaunchChecks {
         for (int q = 0; q < preview.size(); q++) for (int vertex = 0; vertex < 4; vertex++) {
             Quad shown = preview.get(q), emitted = placed.get(q);
             require(samePoint(shown.points[vertex], emitted.points[vertex]), "Preview reordered cached glazing vertices: " + state);
-            Vec3d delta = shown.normals[vertex].subtract(emitted.normals[vertex]);
+            Vec3 delta = shown.normals[vertex].subtract(emitted.normals[vertex]);
             require(Math.abs(delta.x) <= 1.0 / 127 + EPS && Math.abs(delta.y) <= 1.0 / 127 + EPS
                             && Math.abs(delta.z) <= 1.0 / 127 + EPS,
                     "Glazing preview lost the actual Fabric packed normal: " + state);
         }
     }
 
-    private static Vec3d position(Point point) { return new Vec3d(point.x, point.y, point.z); }
+    private static Vec3 position(Point point) { return new Vec3(point.x, point.y, point.z); }
     private static float value(int[] data, int vertex, int component) { return Float.intBitsToFloat(data[vertex * 8 + component]); }
 
     private static List<Triangle> triangles(List<Quad> quads) {
@@ -320,9 +312,9 @@ public final class GlazingSlopeMeshLaunchChecks {
         }
         return result;
     }
-    private static double[] bounds(Iterable<Box> boxes, double x, double z) {
+    private static double[] bounds(Iterable<AABB> boxes, double x, double z) {
         double[] result = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
-        for (Box b : boxes) if (x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ) {
+        for (AABB b : boxes) if (x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ) {
             result[0] = Math.min(result[0], b.minY); result[1] = Math.max(result[1], b.maxY);
         }
         return result;
@@ -374,24 +366,23 @@ public final class GlazingSlopeMeshLaunchChecks {
         try (var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) { return JsonParser.parseReader(reader).getAsJsonObject(); }
         catch (java.io.IOException failure) { throw new AssertionError(failure); }
     }
-    private static BakedModel wrapped(Sprite sprite) {
-        return (BakedModel) Proxy.newProxyInstance(BakedModel.class.getClassLoader(), new Class<?>[]{BakedModel.class},
+    private static ErydonModel wrapped(TextureAtlasSprite sprite) {
+        return (ErydonModel) Proxy.newProxyInstance(ErydonModel.class.getClassLoader(), new Class<?>[]{ErydonModel.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "getParticleSprite" -> sprite; case "getTransformation" -> ModelTransformation.NONE;
-                    case "getOverrides" -> ModelOverrideList.EMPTY; case "getQuads" -> List.of();
+                    case "getParticleIcon" -> sprite; case "getTransform" -> ItemTransforms.NO_TRANSFORMS;
+                    case "getOverrides" -> ItemOverrides.EMPTY; case "getQuads" -> List.of();
                     default -> method.getReturnType() == boolean.class ? false : null;
                 });
     }
-    private static SpriteContents contents(String slot) { return new SpriteContents(Identifier.of("erydon", "glazing_probe_" + slot),
-            new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE); }
+    private static SpriteContents contents(String slot) { return new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "glazing_probe_" + slot),
+            new FrameSize(16, 16), new NativeImage(16, 16, false)); }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
     private record Point(double x, double y, double z, double u, double v) {}
-    private record Quad(Point[] points, Sprite sprite, Vec3d[] normals) {
-        Quad(Point[] points, Sprite sprite) { this(points, sprite, null); }
+    private record Quad(Point[] points, TextureAtlasSprite sprite, Vec3[] normals) {
+        Quad(Point[] points, TextureAtlasSprite sprite) { this(points, sprite, null); }
     }
     private record Triangle(Point a, Point b, Point c) {}
-    private static final class TestSprite extends Sprite {
-        TestSprite(SpriteContents contents, int x, int y) { super(Identifier.of("erydon", "glazing_probe_atlas"), contents, 64, 64, x, y); }
-        @Override public float getAnimationFrameDelta() { return 0; }
+    private static final class TestSprite extends TextureAtlasSprite {
+        TestSprite(SpriteContents contents, int x, int y) { super(Identifier.fromNamespaceAndPath("erydon", "glazing_probe_atlas"), contents, 64, 64, x, y, 0); }
     }
 }

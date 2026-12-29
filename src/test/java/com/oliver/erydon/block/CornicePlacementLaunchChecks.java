@@ -1,19 +1,20 @@
 package com.oliver.erydon.block;
 
+import net.minecraft.world.phys.shapes.CollisionContext;
 import com.oliver.erydon.item.CorniceItem;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.RaycastContext;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -30,12 +31,12 @@ public final class CornicePlacementLaunchChecks {
     public static void run() throws Exception {
         CeilingPerimeterLaunchChecks.run();
         int placements = 0, selected = 0, transforms = 0;
-        var rayEntity = new net.minecraft.entity.MarkerEntity(net.minecraft.entity.EntityType.MARKER, null);
+
         String[] styles = {"modern", "georgian", "byzantine", "gothic"};
         for (String style : styles) {
             CorniceBlock cornice = cornice(style);
             require(cornice.asItem() instanceof CorniceItem, "Cornice is missing its actual slope placement item");
-            for (Direction facing : Direction.Type.HORIZONTAL) for (int kind = 0; kind < 5; kind++) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) for (int kind = 0; kind < 5; kind++) {
                 BlockState support = support(kind, facing);
                 BlockPos supportPos = new BlockPos(15, 7, 15);
                 List<Direction> fronts = fronts(support);
@@ -44,26 +45,26 @@ public final class CornicePlacementLaunchChecks {
                     var states = new HashMap<BlockPos, BlockState>();
                     states.put(supportPos, support);
                     // The ceiling stays present above both the supporting slope and the cornice owner.
-                    states.put(supportPos.up(), Blocks.STONE.getDefaultState());
-                    for (Direction side : fronts) states.put(supportPos.offset(side).up(), Blocks.STONE.getDefaultState());
-                    BlockView view = CopingPlacementLaunchProbe.view(states);
+                    states.put(supportPos.above(), Blocks.STONE.defaultBlockState());
+                    for (Direction side : fronts) states.put(supportPos.relative(side).above(), Blocks.STONE.defaultBlockState());
+                    BlockGetter view = CopingPlacementLaunchProbe.view(states);
                     CorniceItem.Target target = CorniceItem.target(view, supportPos, front);
-                    require(target != null && target.pos().equals(supportPos.offset(front))
+                    require(target != null && target.pos().equals(supportPos.relative(front))
                             && target.outward() == front, "Hypotenuse target did not stay in its requested adjacent front cell");
-                    BlockState placed = CorniceSlopePlacement.resolve(cornice.getDefaultState(), view, target.pos(), front.getOpposite());
-                    require(placed != null && placed.get(CorniceBlock.SHAPE).isAngled(), "Actual support was not fitted");
+                    BlockState placed = CorniceSlopePlacement.resolve(cornice.defaultBlockState(), view, target.pos(), front.getOpposite());
+                    require(placed != null && placed.getValue(CorniceBlock.SHAPE).isAngled(), "Actual support was not fitted");
                     require(CorniceSlopePlacement.supportPos(placed, target.pos()).equals(supportPos), "Saved pose lost its slope owner");
                     require(CorniceSlopePlacement.attached(placed, view, target.pos()), "Saved pose cannot validate its actual support");
                     states.put(target.pos(), placed);
                     com.oliver.erydon.client.model.CorniceMeshLaunchChecks.verify(view, placed, target.pos());
-                    require(states.get(supportPos) == support && states.get(supportPos.up()).isOf(Blocks.STONE),
+                    require(states.get(supportPos) == support && states.get(supportPos.above()).is(Blocks.STONE),
                             "Cornice placement replaced the slope or the occupied ceiling");
-                    CollisionShapeChecks.check(placed.getOutlineShape(view, target.pos()),
+                    CollisionShapeChecks.check(placed.getShape(view, target.pos()),
                             placed.getCollisionShape(view, target.pos()));
                     CorniceRun run = CorniceSlopePlacement.run(placed);
                     for (double u : new double[]{0, .25, .5, .75, 1}) {
                         CorniceRun.Point sample = run.point(u, .125);
-                        var boxes = placed.getOutlineShape(view, target.pos()).getBoundingBoxes();
+                        var boxes = placed.getShape(view, target.pos()).toAabbs();
                         require(boxes.stream().anyMatch(box -> sample.x() >= box.minX - EPS && sample.x() <= box.maxX + EPS
                                 && sample.z() >= box.minZ - EPS && sample.z() <= box.maxZ + EPS
                                 && .96875 >= box.minY - EPS && .96875 <= box.maxY + EPS),
@@ -71,49 +72,47 @@ public final class CornicePlacementLaunchChecks {
                     }
                     // Aim horizontally through the visible top band inside the support's empty triangular region.
                     CorniceRun.Point rear = run.point(.5, 0);
-                    Vec3d wallPoint = new Vec3d(target.pos().getX() + rear.x(), target.pos().getY() + .96875,
+                    Vec3 wallPoint = new Vec3(target.pos().getX() + rear.x(), target.pos().getY() + .96875,
                             target.pos().getZ() + rear.z());
-                    Vec3d start = wallPoint.add(run.normalX() * 1.5, 0, run.normalZ() * 1.5);
-                    Vec3d end = wallPoint.add(-run.normalX() * .05, 0, -run.normalZ() * .05);
-                    var hit = view.raycast(new RaycastContext(start, end, RaycastContext.ShapeType.OUTLINE,
-                            RaycastContext.FluidHandling.NONE, rayEntity));
+                    Vec3 from = wallPoint.add(run.normalX() * 1.5, 0, run.normalZ() * 1.5);
+                    Vec3 end = wallPoint.add(-run.normalX() * .05, 0, -run.normalZ() * .05);
+                    var hit = view.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE,
+                            ClipContext.Fluid.NONE, CollisionContext.empty()));
                     require(hit.getBlockPos().equals(target.pos()), "Actual hypotenuse raycast selected " + hit.getBlockPos()
                             + " instead of adjacent owner " + target.pos() + " for " + placed);
                     selected++;
                     Direction alternate = fronts.get(0) == front ? fronts.get(1) : fronts.get(0);
-                    require(CorniceSlopePlacement.resolve(cornice("modern".equals(style) ? "georgian" : "modern").getDefaultState(),
-                            view, supportPos.offset(alternate), alternate.getOpposite()) == null,
+                    require(CorniceSlopePlacement.resolve(cornice("modern".equals(style) ? "georgian" : "modern").defaultBlockState(),
+                            view, supportPos.relative(alternate), alternate.getOpposite()) == null,
                             "Another material/style can duplicate the same hypotenuse attachment");
                     states.remove(target.pos());
-                    states.put(target.pos(), Blocks.STONE.getDefaultState());
+                    states.put(target.pos(), Blocks.STONE.defaultBlockState());
                     CorniceItem.Target fallback = CorniceItem.target(view, supportPos, front);
-                    require(fallback != null && fallback.pos().equals(supportPos.offset(alternate)), "Occupied preferred front did not use the other front");
-                    states.put(supportPos.offset(alternate), Blocks.STONE.getDefaultState());
+                    require(fallback != null && fallback.pos().equals(supportPos.relative(alternate)), "Occupied preferred front did not use the other front");
+                    states.put(supportPos.relative(alternate), Blocks.STONE.defaultBlockState());
                     require(CorniceItem.target(view, supportPos, front) == null, "Two occupied front cells allowed placement");
-                    for (Direction side : Direction.Type.HORIZONTAL) if (!fronts.contains(side)) {
+                    for (Direction side : Direction.Plane.HORIZONTAL) if (!fronts.contains(side)) {
                         require(CorniceItem.target(view, supportPos, side) == null, "Native leg click was rerouted to the hypotenuse");
                     }
                     states.clear(); states.put(target.pos(), placed);
-                    require(cornice.getStateForNeighborUpdate(placed, front.getOpposite(), Blocks.AIR.getDefaultState(),
-                            access(states), target.pos(), supportPos).isAir(), "Removed slope retained a floating angled attachment");
-                    states.put(supportPos, support.rotate(BlockRotation.CLOCKWISE_90));
-                    require(cornice.getStateForNeighborUpdate(placed, front.getOpposite(), states.get(supportPos), access(states),
-                            target.pos(), supportPos).isAir(), "Changed support silently moved the saved attachment");
-                    for (BlockRotation rotation : BlockRotation.values()) {
+                    require(cornice.updateShape(placed, access(states), access(states), target.pos(), front.getOpposite(), supportPos, Blocks.AIR.defaultBlockState(), net.minecraft.util.RandomSource.create(0)).isAir(), "Removed slope retained a floating angled attachment");
+                    states.put(supportPos, support.rotate(Rotation.CLOCKWISE_90));
+                    require(cornice.updateShape(placed, access(states), access(states), target.pos(), front.getOpposite(), supportPos, states.get(supportPos), net.minecraft.util.RandomSource.create(0)).isAir(), "Changed support silently moved the saved attachment");
+                    for (Rotation rotation : Rotation.values()) {
                         CorniceRun transformed = CorniceSlopePlacement.run(placed.rotate(rotation));
-                        int turns = rotation == BlockRotation.CLOCKWISE_90 ? 1 : rotation == BlockRotation.CLOCKWISE_180 ? 2
-                                : rotation == BlockRotation.COUNTERCLOCKWISE_90 ? 3 : 0;
+                        int turns = rotation == Rotation.CLOCKWISE_90 ? 1 : rotation == Rotation.CLOCKWISE_180 ? 2
+                                : rotation == Rotation.COUNTERCLOCKWISE_90 ? 3 : 0;
                         CorniceRun expected = run;
                         for (int turn = 0; turn < turns; turn++) expected = expected.rotate(Direction.EAST);
                         require(close(transformed.a(), expected.a()) && close(transformed.b(), expected.b()), "Saved rotation changed the physical rear edge");
                         transforms++;
                     }
-                    for (BlockMirror mirror : BlockMirror.values()) {
+                    for (Mirror mirror : Mirror.values()) {
                         BlockState mirrored = placed.mirror(mirror);
                         require(mirrored.mirror(mirror).equals(placed), "Saved angled mirror does not round-trip");
                         CorniceRun transformed = CorniceSlopePlacement.run(mirrored);
-                        CorniceRun.Point expectedA = mirror == BlockMirror.NONE ? run.a() : reflect(run.b(), mirror);
-                        CorniceRun.Point expectedB = mirror == BlockMirror.NONE ? run.b() : reflect(run.a(), mirror);
+                        CorniceRun.Point expectedA = mirror == Mirror.NONE ? run.a() : reflect(run.b(), mirror);
+                        CorniceRun.Point expectedB = mirror == Mirror.NONE ? run.b() : reflect(run.a(), mirror);
                         require(close(transformed.a(), expectedA) && close(transformed.b(), expectedB), "Mirror lost the translated front-cell geometry");
                         transforms++;
                     }
@@ -124,7 +123,7 @@ public final class CornicePlacementLaunchChecks {
         nativeCardinal();
         CorniceInnerCornerLaunchChecks.runNative();
         sameOwnerReturns();
-        narrowMidpointReturns(rayEntity);
+        narrowMidpointReturns();
         occlusion();
         redrawDependencies();
         joins(cornice("modern"));
@@ -136,42 +135,40 @@ public final class CornicePlacementLaunchChecks {
 
     private static void nativeCardinal() {
         CorniceBlock cornice = cornice("georgian");
-        for (Direction facing : Direction.Type.HORIZONTAL) {
-            BlockState state = cornice.getDefaultState().with(CorniceBlock.FACING, facing);
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockState state = cornice.defaultBlockState().setValue(CorniceBlock.FACING, facing);
             var states = new HashMap<BlockPos, BlockState>();
-            states.put(BlockPos.ORIGIN.offset(facing), Blocks.STONE.getDefaultState());
-            BlockView view = CopingPlacementLaunchProbe.view(states);
-            require(cornice.canPlaceAt(state, access(states), BlockPos.ORIGIN), "Native full-square attachment no longer places");
-            require(cornice.getStateForNeighborUpdate(state, facing, states.get(BlockPos.ORIGIN.offset(facing)), access(states),
-                    BlockPos.ORIGIN, BlockPos.ORIGIN.offset(facing)).equals(state), "Native cardinal support changed its saved state");
-            require(!CorniceConnections.usesAngledGeometry(view, state, BlockPos.ORIGIN), "Native straight run entered the angled renderer without a neighbour");
+            states.put(BlockPos.ZERO.relative(facing), Blocks.STONE.defaultBlockState());
+            BlockGetter view = CopingPlacementLaunchProbe.view(states);
+            require(cornice.canSurvive(state, access(states), BlockPos.ZERO), "Native full-square attachment no longer places");
+            require(cornice.updateShape(state, access(states), access(states), BlockPos.ZERO, facing, BlockPos.ZERO.relative(facing), states.get(BlockPos.ZERO.relative(facing)), net.minecraft.util.RandomSource.create(0)).equals(state), "Native cardinal support changed its saved state");
+            require(!CorniceConnections.usesAngledGeometry(view, state, BlockPos.ZERO), "Native straight run entered the angled renderer without a neighbour");
             states.clear();
-            require(cornice.getStateForNeighborUpdate(state, facing, Blocks.AIR.getDefaultState(), access(states),
-                    BlockPos.ORIGIN, BlockPos.ORIGIN.offset(facing)).isAir(), "Unsupported native cornice remains attached");
+            require(cornice.updateShape(state, access(states), access(states), BlockPos.ZERO, facing, BlockPos.ZERO.relative(facing), Blocks.AIR.defaultBlockState(), net.minecraft.util.RandomSource.create(0)).isAir(), "Unsupported native cornice remains attached");
         }
     }
 
     private static void sameOwnerReturns() throws Exception {
         int cases = 0;
-        var rayEntity = new net.minecraft.entity.MarkerEntity(net.minecraft.entity.EntityType.MARKER, null);
+
         for (String style : new String[]{"modern", "georgian", "byzantine", "gothic"}) {
             CorniceBlock cornice = cornice(style);
-            for (Direction facing : Direction.Type.HORIZONTAL) for (int kind = 0; kind < 5; kind++) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) for (int kind = 0; kind < 5; kind++) {
                 BlockState slope = support(kind, facing);
                 BlockPos supportPos = new BlockPos(15, 7, 15);
                 for (Direction front : fronts(slope)) {
                     var states = new HashMap<BlockPos, BlockState>();
                     states.put(supportPos, slope);
-                    states.put(supportPos.up(), Blocks.STONE.getDefaultState());
-                    BlockView view = CopingPlacementLaunchProbe.view(states);
+                    states.put(supportPos.above(), Blocks.STONE.defaultBlockState());
+                    BlockGetter view = CopingPlacementLaunchProbe.view(states);
                     CorniceItem.Target target = CorniceItem.target(view, supportPos, front);
                     require(target != null, "Same-owner return lost the actual front placement target");
                     BlockPos owner = target.pos();
-                    BlockState placed = CorniceSlopePlacement.resolve(cornice.getDefaultState(), view, owner, front.getOpposite());
+                    BlockState placed = CorniceSlopePlacement.resolve(cornice.defaultBlockState(), view, owner, front.getOpposite());
                     require(placed != null, "Same-owner return lost its actual support fit");
                     // Independent cardinal endpoint matches for the authored
                     // NORTH slope frame. Half-cell rear endpoints have no same-cell return.
-                    Direction wall = switch (placed.get(CorniceBlock.SHAPE)) {
+                    Direction wall = switch (placed.getValue(CorniceBlock.SHAPE)) {
                         case DIAGONAL_PRIMARY, BROAD_RIGHT_PRIMARY -> Direction.NORTH;
                         case DIAGONAL_SECONDARY, NARROW_RIGHT_SECONDARY, NARROW_LEFT_SECONDARY -> Direction.WEST;
                         case BROAD_LEFT_PRIMARY -> Direction.SOUTH;
@@ -183,13 +180,13 @@ public final class CornicePlacementLaunchChecks {
                         continue;
                     }
                     states.put(owner, placed);
-                    states.put(owner.up(), Blocks.STONE.getDefaultState());
+                    states.put(owner.above(), Blocks.STONE.defaultBlockState());
                     int turns = facing == Direction.EAST ? 1 : facing == Direction.SOUTH ? 2 : facing == Direction.WEST ? 3 : 0;
-                    for (int turn = 0; turn < turns; turn++) wall = wall.rotateYClockwise();
-                    BlockPos wallPos = owner.offset(wall);
+                    for (int turn = 0; turn < turns; turn++) wall = wall.getClockWise();
+                    BlockPos wallPos = owner.relative(wall);
                     require(!wallPos.equals(supportPos), "Return wall overlaps the preserved diagonal support");
-                    states.put(wallPos, Blocks.STONE.getDefaultState());
-                    states.put(wallPos.up(), Blocks.STONE.getDefaultState());
+                    states.put(wallPos, Blocks.STONE.defaultBlockState());
+                    states.put(wallPos.above(), Blocks.STONE.defaultBlockState());
                     require(CorniceConnections.nativeComponents(placed).size() == 1,
                             "World-supported return leaked into the pose-only lighting/Axiom cache");
                     List<CorniceConnections.Segment> segments = CorniceConnections.components(view, placed, owner);
@@ -206,7 +203,7 @@ public final class CornicePlacementLaunchChecks {
                     }
                     com.oliver.erydon.client.model.CorniceMeshLaunchChecks.verify(view, placed, owner);
                     var bounds = CorniceRaycast.conservativeBounds(placed);
-                    var physical = placed.getOutlineShape(view, owner).getBoundingBox();
+                    var physical = placed.getShape(view, owner).bounds();
                     require(physical.minX >= bounds.minX - EPS && physical.maxX <= bounds.maxX + EPS
                             && physical.minY >= bounds.minY - EPS && physical.maxY <= bounds.maxY + EPS
                             && physical.minZ >= bounds.minZ - EPS && physical.maxZ <= bounds.maxZ + EPS,
@@ -214,34 +211,34 @@ public final class CornicePlacementLaunchChecks {
                                     + "; physical=" + physical + "; conservative=" + bounds);
                     for (var component : segments) {
                         CorniceRun.Point point = component.point(.5, .125);
-                        Vec3d surface = new Vec3d(owner.getX() + point.x(), owner.getY() + .96875, owner.getZ() + point.z());
-                        Vec3d start = surface.add(component.run().normalX() * 1.5, 0, component.run().normalZ() * 1.5);
-                        Vec3d end = surface.add(-component.run().normalX() * .1875, 0, -component.run().normalZ() * .1875);
-                        var hit = view.raycast(new RaycastContext(start, end, RaycastContext.ShapeType.OUTLINE,
-                                RaycastContext.FluidHandling.NONE, rayEntity));
+                        Vec3 surface = new Vec3(owner.getX() + point.x(), owner.getY() + .96875, owner.getZ() + point.z());
+                        Vec3 from = surface.add(component.run().normalX() * 1.5, 0, component.run().normalZ() * 1.5);
+                        Vec3 end = surface.add(-component.run().normalX() * .1875, 0, -component.run().normalZ() * .1875);
+                        var hit = view.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE,
+                                ClipContext.Fluid.NONE, CollisionContext.empty()));
                         require(hit.getBlockPos().equals(owner), "Actual same-owner return/overhang ray selects " + hit.getBlockPos() + " instead of " + owner);
-                        BlockPos cell = BlockPos.ofFloored(hit.getPos());
+                        BlockPos cell = BlockPos.containing(hit.getLocation());
                         BlockState cellState = view.getBlockState(cell);
-                        var original = cellState.getOutlineShape(view, cell).raycast(start, end, cell);
-                        var replayed = CorniceRaycast.closest(view, start, end, cell, cellState, original);
+                        var original = cellState.getShape(view, cell).clip(from, end, cell);
+                        var replayed = CorniceRaycast.closest(view, from, end, cell, cellState, original);
                         require(replayed != null && replayed.getBlockPos().equals(owner),
                                 "Exact six-argument mixed-in cornice ray path omitted a same-owner return/overhang");
                     }
-                    require(states.get(supportPos) == slope && states.get(owner.up()).isOf(Blocks.STONE)
-                            && states.get(supportPos.up()).isOf(Blocks.STONE), "Same-owner return occupied or altered the ceiling/support");
+                    require(states.get(supportPos) == slope && states.get(owner.above()).is(Blocks.STONE)
+                            && states.get(supportPos.above()).is(Blocks.STONE), "Same-owner return occupied or altered the ceiling/support");
                     // Additional surrounding cubes cannot invent a third arm whose rear edge misses the actual diagonal.
-                    for (Direction other : Direction.Type.HORIZONTAL) if (!owner.offset(other).equals(supportPos)) {
-                        states.put(owner.offset(other), Blocks.STONE.getDefaultState());
+                    for (Direction other : Direction.Plane.HORIZONTAL) if (!owner.relative(other).equals(supportPos)) {
+                        states.put(owner.relative(other), Blocks.STONE.defaultBlockState());
                     }
                     require(CorniceConnections.placedComponents(view, placed, owner).size() == 2,
                             "Extra nonjoining full walls generated a third corner arm");
-                    for (Direction other : Direction.Type.HORIZONTAL) if (!owner.offset(other).equals(supportPos)) states.remove(owner.offset(other));
+                    for (Direction other : Direction.Plane.HORIZONTAL) if (!owner.relative(other).equals(supportPos)) states.remove(owner.relative(other));
                     require(CorniceConnections.components(view, placed, owner).size() == 1,
                             "Removed return wall left a floating cardinal arm");
-                    states.put(wallPos, Blocks.OAK_SLAB.getDefaultState());
+                    states.put(wallPos, Blocks.OAK_SLAB.defaultBlockState());
                     require(CorniceConnections.placedComponents(view, placed, owner).size() == 1,
                             "A half-height wall was guessed to be full-square return support");
-                    states.put(wallPos, cornice.getDefaultState());
+                    states.put(wallPos, cornice.defaultBlockState());
                     require(CorniceConnections.placedComponents(view, placed, owner).size() == 1,
                             "A neighbouring cornice was queried recursively as return support");
                     cases++;
@@ -253,29 +250,29 @@ public final class CornicePlacementLaunchChecks {
                 + " real four-style/facing/front 45-degree and shallow two-arm corners share profile-depth seams, baked mesh bounds and actual world/six-argument ray ownership; ceiling and pose-only cache retained");
     }
 
-    private static void narrowMidpointReturns(net.minecraft.entity.Entity rayEntity) throws Exception {
+    private static void narrowMidpointReturns() throws Exception {
         BlockPos slopePos = new BlockPos(15, 7, 15);
-        BlockState stone = Blocks.STONE.getDefaultState();
+        BlockState stone = Blocks.STONE.defaultBlockState();
         for (String style : List.of("modern", "georgian", "byzantine", "gothic")) {
             CorniceBlock cornice = cornice(style);
-            BlockState differentFinish = block("glacium_aged_cornice_" + style).getDefaultState();
-            for (Direction facing : Direction.Type.HORIZONTAL) for (int kind : new int[]{3, 4}) {
+            BlockState differentFinish = block("glacium_aged_cornice_" + style).defaultBlockState();
+            for (Direction facing : Direction.Plane.HORIZONTAL) for (int kind : new int[]{3, 4}) {
                 boolean left = kind == 4;
                 BlockState slope = support(kind, facing);
                 Direction wide = left ? facing.getOpposite() : facing;
-                Direction flank = facing.rotateYClockwise();
-                BlockPos wall = slopePos.offset(wide);
-                BlockPos nextOwner = wall.offset(flank);
-                BlockState next = differentFinish.with(CorniceBlock.FACING, flank.getOpposite());
+                Direction flank = facing.getClockWise();
+                BlockPos wall = slopePos.relative(wide);
+                BlockPos nextOwner = wall.relative(flank);
+                BlockState next = differentFinish.setValue(CorniceBlock.FACING, flank.getOpposite());
                 for (Direction front : fronts(slope)) {
                     var states = new HashMap<BlockPos, BlockState>();
                     states.put(slopePos, slope);
                     states.put(wall, stone);
-                    BlockView view = CopingPlacementLaunchProbe.view(states);
-                    var target = CorniceItem.target(view, slopePos, front, cornice.getDefaultState());
+                    BlockGetter view = CopingPlacementLaunchProbe.view(states);
+                    var target = CorniceItem.target(view, slopePos, front, cornice.defaultBlockState());
                     require(target != null && target.outward() == front, "Midpoint wall blocked a legal slope placement");
                     BlockPos owner = target.pos();
-                    BlockState state = CorniceSlopePlacement.resolve(cornice.getDefaultState(), view, owner, front.getOpposite());
+                    BlockState state = CorniceSlopePlacement.resolve(cornice.defaultBlockState(), view, owner, front.getOpposite());
                     require(state != null, "Midpoint return lost its paid slope attachment");
                     states.put(owner, state);
                     var parts = CorniceConnections.components(view, state, owner);
@@ -294,9 +291,9 @@ public final class CornicePlacementLaunchChecks {
                                 "Midpoint seam opened across the moulding depth");
                     }
                     CorniceRun.Point sample = half.point(.5, .125);
-                    Vec3d start = new Vec3d(owner.getX() + sample.x(), owner.getY() + 1.125, owner.getZ() + sample.z());
-                    var hit = view.raycast(new RaycastContext(start, start.add(0, -.25, 0), RaycastContext.ShapeType.OUTLINE,
-                            RaycastContext.FluidHandling.NONE, rayEntity));
+                    Vec3 from = new Vec3(owner.getX() + sample.x(), owner.getY() + 1.125, owner.getZ() + sample.z());
+                    var hit = view.clip(new ClipContext(from, from.add(0, -.25, 0), ClipContext.Block.OUTLINE,
+                            ClipContext.Fluid.NONE, CollisionContext.empty()));
                     require(hit.getBlockPos().equals(owner), "Half return cannot be selected from the empty part of the slope cell");
 
                     states.put(nextOwner, next);
@@ -312,7 +309,7 @@ public final class CornicePlacementLaunchChecks {
                                         b.z() + nextOwner.getZ() - owner.getZ())), "Different finishes disagree at the return seam");
                     }
                     var bounds = CorniceRaycast.conservativeBounds(state);
-                    var outline = state.getOutlineShape(view, owner).getBoundingBox();
+                    var outline = state.getShape(view, owner).bounds();
                     require(outline.minX >= bounds.minX && outline.maxX <= bounds.maxX
                             && outline.minZ >= bounds.minZ && outline.maxZ <= bounds.maxZ,
                             "Midpoint return extends outside its raycast bounds");
@@ -321,14 +318,14 @@ public final class CornicePlacementLaunchChecks {
 
                     states.remove(nextOwner);
                     if (front == wide.getOpposite()) {
-                        BlockPos tipWall = owner.offset(flank.getOpposite());
+                        BlockPos tipWall = owner.relative(flank.getOpposite());
                         states.put(tipWall, stone);
                         var both = CorniceConnections.components(view, state, owner);
                         require(both.size() == 3 && both.get(0).joinedStart() && both.get(0).joinedEnd(),
                                 "Adding a midpoint return discarded the existing return at the pointed end");
                         states.remove(tipWall);
                     }
-                    states.put(wall, Blocks.OAK_SLAB.getDefaultState());
+                    states.put(wall, Blocks.OAK_SLAB.defaultBlockState());
                     require(CorniceConnections.components(view, state, owner).size() == 1,
                             "Removing full-height wall support left a floating half return");
                     require(states.get(slopePos) == slope && states.get(owner) == state,
@@ -341,76 +338,76 @@ public final class CornicePlacementLaunchChecks {
 
     private static void occlusion() {
         CorniceBlock cornice = cornice("modern");
-        BlockState rear = cornice.getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
-        BlockState qualifier = rear.with(CorniceBlock.FACING, Direction.WEST);
+        BlockState rear = cornice.defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
+        BlockState qualifier = rear.setValue(CorniceBlock.FACING, Direction.WEST);
         BlockPos rearOwner = new BlockPos(1, 0, 1), wall = new BlockPos(0, 0, 2);
         var states = new HashMap<BlockPos, BlockState>();
         states.put(rearOwner, rear);
         states.put(new BlockPos(0, 0, 1), support(0, Direction.NORTH));
         states.put(new BlockPos(1, 0, 2), qualifier);
         states.put(new BlockPos(1, 0, 3), support(0, Direction.WEST));
-        states.put(wall, Blocks.STONE.getDefaultState());
-        BlockView view = CopingPlacementLaunchProbe.view(states);
-        Vec3d start = new Vec3d(.5, .96875, 3.5), end = new Vec3d(.5, .96875, .5);
-        var entity = new net.minecraft.entity.MarkerEntity(net.minecraft.entity.EntityType.MARKER, null);
-        var hit = view.raycast(new RaycastContext(start, end, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, entity));
+        states.put(wall, Blocks.STONE.defaultBlockState());
+        BlockGetter view = CopingPlacementLaunchProbe.view(states);
+        Vec3 from = new Vec3(.5, .96875, 3.5), end = new Vec3(.5, .96875, .5);
+
+        var hit = view.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty()));
         require(hit.getBlockPos().equals(wall), "Early DDA cell selected a cornice behind a full occluding wall: " + hit.getBlockPos());
         BlockPos firstCell = new BlockPos(0, 0, 3);
-        require(CorniceRaycast.closest(view, start, end, firstCell, states.getOrDefault(firstCell, Blocks.AIR.getDefaultState()), null) == null,
+        require(CorniceRaycast.closest(view, from, end, firstCell, states.getOrDefault(firstCell, Blocks.AIR.defaultBlockState()), null) == null,
                 "Cornice helper returned a later-cell hit before DDA reached the wall");
         states.remove(wall);
-        var visible = view.raycast(new RaycastContext(start, end, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, entity));
+        var visible = view.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty()));
         require(visible.getBlockPos().equals(rearOwner), "DDA cell restriction made the exposed overhanging cornice unselectable");
         System.out.println("ERYDON_CORNICE_OCCLUSION_OK: actual mixed-in world ray stops at the front wall; removing it selects the rear overhang owner");
     }
 
     private static void redrawDependencies() throws Exception {
         CorniceBlock cornice = cornice("modern");
-        BlockState state = cornice.getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
-        BlockPos owner = new BlockPos(15, 7, 15), remote = owner.add(4, 0, 0), outside = owner.add(5, 0, 0);
+        BlockState state = cornice.defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
+        BlockPos owner = new BlockPos(15, 7, 15), remote = owner.offset(4, 0, 0), outside = owner.offset(5, 0, 0);
         NotificationWorld world = DoubleColumnRepairLaunchProbe.allocate(NotificationWorld.class);
         world.states = new HashMap<>(); world.redraws = new java.util.LinkedHashSet<>();
         world.states.put(owner, state); world.states.put(remote, state);
-        world.states.put(outside, state.with(CorniceBlock.FACING, Direction.EAST));
+        world.states.put(outside, state.setValue(CorniceBlock.FACING, Direction.EAST));
         world.states.put(owner.west(), support(0, Direction.NORTH));
         world.states.put(remote.west(), support(0, Direction.NORTH));
         world.states.put(outside.north(), support(0, Direction.EAST));
-        cornice.onBlockAdded(state, world, owner, Blocks.AIR.getDefaultState(), false);
+        cornice.onPlace(state, world, owner, Blocks.AIR.defaultBlockState(), false);
         require(world.redraws.contains(owner) && world.redraws.contains(remote) && !world.redraws.contains(outside),
                 "Command/Axiom block addition did not redraw the bounded four-cell dependency across a chunk border");
         require(world.writes == 0, "Distant redraw recalculated saved states instead of using listener-only notifications");
         world.redraws.clear();
         BlockPos returnWall = owner.north();
-        world.states.put(returnWall, Blocks.STONE.getDefaultState());
-        BlockState unchanged = cornice.getStateForNeighborUpdate(state, Direction.NORTH, Blocks.STONE.getDefaultState(), world, owner, returnWall);
+        world.states.put(returnWall, Blocks.STONE.defaultBlockState());
+        BlockState unchanged = cornice.updateShape(state, world, world, owner, Direction.NORTH, returnWall, Blocks.STONE.defaultBlockState(), net.minecraft.util.RandomSource.create(0));
         require(unchanged == state && world.redraws.contains(owner) && world.redraws.contains(remote) && !world.redraws.contains(outside),
                 "A same-owner return wall update left an unchanged saved pose or its remote peer unredrawn");
         world.redraws.clear(); world.states.remove(returnWall);
-        require(cornice.getStateForNeighborUpdate(state, Direction.NORTH, Blocks.AIR.getDefaultState(), world, owner, returnWall) == state
+        require(cornice.updateShape(state, world, world, owner, Direction.NORTH, returnWall, Blocks.AIR.defaultBlockState(), net.minecraft.util.RandomSource.create(0)) == state
                         && world.redraws.contains(remote), "Removing a return wall did not redraw the distant live reciprocal dependency");
         world.redraws.clear(); world.states.remove(owner);
-        cornice.onStateReplaced(state, world, owner, Blocks.AIR.getDefaultState(), false);
+        cornice.affectNeighborsAfterRemoval(state, world, owner, false);
         require(world.redraws.contains(remote) && !world.redraws.contains(outside) && world.writes == 0,
                 "Removing an owner left a remote reciprocal profile stale or wrote distant saved states");
         System.out.println("ERYDON_CORNICE_REDRAW_OK: real block-added, stable return-wall update/removal and owner-removal hooks redraw dependencies four cells away across a chunk border using listener-only flags");
     }
 
     /** Constructor bypass is test-only; every operation used by the actual hooks is captured in memory. */
-    private static final class NotificationWorld extends net.minecraft.server.world.ServerWorld {
+    private static final class NotificationWorld extends net.minecraft.server.level.ServerLevel {
         Map<BlockPos, BlockState> states;
         java.util.Set<BlockPos> redraws;
         int writes;
-        private NotificationWorld() { super(null, null, null, null, null, null, null, false, 0, List.of(), false, null); }
-        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.getDefaultState()); }
-        @Override public boolean setBlockState(BlockPos pos, BlockState state, int flags) {
+        private NotificationWorld() { super(null, null, null, null, null, null, java.util.List.of(), false); }
+        @Override public BlockState getBlockState(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.defaultBlockState()); }
+        @Override public boolean setBlock(BlockPos pos, BlockState state, int flags) {
             writes++;
-            states.put(pos.toImmutable(), state);
+            states.put(pos.immutable(), state);
             return true;
         }
-        @Override public void updateListeners(BlockPos pos, BlockState oldState, BlockState newState, int flags) {
-            require(oldState == newState && flags == Block.NOTIFY_LISTENERS,
+        @Override public void sendBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags) {
+            require(oldState == newState && flags == Block.UPDATE_CLIENTS,
                     "Cornice redraw dispatch may recurse into neighbour updates or alter the saved pose");
-            redraws.add(pos.toImmutable());
+            redraws.add(pos.immutable());
         }
     }
 
@@ -419,14 +416,14 @@ public final class CornicePlacementLaunchChecks {
         boolean inside = false, outside = false, oppositeHands = false;
         for (CorniceBlock.CorniceShape shape : CorniceBlock.CorniceShape.values()) {
             if (!shape.isAngled()) continue;
-            for (Direction facing : Direction.Type.HORIZONTAL) {
-                BlockState source = cornice.getDefaultState().with(CorniceBlock.SHAPE, shape).with(CorniceBlock.FACING, facing);
-                for (Direction otherFacing : Direction.Type.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                BlockState source = cornice.defaultBlockState().setValue(CorniceBlock.SHAPE, shape).setValue(CorniceBlock.FACING, facing);
+                for (Direction otherFacing : Direction.Plane.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
                     if (x == 0 && z == 0) continue;
                     BlockPos otherPos = new BlockPos(x, 0, z);
-                    BlockState target = cornice.getDefaultState().with(CorniceBlock.FACING, otherFacing);
-                    BlockView view = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ORIGIN, source, otherPos, target));
-                    var one = CorniceConnections.components(view, source, BlockPos.ORIGIN).get(0);
+                    BlockState target = cornice.defaultBlockState().setValue(CorniceBlock.FACING, otherFacing);
+                    BlockGetter view = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ZERO, source, otherPos, target));
+                    var one = CorniceConnections.components(view, source, BlockPos.ZERO).get(0);
                     var two = CorniceConnections.components(view, target, otherPos).get(0);
                     if (!one.joinedStart() && !one.joinedEnd()) {
                         require(!two.joinedStart() && !two.joinedEnd(), "Detached/gap source leaves a one-sided target cut");
@@ -445,7 +442,7 @@ public final class CornicePlacementLaunchChecks {
                     double shift = end ? one.end().slope() : -one.start().slope();
                     inside |= shift < -.000001; outside |= shift > .000001;
                     if (joined < 24) {
-                        com.oliver.erydon.client.model.CorniceMeshLaunchChecks.verify(view, source, BlockPos.ORIGIN);
+                        com.oliver.erydon.client.model.CorniceMeshLaunchChecks.verify(view, source, BlockPos.ZERO);
                         com.oliver.erydon.client.model.CorniceMeshLaunchChecks.verify(view, target, otherPos);
                     }
                     joined++;
@@ -456,13 +453,13 @@ public final class CornicePlacementLaunchChecks {
         // A mixed pair of saved handed profiles exercises diagonal-to-diagonal connection as well.
         for (CorniceBlock.CorniceShape a : CorniceBlock.CorniceShape.values()) for (CorniceBlock.CorniceShape b : CorniceBlock.CorniceShape.values()) {
             if (!a.isAngled() || !b.isAngled() || !a.name().contains("LEFT") || !b.name().contains("RIGHT")) continue;
-            for (Direction direction : Direction.Type.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            for (Direction direction : Direction.Plane.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
                 if (x == 0 && z == 0) continue;
-                BlockState source = cornice.getDefaultState().with(CorniceBlock.SHAPE, a);
-                BlockState target = cornice.getDefaultState().with(CorniceBlock.SHAPE, b).with(CorniceBlock.FACING, direction);
+                BlockState source = cornice.defaultBlockState().setValue(CorniceBlock.SHAPE, a);
+                BlockState target = cornice.defaultBlockState().setValue(CorniceBlock.SHAPE, b).setValue(CorniceBlock.FACING, direction);
                 BlockPos other = new BlockPos(x, 0, z);
-                BlockView view = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ORIGIN, source, other, target));
-                var one = CorniceConnections.components(view, source, BlockPos.ORIGIN).get(0);
+                BlockGetter view = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ZERO, source, other, target));
+                var one = CorniceConnections.components(view, source, BlockPos.ZERO).get(0);
                 if (one.joinedStart() || one.joinedEnd()) {
                     var two = CorniceConnections.components(view, target, other).get(0);
                     require(two.joinedStart() || two.joinedEnd(), "Opposite-hand angular join is one-sided");
@@ -478,26 +475,26 @@ public final class CornicePlacementLaunchChecks {
     private static void ambiguity(CorniceBlock cornice) {
         // All three rear endpoints meet at (-1,1). The third owner at x=-3
         // lies outside the source radius but inside the target radius.
-        BlockState source = cornice.getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
-        BlockState target = source.with(CorniceBlock.FACING, Direction.EAST);
-        BlockState conflicting = source.with(CorniceBlock.FACING, Direction.SOUTH);
+        BlockState source = cornice.defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
+        BlockState target = source.setValue(CorniceBlock.FACING, Direction.EAST);
+        BlockState conflicting = source.setValue(CorniceBlock.FACING, Direction.SOUTH);
         BlockPos targetPos = new BlockPos(-2, 0, 1), conflictPos = new BlockPos(-3, 0, 1);
-        BlockView pair = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ORIGIN, source, targetPos, target));
-        require(CorniceConnections.components(pair, source, BlockPos.ORIGIN).get(0).joinedStart(),
+        BlockGetter pair = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ZERO, source, targetPos, target));
+        require(CorniceConnections.components(pair, source, BlockPos.ZERO).get(0).joinedStart(),
                 "Boundary ambiguity fixture failed to begin with a valid actual end join");
-        BlockView triple = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ORIGIN, source, targetPos, target, conflictPos, conflicting));
-        var one = CorniceConnections.components(triple, source, BlockPos.ORIGIN).get(0);
+        BlockGetter triple = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ZERO, source, targetPos, target, conflictPos, conflicting));
+        var one = CorniceConnections.components(triple, source, BlockPos.ZERO).get(0);
         var two = CorniceConnections.components(triple, target, targetPos).get(0);
         var three = CorniceConnections.components(triple, conflicting, conflictPos).get(0);
         require(!one.joinedStart() && !two.joinedEnd() && !three.joinedStart(),
                 "A target's wider discovery radius left a one-sided ambiguous join");
-        BlockState shortRun = cornice.getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_RIGHT_PRIMARY);
-        BlockState incoming = shortRun.with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_LEFT_PRIMARY);
-        BlockState outgoing = incoming.with(CorniceBlock.FACING, Direction.SOUTH);
+        BlockState shortRun = cornice.defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_RIGHT_PRIMARY);
+        BlockState incoming = shortRun.setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_LEFT_PRIMARY);
+        BlockState outgoing = incoming.setValue(CorniceBlock.FACING, Direction.SOUTH);
         BlockPos incomingPos = new BlockPos(0, 0, 1), outgoingPos = new BlockPos(-1, 0, 0);
-        BlockView pinched = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ORIGIN, shortRun,
+        BlockGetter pinched = CopingPlacementLaunchProbe.view(Map.of(BlockPos.ZERO, shortRun,
                 incomingPos, incoming, outgoingPos, outgoing));
-        for (var entry : Map.of(BlockPos.ORIGIN, shortRun, incomingPos, incoming, outgoingPos, outgoing).entrySet()) {
+        for (var entry : Map.of(BlockPos.ZERO, shortRun, incomingPos, incoming, outgoingPos, outgoing).entrySet()) {
             var segment = CorniceConnections.components(pinched, entry.getValue(), entry.getKey()).get(0);
             require(!segment.joinedStart() && !segment.joinedEnd(),
                     "Combined end cuts invert a short profile or leave either neighbour's cut behind");
@@ -507,39 +504,39 @@ public final class CornicePlacementLaunchChecks {
 
     private static BlockState support(int kind, Direction facing) {
         String name = kind == 0 ? "glacium_slope_vertical" : kind < 3 ? "glacium_slope_vertical_shallow_broad" : "glacium_slope_vertical_shallow_narrow";
-        BlockState state = block(name).getDefaultState().with(CorniceBlock.FACING, facing);
-        if (kind == 1 || kind == 2) state = state.with(SlopeVerticalShallowBroadBlock.HAND,
+        BlockState state = block(name).defaultBlockState().setValue(CorniceBlock.FACING, facing);
+        if (kind == 1 || kind == 2) state = state.setValue(SlopeVerticalShallowBroadBlock.HAND,
                 kind == 1 ? SlopeVerticalShallowBroadBlock.Handedness.RIGHT : SlopeVerticalShallowBroadBlock.Handedness.LEFT);
-        if (kind == 3 || kind == 4) state = state.with(SlopeVerticalShallowNarrowBlock.HAND,
+        if (kind == 3 || kind == 4) state = state.setValue(SlopeVerticalShallowNarrowBlock.HAND,
                 kind == 3 ? SlopeVerticalShallowNarrowBlock.Handedness.RIGHT : SlopeVerticalShallowNarrowBlock.Handedness.LEFT);
         return state;
     }
 
     private static List<Direction> fronts(BlockState support) {
         List<Direction> result = new ArrayList<>();
-        for (Direction side : Direction.Type.HORIZONTAL) if (CorniceSlopePlacement.shapeFor(support, side) != null) result.add(side);
+        for (Direction side : Direction.Plane.HORIZONTAL) if (CorniceSlopePlacement.shapeFor(support, side) != null) result.add(side);
         return result;
     }
 
     private static CorniceBlock cornice(String style) { return (CorniceBlock) block("glacium_cornice_" + style); }
     private static Block block(String name) {
-        Block result = Registries.BLOCK.get(Identifier.of("erydon", name));
+        Block result = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", name));
         require(result != Blocks.AIR, "Missing cornice probe fixture " + name);
         return result;
     }
-    private static CorniceRun.Point reflect(CorniceRun.Point point, BlockMirror mirror) {
-        return mirror == BlockMirror.LEFT_RIGHT ? new CorniceRun.Point(point.x(), 1 - point.z())
+    private static CorniceRun.Point reflect(CorniceRun.Point point, Mirror mirror) {
+        return mirror == Mirror.LEFT_RIGHT ? new CorniceRun.Point(point.x(), 1 - point.z())
                 : new CorniceRun.Point(1 - point.x(), point.z());
     }
     private static boolean close(CorniceRun.Point a, CorniceRun.Point b) { return Math.hypot(a.x() - b.x(), a.z() - b.z()) < EPS; }
-    private static WorldAccess access(Map<BlockPos, BlockState> states) {
-        return (WorldAccess) Proxy.newProxyInstance(WorldAccess.class.getClassLoader(), new Class<?>[]{WorldAccess.class}, (proxy, method, args) -> {
+    private static LevelAccessor access(Map<BlockPos, BlockState> states) {
+        return (LevelAccessor) Proxy.newProxyInstance(LevelAccessor.class.getClassLoader(), new Class<?>[]{LevelAccessor.class}, (proxy, method, args) -> {
             return switch (method.getName()) {
-                case "getBlockState" -> states.getOrDefault(args[0], Blocks.AIR.getDefaultState());
-                case "getFluidState" -> states.getOrDefault(args[0], Blocks.AIR.getDefaultState()).getFluidState();
+                case "getBlockState" -> states.getOrDefault(args[0], Blocks.AIR.defaultBlockState());
+                case "getFluidState" -> states.getOrDefault(args[0], Blocks.AIR.defaultBlockState()).getFluidState();
                 case "getHeight" -> 384;
-                case "getBottomY" -> -64;
-                case "getBlockEntity", "scheduleFluidTick" -> null;
+                case "getMinY" -> -64;
+                case "getBlockEntity", "scheduleTick" -> null;
                 default -> {
                     if (method.isDefault()) yield InvocationHandler.invokeDefault(proxy, method, args);
                     throw new UnsupportedOperationException(method.toString());

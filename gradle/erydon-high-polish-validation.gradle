@@ -67,6 +67,6 @@ tasks.register('verifyHighPolishMixinLaunch', JavaExec) {
         systemProperty 'fabric.addMods', mod.absolutePath
         systemProperty 'mixin.debug.export', 'true'
         systemProperty 'mixin.debug.export.filter', 'net.irisshaders.iris.shaderpack.**'
-        args '--gameDir', root.absolutePath, '--version', '1.21.1', '--accessToken', '0'
+        args '--gameDir', root.absolutePath, '--version', '26.4.1', '--accessToken', '0'
     }
 }

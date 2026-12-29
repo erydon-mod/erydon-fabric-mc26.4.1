@@ -3,8 +3,8 @@ package com.oliver.erydon.axiom;
 import com.moulberry.axiom.render.regions.ChunkedBlockRegion;
 import com.oliver.daedalon.block.CapitalBlock;
 import com.oliver.daedalon.block.CapitalPartBlock;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,15 +18,15 @@ final class CapitalClipboardChecks {
         var region = new ChunkedBlockRegion();
         var isolated = new ChunkedBlockRegion();
         var capital = fixture.states.get(fixture.capital);
-        var helper = (CapitalPartBlock) fixture.states.get(fixture.capital.up()).getBlock();
+        var helper = (CapitalPartBlock) fixture.states.get(fixture.capital.above()).getBlock();
         List<BlockPos> anchors = List.of(new BlockPos(-3,2,-1),new BlockPos(-1,2,-1));
         for (var anchor : anchors) for (int y=0; y<2; y++) for (int x=0; x<2; x++) for (int z=0; z<2; z++) {
-            var offset = new BlockPos(x,y,z);
-            var state = fixture.states.get(fixture.capital.add(offset));
-            region.addBlock(anchor.add(offset),state);
+            var relative = new BlockPos(x,y,z);
+            var state = fixture.states.get(fixture.capital.add(relative));
+            region.addBlock(anchor.offset(relative),state);
         }
         isolated.addBlock(anchors.get(0),capital);
-        isolated.addBlock(anchors.get(0).up(),helper.stateForOffset(0,1,0));
+        isolated.addBlock(anchors.get(0).above(),helper.stateForOffset(0,1,0));
         int checked = 0;
         for (var axis : Direction.Axis.values()) for (int turns=0; turns<4; turns++) {
             var transformed = turns==0 ? region.flip(axis) : region.rotate(axis,turns);
@@ -38,7 +38,7 @@ final class CapitalClipboardChecks {
             if (found.size()!=2 || transformed.count()!=16) problem.accept("capital region count after " + axis + "/" + turns);
             for (var anchor : found) for (int y=0; y<2; y++) for (int x=0; x<2; x++) for (int z=0; z<2; z++) {
                 if (x+y+z==0) continue;
-                var p=anchor.add(x,y,z);
+                var p=anchor.offset(x,y,z);
                 var s=transformed.getBlockStateOrNull(p.getX(),p.getY(),p.getZ());
                 if (s==null || !CapitalPartBlock.isOwnedBy(s,p,anchor))
                     problem.accept("capital helper overshot footprint on " + axis + "/" + turns + " at " + p.toShortString());

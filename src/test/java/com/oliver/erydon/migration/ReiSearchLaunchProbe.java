@@ -1,15 +1,15 @@
 package com.oliver.erydon.migration;
 
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
 
 /** Standalone lightweight REI search proof without unrelated geometry or a game window. */
 public final class ReiSearchLaunchProbe implements PreLaunchEntrypoint {
     @Override public void onPreLaunch() {
         try {
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             if (Boolean.getBoolean("erydon.test.reiAbsent")) {
                 if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("roughlyenoughitems")
                         || new com.oliver.erydon.mixin.ErydonMixinPlugin().shouldApplyMixin(
@@ -19,7 +19,9 @@ public final class ReiSearchLaunchProbe implements PreLaunchEntrypoint {
                 }
                 System.out.println("ERYDON_REI_OPTIONAL_ABSENCE_OK mixin=skipped bootstrap=passed");
             } else {
-                ReiSearchLaunchChecks.run();
+                var language = ReiSearchLaunchChecks.registerFixtures();
+                com.oliver.erydon.FixtureProperties.bindComponents();
+                ReiSearchLaunchChecks.run(language);
             }
             System.exit(0);
         } catch (Throwable failure) {

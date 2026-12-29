@@ -30,12 +30,9 @@ def fabricChecks = [
         verifySavePaletteCandidate         : 'save-palette-probe/candidate',
         verifyShallowStairShapes           : 'shallow-stair-shape-probe',
         verifySlopeNeighbourOcclusion      : 'slope-occlusion-probe',
-        verifySodiumArenaUploadDisabled    : 'sodium-arena-probe-false',
-        verifySodiumArenaUploadEnabled     : 'sodium-arena-probe-true',
         verifyWallLightLayerPlacement      : 'wall-light-layer-placement',
         verifyWideArches                   : 'wide-arch-probe',
-        verifyWorldEditCompactStatesDisabled: 'worldedit-state-probe-false',
-        verifyWorldEditCompactStatesEnabled : 'worldedit-state-probe-true'
+        verifyWorldEditCompactStates       : 'worldedit-state-probe'
 ]
 
 // Explicit compatibility and timing runs may use mutable external mod/pack
@@ -85,7 +82,6 @@ fabricChecks.each { name, directory ->
         def generated = ['probe-mod/fabric.mod.json', 'config/sodium-mixins.properties']
         if (name == 'verifyDynamicLighting') generated += ['config/erydon-client.properties', 'config/erydon-server.properties']
         if (name == 'verifyLargeColumnMeshes') generated += ['config/indium-renderer.properties', 'config/fabric/indigo-renderer.properties']
-        if (name.startsWith('verifySodiumArenaUpload')) generated += 'probe-mod/erydon-sodium-chunk-probe.mixins.json'
         generated.each { path -> outputs.file(root.map { it.file(path) }) }
         inputs.files(fileTree(root) {
             include 'mods/**', 'config/**', 'probe-mod/**', 'options.txt', 'resourcepacks/**', 'shaderpacks/**'
@@ -94,19 +90,6 @@ fabricChecks.each { name, directory ->
     }
 }
 
-def remapClasspath = file('.gradle/loom-cache/remapClasspath.txt')
-['verifyCopingPlacement', 'verifyWallLightLayerPlacement', 'verifyCollectionPackProfiles', 'verifyDynamicLighting'].each { name ->
-    tasks.named(name) {
-        dependsOn tasks.named('generateRemapClasspath')
-        inputs.files(remapClasspath).withPropertyName('loomRemapList')
-        inputs.files(providers.provider {
-            remapClasspath.isFile() ? remapClasspath.getText('UTF-8').trim().tokenize(File.pathSeparator) : []
-        }).withPropertyName('loomRemapClasspath').withNormalizer(ClasspathNormalizer)
-    }
-}
-tasks.named('verifyCopingPlacement') {
-    inputs.files(configurations.viewerProbeEmi).withPropertyName('fullEmiDependency').withNormalizer(ClasspathNormalizer)
-}
 tasks.named('verifyShowcaseStructures') {
     inputs.dir('src/main/resources/data/erydon/structure/showcase/blocktypes')
 }

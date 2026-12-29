@@ -2,41 +2,36 @@ package com.oliver.erydon.block;
 
 import org.jetbrains.annotations.Nullable;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.HorizontalFacingBlock;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.WorldAccess;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 
 
-public class SlopeVerticalShallowNarrowBlock extends HorizontalFacingBlock implements Waterloggable {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends SlopeVerticalShallowNarrowBlock> getCodec() {
-        return createCodec(SlopeVerticalShallowNarrowBlock::new);
-    }
+public class SlopeVerticalShallowNarrowBlock extends HorizontalDirectionalBlock implements SimpleWaterloggedBlock {
 
 
-    public static final DirectionProperty FACING = HorizontalFacingBlock.FACING;
-    public static final EnumProperty<Handedness> HAND = EnumProperty.of("hand", Handedness.class);
-    public static final BooleanProperty WATERLOGGED = net.minecraft.state.property.Properties.WATERLOGGED;
+    public static final EnumProperty<Direction> FACING = HorizontalDirectionalBlock.FACING;
+    public static final EnumProperty<Handedness> HAND = EnumProperty.create("hand", Handedness.class);
+    public static final BooleanProperty WATERLOGGED = net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED;
 
     // Right-hand shapes for each facing
     private static final VoxelShape NORTH_RIGHT_SHAPE;
@@ -50,12 +45,12 @@ public class SlopeVerticalShallowNarrowBlock extends HorizontalFacingBlock imple
     private static final VoxelShape SOUTH_LEFT_SHAPE;
     private static final VoxelShape WEST_LEFT_SHAPE;
 
-    public SlopeVerticalShallowNarrowBlock(AbstractBlock.Settings settings) {
-        super(settings);
-        this.setDefaultState(this.stateManager.getDefaultState()
-                .with(FACING, Direction.NORTH)
-                .with(HAND, Handedness.RIGHT)
-                .with(WATERLOGGED, false));
+    public SlopeVerticalShallowNarrowBlock(BlockBehaviour.Properties properties) {
+        super(properties);
+        this.registerDefaultState(this.stateDefinition.any()
+                .setValue(FACING, Direction.NORTH)
+                .setValue(HAND, Handedness.RIGHT)
+                .setValue(WATERLOGGED, false));
     }
 
     /**
@@ -68,7 +63,7 @@ public class SlopeVerticalShallowNarrowBlock extends HorizontalFacingBlock imple
      *    so the wide end is at Z=0 and the point is at Z=1.
      */
     private static VoxelShape createRightNarrowBaseShape() {
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
         int steps = 16;
 
         for (int i = 0; i < steps; i++) {
@@ -80,8 +75,8 @@ public class SlopeVerticalShallowNarrowBlock extends HorizontalFacingBlock imple
             double xMax = 0.5 * (1.0 - zMin);
             if (xMax <= 0.0) continue;
 
-            shape = VoxelShapes.union(shape,
-                    VoxelShapes.cuboid(0.0, 0.0, zMin, xMax, 1.0, zMax));
+            shape = Shapes.or(shape,
+                    Shapes.create(0.0, 0.0, zMin, xMax, 1.0, zMax));
         }
 
         return shape;
@@ -91,10 +86,10 @@ public class SlopeVerticalShallowNarrowBlock extends HorizontalFacingBlock imple
      * Mirrors a shape along the Z axis (0..1 -> 1..0), used to create left-hand variants.
      */
     private static VoxelShape mirrorAlongZ(VoxelShape original) {
-        final VoxelShape[] result = {VoxelShapes.empty()};
-        original.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
-            result[0] = VoxelShapes.union(result[0],
-                    VoxelShapes.cuboid(
+        final VoxelShape[] result = {Shapes.empty()};
+        original.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
+            result[0] = Shapes.or(result[0],
+                    Shapes.create(
                             minX,
                             minY,
                             1.0 - maxZ,
@@ -113,14 +108,14 @@ public class SlopeVerticalShallowNarrowBlock extends HorizontalFacingBlock imple
         if (from == to) return shape;
 
         VoxelShape[] buffer = new VoxelShape[]{shape};
-        int times = (to.getHorizontal() - from.getHorizontal() + 4) % 4;
+        int times = (to.get2DDataValue() - from.get2DDataValue() + 4) % 4;
 
         for (int i = 0; i < times; i++) {
-            final VoxelShape[] rotatedHolder = {VoxelShapes.empty()};
-            buffer[0].forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
+            final VoxelShape[] rotatedHolder = {Shapes.empty()};
+            buffer[0].forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
                 // 90° rotation around Y: (x,z) -> (1 - z, x)
-                rotatedHolder[0] = VoxelShapes.union(rotatedHolder[0],
-                        VoxelShapes.cuboid(
+                rotatedHolder[0] = Shapes.or(rotatedHolder[0],
+                        Shapes.create(
                                 1.0 - maxZ, minY, minX,
                                 1.0 - minZ, maxY, maxX
                         ));
@@ -151,20 +146,20 @@ public class SlopeVerticalShallowNarrowBlock extends HorizontalFacingBlock imple
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, HAND, WATERLOGGED);
     }
     @Nullable
 @Override
-public BlockState getPlacementState(ItemPlacementContext ctx) {
-    Direction side = ctx.getSide();
+public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+    Direction side = ctx.getClickedFace();
     Direction facing;
     Handedness hand;
-    boolean waterlogged = ctx.getWorld().getFluidState(ctx.getBlockPos()).getFluid() == Fluids.WATER;
+    boolean waterlogged = ctx.getLevel().getFluidState(ctx.getClickedPos()).getType() == Fluids.WATER;
 
     // Special logic only when placing on a horizontal face (top/bottom)
     if (side == Direction.UP || side == Direction.DOWN) {
-        Vec3d hit = ctx.getHitPos();
+        Vec3 hit = ctx.getClickLocation();
 
         // Fractional coordinates within the target block: 0..1
         // x: 0 = west, 1 = east
@@ -190,7 +185,7 @@ public BlockState getPlacementState(ItemPlacementContext ctx) {
 
         // Decide if the click was on the "left" or "right" side of the block
         // relative to the player's facing.
-        Direction playerFacing = ctx.getHorizontalPlayerFacing();
+        Direction playerFacing = ctx.getHorizontalDirection();
         boolean leftClick;
 
         switch (playerFacing) {
@@ -221,70 +216,67 @@ public BlockState getPlacementState(ItemPlacementContext ctx) {
             // Left-hand: spin facing clockwise so left-hand reference corner
             // still lands in the clicked quadrant.
             hand = Handedness.LEFT;
-            facing = rotateClockwise(quadrantDir);
+            facing = getClockWise(quadrantDir);
         }
 
     } else {
         // Placing on a vertical face: face away from the player, default RIGHT.
-        facing = ctx.getHorizontalPlayerFacing().getOpposite();
+        facing = ctx.getHorizontalDirection().getOpposite();
         hand = Handedness.RIGHT;
     }
 
-    return this.getDefaultState()
-            .with(FACING, facing)
-            .with(HAND, hand)
-            .with(WATERLOGGED, waterlogged);
+    return this.defaultBlockState()
+            .setValue(FACING, facing)
+            .setValue(HAND, hand)
+            .setValue(WATERLOGGED, waterlogged);
 }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state,
-                                                Direction direction,
-                                                BlockState neighborState,
-                                                WorldAccess world,
-                                                BlockPos pos,
-                                                BlockPos neighborPos) {
-        if (state.get(WATERLOGGED)) {
-            world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        if (state.getValue(WATERLOGGED)) {
+            ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
         }
-        return super.getStateForNeighborUpdate(state, direction, neighborState, world, pos, neighborPos);
+        return super.updateShape(state, world, ticks, pos, direction, neighborPos, neighborState, random);
     }
 
     @Override
     public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     @Override
-    public boolean hasSidedTransparency(BlockState state) {
+    public boolean useShapeForLightOcclusion(BlockState state) {
         return true;
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        if (mirror == BlockMirror.NONE) return state;
-        Direction facing = state.get(FACING);
-        Handedness mirroredHand = swapHandedness(state.get(HAND));
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        if (mirror == Mirror.NONE) return state;
+        Direction facing = state.getValue(FACING);
+        Handedness mirroredHand = swapHandedness(state.getValue(HAND));
         Direction mirroredFacing = switch (mirror) {
             case LEFT_RIGHT -> facing.getAxis() == Direction.Axis.X ? facing.getOpposite() : facing;
             case FRONT_BACK -> facing.getAxis() == Direction.Axis.Z ? facing.getOpposite() : facing;
             case NONE -> facing;
         };
 
-        return state.with(FACING, mirroredFacing).with(HAND, mirroredHand);
+        return state.setValue(FACING, mirroredFacing).setValue(HAND, mirroredHand);
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state,
-                                      BlockView world,
+    public VoxelShape getShape(BlockState state,
+                                      BlockGetter world,
                                       BlockPos pos,
-                                      ShapeContext context) {
-        Handedness hand = state.get(HAND);
-        Direction facing = state.get(FACING);
+                                      CollisionContext context) {
+        Handedness hand = state.getValue(HAND);
+        Direction facing = state.getValue(FACING);
 
         return switch (hand) {
             case LEFT -> switch (facing) {
@@ -302,9 +294,9 @@ public BlockState getPlacementState(ItemPlacementContext ctx) {
         };
     }
 
-    
 
-    private static Direction rotateClockwise(Direction dir) {
+
+    private static Direction getClockWise(Direction dir) {
         return switch (dir) {
             case NORTH -> Direction.EAST;
             case EAST  -> Direction.SOUTH;
@@ -318,7 +310,7 @@ public BlockState getPlacementState(ItemPlacementContext ctx) {
         return hand == Handedness.LEFT ? Handedness.RIGHT : Handedness.LEFT;
     }
 
-public enum Handedness implements StringIdentifiable {
+public enum Handedness implements StringRepresentable {
         LEFT("left"),
         RIGHT("right");
 
@@ -329,7 +321,7 @@ public enum Handedness implements StringIdentifiable {
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return this.name;
         }
 

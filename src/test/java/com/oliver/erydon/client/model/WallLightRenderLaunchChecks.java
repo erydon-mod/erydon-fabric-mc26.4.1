@@ -5,22 +5,18 @@ import com.oliver.erydon.block.LayerVerticalBlock;
 import com.oliver.erydon.block.LightBlock;
 import com.oliver.erydon.block.WallLightBlock;
 import com.oliver.erydon.block.WallLightMount;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -32,11 +28,11 @@ public final class WallLightRenderLaunchChecks {
     private WallLightRenderLaunchChecks() { }
 
     public static void run() {
-        LightBlock[] lights = {new WallLightBlock(Block.Settings.copy(Blocks.STONE)),
-                new LightBlock(Block.Settings.copy(Blocks.STONE))};
-        LayerVerticalBlock layer = new LayerVerticalBlock(Block.Settings.copy(Blocks.STONE));
-        BlockState multiface = new LayerMultifaceBlock(Block.Settings.copy(Blocks.STONE)).getDefaultState()
-                .with(LayerMultifaceBlock.DOWN, false);
+        LightBlock[] lights = {new WallLightBlock(com.oliver.erydon.FixtureProperties.copy(Blocks.STONE)),
+                new LightBlock(com.oliver.erydon.FixtureProperties.copy(Blocks.STONE))};
+        LayerVerticalBlock layer = new LayerVerticalBlock(com.oliver.erydon.FixtureProperties.copy(Blocks.STONE));
+        BlockState multiface = new LayerMultifaceBlock(com.oliver.erydon.FixtureProperties.copy(Blocks.STONE)).defaultBlockState()
+                .setValue(LayerMultifaceBlock.DOWN, false);
         List<RenderContext.QuadTransform> transforms = new ArrayList<>();
         RenderContext context = (RenderContext) Proxy.newProxyInstance(RenderContext.class.getClassLoader(),
                 new Class[]{RenderContext.class}, (proxy, method, args) -> switch (method.getName()) {
@@ -51,27 +47,27 @@ public final class WallLightRenderLaunchChecks {
             Source child = new Source(transforms, observedByPose);
             WallLightBakedModel model = new WallLightBakedModel(child);
             int cases = 0;
-            for (Direction facing : Direction.Type.HORIZONTAL) {
-                BlockState lightState = light.getDefaultState().with(LightBlock.FACING, facing).with(LightBlock.FRAME, frame);
-                for (Direction layerFacing : Direction.Type.HORIZONTAL) for (int depth = 1; depth <= 8; depth++) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                BlockState lightState = light.defaultBlockState().setValue(LightBlock.FACING, facing).setValue(LightBlock.FRAME, frame);
+                for (Direction layerFacing : Direction.Plane.HORIZONTAL) for (int depth = 1; depth <= 8; depth++) {
                     WallLightMount expected = WallLightMount.forLayer(facing, layerFacing, depth);
-                    BlockState vertical = layer.getDefaultState().with(LayerVerticalBlock.FACING, layerFacing)
-                            .with(LayerVerticalBlock.LAYERS, depth);
-                    BlockState singleFace = multiface.with(verticalFace(layerFacing), true)
-                            .with(LayerMultifaceBlock.LAYERS, depth);
+                    BlockState vertical = layer.defaultBlockState().setValue(LayerVerticalBlock.FACING, layerFacing)
+                            .setValue(LayerVerticalBlock.LAYERS, depth);
+                    BlockState singleFace = multiface.setValue(verticalFace(layerFacing), true)
+                            .setValue(LayerMultifaceBlock.LAYERS, depth);
                     checkEmission(lightState, vertical, expected, model, child, context);
                     checkEmission(lightState, singleFace, expected, model, child, context);
                     cases += 2;
                 }
-                for (BlockState ordinary : List.of(Blocks.STONE.getDefaultState(),
-                        multiface.with(LayerMultifaceBlock.DOWN, true),
-                        multiface.with(LayerMultifaceBlock.EAST, true).with(LayerMultifaceBlock.DOWN, true),
-                        multiface.with(LayerMultifaceBlock.EAST, true).with(LayerMultifaceBlock.NORTH, true))) {
+                for (BlockState ordinary : List.of(Blocks.STONE.defaultBlockState(),
+                        multiface.setValue(LayerMultifaceBlock.DOWN, true),
+                        multiface.setValue(LayerMultifaceBlock.EAST, true).setValue(LayerMultifaceBlock.DOWN, true),
+                        multiface.setValue(LayerMultifaceBlock.EAST, true).setValue(LayerMultifaceBlock.NORTH, true))) {
                     checkEmission(lightState, ordinary, WallLightMount.NONE, model, child, context);
                     cases++;
                 }
             }
-            model.emitItemQuads(ItemStack.EMPTY, () -> Random.create(0), context);
+            model.emitItemQuads(ItemStack.EMPTY, () -> RandomSource.create(0), context);
             require(child.calls == cases && child.itemCalls == 1, "World/item emission bypassed the existing Fabric child model");
             totalCases += cases;
         }
@@ -92,10 +88,10 @@ public final class WallLightRenderLaunchChecks {
 
     private static void checkEmission(BlockState light, BlockState support, WallLightMount expected,
                                       WallLightBakedModel model, Source child, RenderContext context) {
-        BlockPos sourcePos = BlockPos.ORIGIN.offset(light.get(LightBlock.FACING));
+        BlockPos sourcePos = BlockPos.ZERO.relative(light.getValue(LightBlock.FACING));
         int[] supportReads = {0};
-        BlockRenderView view = (BlockRenderView) Proxy.newProxyInstance(BlockRenderView.class.getClassLoader(),
-                new Class[]{BlockRenderView.class}, (proxy, method, args) -> {
+        BlockAndTintGetter view = (BlockAndTintGetter) Proxy.newProxyInstance(BlockAndTintGetter.class.getClassLoader(),
+                new Class[]{BlockAndTintGetter.class}, (proxy, method, args) -> {
                     if (method.getName().equals("getBlockState")) {
                         require(sourcePos.equals(args[0]), "Light renderer read a block other than its support");
                         supportReads[0]++;
@@ -104,12 +100,12 @@ public final class WallLightRenderLaunchChecks {
                     throw new AssertionError("Unexpected render world read: " + method);
                 });
         child.expected = expected;
-        model.emitBlockQuads(view, light, BlockPos.ORIGIN, () -> Random.create(0), context);
+        model.emitBlockQuads(view, light, BlockPos.ZERO, () -> RandomSource.create(0), context);
         require(supportReads[0] == 1, "Light renderer must read its support once");
         require(!context.hasTransform(), "Wall-mounted fixture leaked a renderer transform");
     }
 
-    private static final class Source implements BakedModel {
+    private static final class Source implements ErydonModel {
         private final List<RenderContext.QuadTransform> transforms;
         private final RenderContext.QuadTransform[] observedByPose;
         private WallLightMount expected;
@@ -119,8 +115,8 @@ public final class WallLightRenderLaunchChecks {
             this.observedByPose = observedByPose;
         }
         @Override public boolean isVanillaAdapter() { return false; }
-        @Override public void emitBlockQuads(BlockRenderView view, BlockState state, BlockPos pos,
-                                             Supplier<Random> random, RenderContext context) {
+        @Override public void emitBlockQuads(BlockAndTintGetter view, BlockState state, BlockPos pos,
+                                             Supplier<RandomSource> getRandom, RenderContext context) {
             if (expected != WallLightMount.NONE) {
                 require(transforms.size() == 1, "A translated fixture must apply exactly one transform");
                 int pose = expected.cacheIndex();
@@ -128,11 +124,11 @@ public final class WallLightRenderLaunchChecks {
                 if (observedByPose[pose] == null) observedByPose[pose] = current;
                 require(observedByPose[pose] == current, "A matching layer pose recreated its quad transform");
             }
-            var q = IndigoRenderer.INSTANCE.meshBuilder().getEmitter();
+            var q = IndigoRenderer.INSTANCE.mutableMesh().emitter();
             q.square(Direction.NORTH, .1F, .2F, .8F, .9F, 0);
             q.cullFace(Direction.NORTH); q.nominalFace(Direction.NORTH); q.tag(319);
             for (int v = 0; v < 4; v++) {
-                q.sprite(v, 0, .1F + v * .13F, .2F + v * .11F);
+                q.uv(v, .1F + v * .13F, .2F + v * .11F);
                 q.normal(v, .1F, .2F, .97F); q.color(v, 0xff884422); q.lightmap(v, 0x00a000b0);
             }
             float[] x = new float[4], y = new float[4], z = new float[4], u = new float[4], v = new float[4];
@@ -143,7 +139,7 @@ public final class WallLightRenderLaunchChecks {
                 nx[i] = q.normalX(i); ny[i] = q.normalY(i); nz[i] = q.normalZ(i);
                 colors[i] = q.color(i); lights[i] = q.lightmap(i);
             }
-            var material = q.material();
+            var material = q.chunkLayer();
             for (int i = transforms.size() - 1; i >= 0; i--) require(transforms.get(i).transform(q), "Translation discarded a child quad");
             for (int i = 0; i < 4; i++) {
                 require(Math.abs(q.x(i) - x[i] - expected.x()) < 1e-6 && q.y(i) == y[i]
@@ -152,20 +148,20 @@ public final class WallLightRenderLaunchChecks {
                                 && q.normalZ(i) == nz[i] && q.color(i) == colors[i] && q.lightmap(i) == lights[i],
                         "Mounting changed authored texture phase, normals or lighting");
             }
-            require(q.material() == material && q.tag() == 319 && q.nominalFace() == Direction.NORTH,
+            require(q.chunkLayer() == material && q.tag() == 319 && q.nominalFace() == Direction.NORTH,
                     "Mounting changed child material/CTM transport metadata");
             require(q.cullFace() == (expected == WallLightMount.NONE ? Direction.NORTH : null), "Translated fixture retained owner-boundary culling");
             calls++;
         }
-        @Override public void emitItemQuads(ItemStack stack, Supplier<Random> random, RenderContext context) { itemCalls++; }
-        @Override public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) { throw new AssertionError("Fabric/CTM child became a vanilla fallback"); }
+        @Override public void emitItemQuads(ItemStack stack, Supplier<RandomSource> getRandom, RenderContext context) { itemCalls++; }
+        @Override public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) { throw new AssertionError("Fabric/CTM child became a vanilla fallback"); }
         @Override public boolean useAmbientOcclusion() { return true; }
-        @Override public boolean hasDepth() { return true; }
-        @Override public boolean isSideLit() { return true; }
-        @Override public boolean isBuiltin() { return false; }
-        @Override public Sprite getParticleSprite() { return null; }
-        @Override public ModelTransformation getTransformation() { return ModelTransformation.NONE; }
-        @Override public ModelOverrideList getOverrides() { return ModelOverrideList.EMPTY; }
+        @Override public boolean isGui3d() { return true; }
+        @Override public boolean usesBlockLight() { return true; }
+        @Override public boolean isCustomRenderer() { return false; }
+        @Override public TextureAtlasSprite getParticleIcon() { return null; }
+        @Override public ItemTransforms getTransform() { return ItemTransforms.NO_TRANSFORMS; }
+        @Override public ItemOverrides getOverrides() { return ItemOverrides.EMPTY; }
     }
 
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

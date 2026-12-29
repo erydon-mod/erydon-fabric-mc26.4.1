@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.compat;
 
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -28,14 +28,14 @@ class AxiomColumnSelectionTest {
         var bridge = AxiomColumnSelection.resolve(Positions.class, LegacyRestore.class,
                 LegacySelection.class, Visitor.class);
         assertSame(original, AxiomColumnSelection.complete(state, bridge,
-                pos -> pos.equals(hit) ? List.of(hit, hit.up()) : List.of()));
+                pos -> pos.equals(hit) ? List.of(hit, hit.above()) : List.of()));
         assertEquals(hit, state.value.pos1());
         assertEquals(hit, state.value.pos2());
-        assertEquals(Set.of(hit.up()), state.value.set().cells);
+        assertEquals(Set.of(hit.above()), state.value.set().cells);
         assertNull(original.set());
         var copy = (LegacyRestore) AxiomColumnSelection.copyRestore(state.value, bridge);
         copy.set().add(1, 2, 3);
-        assertEquals(Set.of(hit.up()), state.value.set().cells);
+        assertEquals(Set.of(hit.above()), state.value.set().cells);
     }
 
     @Test void axiomSixKeepsAbsoluteSparseCellsAndExistingFillAnchor() throws Exception {
@@ -48,8 +48,8 @@ class AxiomColumnSelectionTest {
         var state = new CenteredSelection(original);
         var bridge = centeredBridge();
         assertSame(original, AxiomColumnSelection.complete(state, bridge,
-                pos -> pos.equals(hit) ? List.of(hit, hit.up()) : List.of()));
-        assertEquals(Set.of(hit, hit.up(), unrelated), state.value.set().cells);
+                pos -> pos.equals(hit) ? List.of(hit, hit.above()) : List.of()));
+        assertEquals(Set.of(hit, hit.above(), unrelated), state.value.set().cells);
         assertEquals(Set.of(hit, unrelated), original.set().cells);
         assertEquals(anchor, state.value.setCenter());
         var copy = (CenteredRestore) AxiomColumnSelection.copyRestore(state.value, bridge);
@@ -66,9 +66,9 @@ class AxiomColumnSelectionTest {
         var bridge = centeredBridge();
         assertNull(((CenteredRestore) AxiomColumnSelection.copyRestore(original, bridge)).setCenter());
         AxiomColumnSelection.complete(state, bridge,
-                pos -> pos.equals(hit) ? List.of(hit, hit.up()) : List.of());
+                pos -> pos.equals(hit) ? List.of(hit, hit.above()) : List.of());
         assertEquals(hit, state.value.setCenter());
-        assertEquals(Set.of(hit.up()), state.value.set().cells);
+        assertEquals(Set.of(hit.above()), state.value.set().cells);
     }
 
     @Test void emptyCompletionAndUnavailableBridgeLeaveTheSelectionUntouched() throws Exception {
@@ -88,7 +88,7 @@ class AxiomColumnSelectionTest {
         for (String entry : selected.split(Pattern.quote(File.pathSeparator))) {
             Class<?> actualRestore = actualRestore(Path.of(entry));
             var api = AxiomColumnSelection.resolveRestore(actualRestore, Positions.class);
-            BlockPos from = new BlockPos(100, 80, -100), to = from.up(), center = from.east(2);
+            BlockPos from = new BlockPos(100, 80, -100), to = from.above(), center = from.east(2);
             Positions positions = new Positions();
             positions.cells.add(from);
             Object value = api.create(from, to, positions, center);

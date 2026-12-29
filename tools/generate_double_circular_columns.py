@@ -123,9 +123,9 @@ def generate() -> None:
         write_json(DATA / f"loot_table/blocks/{target}.json", {
             "type": "minecraft:block",
             "pools": [{"rolls": 1, "entries": [{"type": "minecraft:item", "name": f"erydon:{target}",
-                "conditions": [{"condition": "minecraft:block_state_property", "block": f"erydon:{target}",
-                                "properties": {"part_x": "0", "part_z": "0"}}]}],
-                "conditions": [{"condition": "minecraft:survives_explosion"}]}]
+                "condition": {"type": "minecraft:match_block", "blocks": f"erydon:{target}",
+                                "state": {"part_x": "0", "part_z": "0"}}}],
+                "condition": {"type": "minecraft:survives_explosion"}}]
         })
         add_to_tags(source, target)
         for locale in ("en_us", "de_de", "es_es"):

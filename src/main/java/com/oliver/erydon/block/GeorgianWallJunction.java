@@ -1,12 +1,12 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.enums.WallShape;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.WallSide;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 /** Level arms that actually meet the centre of an inclined Georgian wall. */
 public final class GeorgianWallJunction {
@@ -23,53 +23,53 @@ public final class GeorgianWallJunction {
         }
     }
 
-    public static Arms slopeArms(BlockView world, BlockPos pos, BlockState state, GeorgianWallSlopeResolver.Mode mode) {
+    public static Arms slopeArms(BlockGetter world, BlockPos pos, BlockState state, GeorgianWallSlopeResolver.Mode mode) {
         return connections(world, pos).forSlope(mode, hasPier(state, mode));
     }
 
-    public static int levelArms(BlockView world, BlockPos pos, BlockState state, GeorgianWallSlopeResolver.Mode mode) {
+    public static int levelArms(BlockGetter world, BlockPos pos, BlockState state, GeorgianWallSlopeResolver.Mode mode) {
         return slopeArms(world, pos, state, mode).rails();
     }
 
     /** Inclines use their existing UP bit to distinguish the ordinary post from a joint pier. */
     public static boolean hasPier(BlockState state, GeorgianWallSlopeResolver.Mode mode) {
-        return mode.isSlope() && !state.get(DiagonalWallBlock.UP);
+        return mode.isSlope() && !state.getValue(DiagonalWallBlock.UP);
     }
 
     // An old save can have a starting-pier marker one flat cell beyond the actual joint.
     // Inspect the rail route so this also works on the first recalc, in either visit order.
-    static boolean besideSlopeJoint(BlockView world, BlockPos pos, int rails) {
-        for (Direction side : Direction.Type.HORIZONTAL) {
-            if ((rails & bit(side)) != 0 && hasLevelArm(world, pos.offset(side), bit(side.getOpposite()))) return true;
+    static boolean besideSlopeJoint(BlockGetter world, BlockPos pos, int rails) {
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            if ((rails & bit(side)) != 0 && hasLevelArm(world, pos.relative(side), bit(side.getOpposite()))) return true;
             if ((rails & diagonalBit(side)) != 0 && hasLevelArm(world,
-                    pos.offset(side).offset(side.rotateYClockwise()), diagonalBit(side.getOpposite()))) return true;
+                    pos.relative(side).relative(side.getClockWise()), diagonalBit(side.getOpposite()))) return true;
         }
         return false;
     }
 
-    private static boolean hasLevelArm(BlockView world, BlockPos pos, int arm) {
+    private static boolean hasLevelArm(BlockGetter world, BlockPos pos, int arm) {
         BlockState state = GeorgianWallSlopeResolver.loadedState(world, pos);
         var mode = GeorgianWallSlopeResolver.resolve(world, state, pos);
         return mode.isSlope() && (levelArms(railConnections(world, pos), mode, true) & arm) != 0;
     }
 
-    static int railConnections(BlockView world, BlockPos pos) {
+    static int railConnections(BlockGetter world, BlockPos pos) {
         return connections(world, pos).rails();
     }
 
-    private static Arms connections(BlockView world, BlockPos pos) {
+    private static Arms connections(BlockGetter world, BlockPos pos) {
         int rails = 0, columns = 0;
-        for (Direction side : Direction.Type.HORIZONTAL) {
-            BlockState neighbour = GeorgianWallSlopeResolver.loadedState(world, pos.offset(side));
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockState neighbour = GeorgianWallSlopeResolver.loadedState(world, pos.relative(side));
             if (neighbour.getBlock() instanceof DiagonalWallBlock) rails |= bit(side);
             else if (isColumn(neighbour)) columns |= bit(side);
         }
-        for (Direction side : Direction.Type.HORIZONTAL) {
-            Direction next = side.rotateYClockwise();
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            Direction next = side.getClockWise();
             if ((rails & (bit(side) | bit(next))) == 0
-                    && GeorgianWallSlopeResolver.isWall(world, pos.offset(side).offset(next))
-                    && !GeorgianWallSlopeResolver.turnsThroughLanding(world, pos.offset(side), side.getOpposite(), next)
-                    && !GeorgianWallSlopeResolver.turnsThroughLanding(world, pos.offset(next), next.getOpposite(), side)) {
+                    && GeorgianWallSlopeResolver.isWall(world, pos.relative(side).relative(next))
+                    && !GeorgianWallSlopeResolver.turnsThroughLanding(world, pos.relative(side), side.getOpposite(), next)
+                    && !GeorgianWallSlopeResolver.turnsThroughLanding(world, pos.relative(next), next.getOpposite(), side)) {
                 rails |= diagonalBit(side);
             }
         }
@@ -89,35 +89,35 @@ public final class GeorgianWallJunction {
         return state.getBlock() instanceof ColumnBlock && !(state.getBlock() instanceof CircularPilasterBlock);
     }
 
-    public static int flatColumnEnds(BlockView world, BlockPos pos, BlockState state) {
-        if (world == EmptyBlockView.INSTANCE
-                || world instanceof ServerWorld server && !server.getServer().isOnThread()) return 0;
+    public static int flatColumnEnds(BlockGetter world, BlockPos pos, BlockState state) {
+        if (world == EmptyBlockGetter.INSTANCE
+                || world instanceof ServerLevel server && !server.getServer().isSameThread()) return 0;
         int columns = 0;
         // Use only the sides already present in the placed multipart model.
         for (int bits = DiagonalWallBlock.cardinalMask(state); bits != 0; bits &= bits - 1) {
-            Direction side = Direction.fromHorizontal(Integer.numberOfTrailingZeros(bits) ^ 2);
-            if (isColumn(GeorgianWallSlopeResolver.loadedState(world, pos.offset(side)))) columns |= bit(side);
+            Direction side = Direction.from2DDataValue(Integer.numberOfTrailingZeros(bits) ^ 2);
+            if (isColumn(GeorgianWallSlopeResolver.loadedState(world, pos.relative(side)))) columns |= bit(side);
         }
         return columns;
     }
 
     public static int levelArms(BlockState state, GeorgianWallSlopeResolver.Mode mode) {
         int arms = 0;
-        if (state.get(DiagonalWallBlock.NORTH_SHAPE) != WallShape.NONE) arms |= bit(Direction.NORTH);
-        if (state.get(DiagonalWallBlock.EAST_SHAPE) != WallShape.NONE) arms |= bit(Direction.EAST);
-        if (state.get(DiagonalWallBlock.SOUTH_SHAPE) != WallShape.NONE) arms |= bit(Direction.SOUTH);
-        if (state.get(DiagonalWallBlock.WEST_SHAPE) != WallShape.NONE) arms |= bit(Direction.WEST);
-        if (state.get(DiagonalWallBlock.NORTH_EAST)) arms |= diagonalBit(Direction.NORTH);
-        if (state.get(DiagonalWallBlock.SOUTH_EAST)) arms |= diagonalBit(Direction.EAST);
-        if (state.get(DiagonalWallBlock.SOUTH_WEST)) arms |= diagonalBit(Direction.SOUTH);
-        if (state.get(DiagonalWallBlock.NORTH_WEST)) arms |= diagonalBit(Direction.WEST);
+        if (state.getValue(DiagonalWallBlock.NORTH) != WallSide.NONE) arms |= bit(Direction.NORTH);
+        if (state.getValue(DiagonalWallBlock.EAST) != WallSide.NONE) arms |= bit(Direction.EAST);
+        if (state.getValue(DiagonalWallBlock.SOUTH) != WallSide.NONE) arms |= bit(Direction.SOUTH);
+        if (state.getValue(DiagonalWallBlock.WEST) != WallSide.NONE) arms |= bit(Direction.WEST);
+        if (state.getValue(DiagonalWallBlock.NORTH_EAST)) arms |= diagonalBit(Direction.NORTH);
+        if (state.getValue(DiagonalWallBlock.SOUTH_EAST)) arms |= diagonalBit(Direction.EAST);
+        if (state.getValue(DiagonalWallBlock.SOUTH_WEST)) arms |= diagonalBit(Direction.SOUTH);
+        if (state.getValue(DiagonalWallBlock.NORTH_WEST)) arms |= diagonalBit(Direction.WEST);
 
         return levelArms(arms, mode, hasPier(state, mode));
     }
 
     static int levelArms(int arms, GeorgianWallSlopeResolver.Mode mode, boolean pier) {
         if (mode.isJunction()) {
-            for (Direction outward : Direction.Type.HORIZONTAL) {
+            for (Direction outward : Direction.Plane.HORIZONTAL) {
                 if (mode.flight(outward).isSlope()) arms &= ~bit(outward);
             }
             return arms;
@@ -158,7 +158,7 @@ public final class GeorgianWallJunction {
     }
 
     public static int bit(Direction direction) {
-        return 1 << direction.getHorizontal();
+        return 1 << direction.get2DDataValue();
     }
 
     /** The diagonal between this cardinal and its clockwise neighbour. */

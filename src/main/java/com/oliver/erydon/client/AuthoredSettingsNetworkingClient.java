@@ -7,28 +7,28 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.world.World;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.Level;
 
 import java.lang.ref.WeakReference;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 
 import java.util.Map;
 import java.util.WeakHashMap;
 
 public final class AuthoredSettingsNetworkingClient {
-    private static final Map<ClientWorld, Long2ObjectOpenHashMap<Long2IntOpenHashMap>> WORLDS = new WeakHashMap<>();
+    private static final Map<ClientLevel, Long2ObjectOpenHashMap<Long2IntOpenHashMap>> WORLDS = new WeakHashMap<>();
 
     // ClientWorld is unavailable in Indigo/Sodium rebuild snapshots. Publish only
     // the active world's manual layouts, with immutable copies of changed chunks.
-    private record Windows(WeakReference<ClientWorld> world, Long2ObjectOpenHashMap<Long2IntOpenHashMap> chunks) {}
+    private record Windows(WeakReference<ClientLevel> world, Long2ObjectOpenHashMap<Long2IntOpenHashMap> chunks) {}
     private static volatile Windows windows;
 
     private AuthoredSettingsNetworkingClient() {}
 
-    private static void publish(ClientWorld world, long chunk, Long2IntOpenHashMap entries) {
+    private static void publish(ClientLevel world, long chunk, Long2IntOpenHashMap entries) {
         Windows previous = windows;
         var next = previous != null && previous.world().get() == world
                 ? previous.chunks().clone() : new Long2ObjectOpenHashMap<Long2IntOpenHashMap>();
@@ -41,20 +41,20 @@ public final class AuthoredSettingsNetworkingClient {
         AuthoredBlockSettings.setWindowLookup((view, pos) -> {
             Windows snapshot = windows;
             if (snapshot == null) return 0;
-            ClientWorld current = snapshot.world().get();
-            if (current == null || current != MinecraftClient.getInstance().world
-                    || view instanceof World && view != current) return 0;
-            var overrides = snapshot.chunks().get(ChunkPos.toLong(pos));
+            ClientLevel current = snapshot.world().get();
+            if (current == null || current != Minecraft.getInstance().level
+                    || view instanceof Level && view != current) return 0;
+            var overrides = snapshot.chunks().get(ChunkPos.pack(pos));
             return overrides == null ? 0 : overrides.get(pos.asLong());
         });
         AuthoredBlockSettings.setClientLookup((world, pos) -> {
             var chunks = WORLDS.get(world);
-            var values = chunks == null ? null : chunks.get(ChunkPos.toLong(pos));
+            var values = chunks == null ? null : chunks.get(ChunkPos.pack(pos));
             return values == null ? 0 : values.get(pos.asLong());
         });
         ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> {
             var chunks = WORLDS.get(world);
-            long key = chunk.getPos().toLong();
+            long key = chunk.getPos().pack();
             if (chunks != null) chunks.remove(key);
             Windows snapshot = windows;
             if (snapshot != null && snapshot.world().get() == world && snapshot.chunks().containsKey(key))
@@ -66,10 +66,10 @@ public final class AuthoredSettingsNetworkingClient {
         });
         ClientPlayNetworking.registerGlobalReceiver(AuthoredSettingsNetworking.UPDATE, (update, context) -> {
             var client = context.client();
-            var world = client.world;
-            if (world == null || client.getNetworkHandler() == null
+            var world = client.level;
+            if (world == null || client.getConnection() == null
                     || context.responseSender() != ClientPlayNetworking.getSender()
-                    || !update.dimension().equals(world.getRegistryKey().getValue())) return;
+                    || !update.dimension().equals(world.dimension().identifier())) return;
             long[] positions = update.positions();
             int[] values = update.values();
             int count = positions.length;
@@ -79,7 +79,7 @@ public final class AuthoredSettingsNetworkingClient {
             Long2IntOpenHashMap updates = null;
             long chunk = 0;
             for (int i = 0; i < count; i++) {
-                chunk = ChunkPos.toLong(BlockPos.unpackLongX(positions[i]) >> 4, BlockPos.unpackLongZ(positions[i]) >> 4);
+                chunk = ChunkPos.pack(BlockPos.getX(positions[i]) >> 4, BlockPos.getZ(positions[i]) >> 4);
                 var old = chunks.get(chunk);
                 int before = old == null ? 0 : AuthoredBlockSettings.windowLayout(old.get(positions[i]));
                 int after = AuthoredBlockSettings.windowLayout(values[i]);
@@ -106,9 +106,9 @@ public final class AuthoredSettingsNetworkingClient {
             if (updates != null) {
                 publish(world, chunk, updates);
                 for (long position : positions) {
-                    int x = BlockPos.unpackLongX(position), y = BlockPos.unpackLongY(position);
-                    int z = BlockPos.unpackLongZ(position);
-                    client.worldRenderer.scheduleBlockRenders(x - 1, y - 1, z - 1, x + 1, y + 1, z + 1);
+                    int x = BlockPos.getX(position), y = BlockPos.getY(position);
+                    int z = BlockPos.getZ(position);
+                    world.setSectionDirtyWithNeighbors(x >> 4, y >> 4, z >> 4);
                 }
             }
         });

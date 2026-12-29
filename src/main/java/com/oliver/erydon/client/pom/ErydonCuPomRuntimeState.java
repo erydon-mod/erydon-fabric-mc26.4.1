@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.pom;
 
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -98,14 +98,14 @@ public final class ErydonCuPomRuntimeState {
     }
 
     private static void scheduleTerrainUpdate() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || !TERRAIN_UPDATE_SCHEDULED.compareAndSet(false, true)) {
             return;
         }
         client.execute(() -> {
             TERRAIN_UPDATE_SCHEDULED.set(false);
-            if (client.world != null) {
-                client.worldRenderer.scheduleTerrainUpdate();
+            if (client.level != null) {
+                client.levelExtractor.allChanged();
             }
         });
     }

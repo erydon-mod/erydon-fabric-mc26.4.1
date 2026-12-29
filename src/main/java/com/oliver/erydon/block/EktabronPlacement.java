@@ -1,15 +1,15 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.fluid.Fluids;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.material.Fluids;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.World;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.Level;
 import com.oliver.erydon.util.ClusterRecalcSafety;
 
 import java.util.ArrayList;
@@ -81,29 +81,29 @@ public final class EktabronPlacement {
 
     public static boolean isApplying() { return APPLYING.get(); }
 
-    public static Access access(World world, PlayerEntity player) {
+    public static Access access(Level world, Player player) {
         return new Access() {
             @Override public BlockState state(BlockPos pos) { return world.getBlockState(pos); }
             @Override public boolean loaded(BlockPos pos) {
-                return !world.isOutOfHeightLimit(pos) && world.isChunkLoaded(pos);
+                return !world.isOutsideBuildHeight(pos) && world.hasChunkAt(pos);
             }
             @Override public boolean writable(BlockPos pos) {
-                return loaded(pos) && world.getWorldBorder().contains(pos)
-                        && (player == null || (player.getAbilities().allowModifyWorld && world.canPlayerModifyAt(player, pos)));
+                return loaded(pos) && world.getWorldBorder().isWithinBounds(pos)
+                        && (player == null || (player.getAbilities().mayBuild && world.mayInteract(player, pos)));
             }
             @Override public boolean set(BlockPos pos, BlockState state) {
-                return world.setBlockState(pos, state, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+                return world.setBlock(pos, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             }
-            @Override public int bottomY() { return world.getBottomY(); }
-            @Override public int topY() { return world.getTopY(); }
+            @Override public int bottomY() { return world.getMinY(); }
+            @Override public int topY() { return (world.getMaxY() + 1); }
             @Override public boolean clear(BlockPos pos, BlockState state) {
-                return world.canPlace(state, pos, ShapeContext.absent());
+                return world.isUnobstructed(state, pos, CollisionContext.empty());
             }
             @Override public void changed(BlockPos pos, BlockState before, BlockState after) {
-                world.updateNeighbors(pos, before.getBlock());
-                if (after.getBlock() != before.getBlock()) world.updateNeighbors(pos, after.getBlock());
-                if (after.getFluidState().isOf(Fluids.WATER)) {
-                    world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+                world.updateNeighborsAt(pos, before.getBlock(), null);
+                if (after.getBlock() != before.getBlock()) world.updateNeighborsAt(pos, after.getBlock(), null);
+                if (after.getFluidState().is(Fluids.WATER)) {
+                    world.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
                 }
             }
         };
@@ -119,29 +119,29 @@ public final class EktabronPlacement {
             Access access = access(world, player);
             Plan plan = planBreakLayer(access, pos, state);
             if (!plan.apply(access).success()) return;
-            var tool = player.getMainHandStack();
-            boolean harvest = !player.isCreative() && player.canHarvest(state);
+            var tool = player.getMainHandItem();
+            boolean harvest = !player.isCreative() && player.hasCorrectToolForDrops(state);
             for (Change change : plan.changes()) {
                 BlockPos cell = change.pos();
-                block.refresh(world, cell.up());
-                block.refresh(world, cell.down());
-                if (harvest) Block.dropStacks(change.before(), world, cell, null, player, tool);
+                block.refresh(world, cell.above());
+                block.refresh(world, cell.below());
+                if (harvest) Block.dropResources(change.before(), world, cell, null, player, tool);
             }
         });
     }
 
     static Plan planBreakLayer(Access access, BlockPos hit, BlockState selected) {
         EktabronBlock block = (EktabronBlock) selected.getBlock();
-        EktabronLayout.Part selectedPart = EktabronLayout.part(selected.get(EktabronBlock.PART));
-        BlockPos centre = hit.add(-selectedPart.x(), 0, -selectedPart.z());
+        EktabronLayout.Part selectedPart = EktabronLayout.part(selected.getValue(EktabronBlock.PART));
+        BlockPos centre = hit.offset(-selectedPart.x(), 0, -selectedPart.z());
         List<Change> changes = new ArrayList<>();
         for (EktabronLayout.Part part : EktabronLayout.parts(selectedPart.diameter())) {
-            BlockPos cell = centre.add(part.x(), 0, part.z());
+            BlockPos cell = centre.offset(part.x(), 0, part.z());
             if (!access.loaded(cell)) return empty(Status.UNLOADED);
             BlockState current = access.state(cell);
             if (!owned(current, cell, block, centre, selectedPart.diameter())) continue;
             if (!access.writable(cell)) return empty(Status.NOT_ALLOWED);
-            changes.add(new Change(cell, current, current.getFluidState().getBlockState()));
+            changes.add(new Change(cell, current, current.getFluidState().createLegacyBlock()));
         }
         return new Plan(changes.isEmpty() ? Status.NO_CHANGE : Status.APPLIED, changes, 0, changes.size());
     }
@@ -159,14 +159,14 @@ public final class EktabronPlacement {
         if (!access.loaded(hit)) return new Discovery(Status.UNLOADED, Set.of());
         BlockState selected = access.state(hit);
         if (!(selected.getBlock() instanceof EktabronBlock block)) return new Discovery(Status.NO_CHANGE, Set.of());
-        EktabronLayout.Part p = EktabronLayout.part(selected.get(EktabronBlock.PART));
-        BlockPos centre = hit.add(-p.x(), 0, -p.z());
+        EktabronLayout.Part p = EktabronLayout.part(selected.getValue(EktabronBlock.PART));
+        BlockPos centre = hit.offset(-p.x(), 0, -p.z());
         int bottom = hit.getY(), top = bottom;
         Set<BlockPos> members = new LinkedHashSet<>();
         try {
             layer(access, centre, block, p.diameter(), members);
-            while (bottom > access.bottomY() && layer(access, centre.withY(bottom - 1), block, p.diameter(), members)) bottom--;
-            while (top + 1 < access.topY() && layer(access, centre.withY(top + 1), block, p.diameter(), members)) top++;
+            while (bottom > access.bottomY() && layer(access, centre.atY(bottom - 1), block, p.diameter(), members)) bottom--;
+            while (top + 1 < access.topY() && layer(access, centre.atY(top + 1), block, p.diameter(), members)) top++;
             ClusterRecalcSafety.requireLayoutArea((long) (top - bottom + 1) * EktabronLayout.parts(p.diameter()).size());
             // Even an oversized stack reports its already-discovered members. A bulk
             // scan must not rediscover the same rejected stack from every later piece.
@@ -180,12 +180,12 @@ public final class EktabronPlacement {
         if (!access.loaded(hit)) return empty(Status.UNLOADED);
         BlockState selected = access.state(hit);
         if (!(selected.getBlock() instanceof EktabronBlock block)) return empty(Status.NO_CHANGE);
-        EktabronLayout.Part oldPart = EktabronLayout.part(selected.get(EktabronBlock.PART));
-        BlockPos centre = hit.add(-oldPart.x(), 0, -oldPart.z());
+        EktabronLayout.Part oldPart = EktabronLayout.part(selected.getValue(EktabronBlock.PART));
+        BlockPos centre = hit.offset(-oldPart.x(), 0, -oldPart.z());
         int bottom = hit.getY(), top = bottom;
         try {
-            while (bottom > access.bottomY() && layer(access, centre.withY(bottom - 1), block, oldPart.diameter())) bottom--;
-            while (top + 1 < access.topY() && layer(access, centre.withY(top + 1), block, oldPart.diameter())) top++;
+            while (bottom > access.bottomY() && layer(access, centre.atY(bottom - 1), block, oldPart.diameter())) bottom--;
+            while (top + 1 < access.topY() && layer(access, centre.atY(top + 1), block, oldPart.diameter())) top++;
             return plan(access, block, centre, oldPart.diameter(), diameter, bottom, top, true);
         } catch (Unavailable ignored) { return empty(Status.UNLOADED); }
     }
@@ -205,10 +205,10 @@ public final class EktabronPlacement {
         if (!access.loaded(hit)) return empty(Status.UNLOADED);
         BlockState selected = access.state(hit);
         if (!(selected.getBlock() instanceof EktabronBlock block)) return empty(Status.NO_CHANGE);
-        EktabronLayout.Part part = EktabronLayout.part(selected.get(EktabronBlock.PART));
-        int y = hit.getY() + direction.getOffsetY();
+        EktabronLayout.Part part = EktabronLayout.part(selected.getValue(EktabronBlock.PART));
+        int y = hit.getY() + direction.getStepY();
         if (y < access.bottomY() || y >= access.topY()) return empty(Status.NOT_ALLOWED);
-        BlockPos centre = hit.add(-part.x(), direction.getOffsetY(), -part.z());
+        BlockPos centre = hit.offset(-part.x(), direction.getStepY(), -part.z());
         try { return plan(access, block, centre, part.diameter(), part.diameter(), y, y, false); }
         catch (Unavailable ignored) { return empty(Status.UNLOADED); }
     }
@@ -220,11 +220,11 @@ public final class EktabronPlacement {
     private static boolean layer(Access access, BlockPos centre, EktabronBlock block, int diameter, Set<BlockPos> members) {
         boolean present = false;
         for (EktabronLayout.Part part : EktabronLayout.parts(diameter)) {
-            BlockPos pos = centre.add(part.x(), 0, part.z());
+            BlockPos pos = centre.offset(part.x(), 0, part.z());
             requireLoaded(access, pos);
             if (owned(access.state(pos), pos, block, centre, diameter)) {
                 present = true;
-                if (members != null) members.add(pos.toImmutable());
+                if (members != null) members.add(pos.immutable());
             }
         }
         return present;
@@ -235,61 +235,61 @@ public final class EktabronPlacement {
         Map<BlockPos, BlockState> updates = new LinkedHashMap<>();
         Set<BlockPos> affected = new LinkedHashSet<>();
         for (int y = bottom; y <= top; y++) {
-            BlockPos origin = centre.withY(y);
+            BlockPos origin = centre.atY(y);
             Set<BlockPos> candidates = new LinkedHashSet<>();
-            if (removeOld) for (EktabronLayout.Part p : EktabronLayout.parts(oldDiameter)) candidates.add(origin.add(p.x(), 0, p.z()));
-            for (EktabronLayout.Part p : EktabronLayout.parts(diameter)) candidates.add(origin.add(p.x(), 0, p.z()));
+            if (removeOld) for (EktabronLayout.Part p : EktabronLayout.parts(oldDiameter)) candidates.add(origin.offset(p.x(), 0, p.z()));
+            for (EktabronLayout.Part p : EktabronLayout.parts(diameter)) candidates.add(origin.offset(p.x(), 0, p.z()));
             for (BlockPos pos : candidates) {
                 requireLoaded(access, pos);
                 BlockState current = access.state(pos);
                 boolean ours = owned(current, pos, block, origin, oldDiameter);
                 int nextPart = EktabronLayout.partIndex(diameter, pos.getX() - origin.getX(), pos.getZ() - origin.getZ());
-                if (nextPart >= 0 && (ours || current.isAir() || current.isOf(Blocks.WATER))) {
+                if (nextPart >= 0 && (ours || current.isAir() || current.is(Blocks.WATER))) {
                     if (!access.writable(pos)) return empty(Status.NOT_ALLOWED);
-                    BlockState next = block.getDefaultState().with(EktabronBlock.PART, nextPart)
-                            .with(EktabronBlock.WATERLOGGED, current.getFluidState().isOf(Fluids.WATER));
+                    BlockState next = block.defaultBlockState().setValue(EktabronBlock.PART, nextPart)
+                            .setValue(EktabronBlock.WATERLOGGED, current.getFluidState().is(Fluids.WATER));
                     if (!access.clear(pos, next)) {
                         if (ours) return empty(Status.NOT_ALLOWED);
                         continue;
                     }
-                    updates.put(pos.toImmutable(), next);
-                    affected.add(pos.toImmutable());
+                    updates.put(pos.immutable(), next);
+                    affected.add(pos.immutable());
                 } else if (removeOld && ours && nextPart < 0) {
                     if (!access.writable(pos)) return empty(Status.NOT_ALLOWED);
-                    updates.put(pos.toImmutable(), current.getFluidState().getBlockState());
-                    affected.add(pos.toImmutable());
+                    updates.put(pos.immutable(), current.getFluidState().createLegacyBlock());
+                    affected.add(pos.immutable());
                 }
             }
         }
         // Include surviving end neighbours; no scan up the tower is needed to settle lips.
         Set<BlockPos> ends = new LinkedHashSet<>(affected);
-        for (BlockPos pos : affected) { ends.add(pos.up()); ends.add(pos.down()); }
+        for (BlockPos pos : affected) { ends.add(pos.above()); ends.add(pos.below()); }
         for (BlockPos pos : ends) {
             if (pos.getY() < access.bottomY() || pos.getY() >= access.topY()) continue;
             BlockState state = planned(access, updates, pos);
             if (!owned(state, pos, block, centre, diameter)) continue;
-            boolean below = EktabronBlock.matchesNeighbour(state, planned(access, updates, pos.down()), Direction.DOWN);
-            boolean above = EktabronBlock.matchesNeighbour(state, planned(access, updates, pos.up()), Direction.UP);
-            BlockState settled = state.with(EktabronBlock.SECTION, EktabronBlock.Section.of(below, above));
+            boolean below = EktabronBlock.matchesNeighbour(state, planned(access, updates, pos.below()), Direction.DOWN);
+            boolean above = EktabronBlock.matchesNeighbour(state, planned(access, updates, pos.above()), Direction.UP);
+            BlockState settled = state.setValue(EktabronBlock.SECTION, EktabronBlock.Section.of(below, above));
             if (settled != access.state(pos) && !access.writable(pos)) return empty(Status.NOT_ALLOWED);
-            updates.put(pos.toImmutable(), settled);
+            updates.put(pos.immutable(), settled);
         }
         // Keep an editable target when the entire smaller footprint is obstructed.
-        if (removeOld && updates.values().stream().noneMatch(state -> state.isOf(block))) return empty(Status.NO_CHANGE);
+        if (removeOld && updates.values().stream().noneMatch(state -> state.is(block))) return empty(Status.NO_CHANGE);
         List<Change> changes = new ArrayList<>();
         int created = 0, removed = 0;
         for (var entry : updates.entrySet()) {
             BlockState before = access.state(entry.getKey()), after = entry.getValue();
             if (before == after) continue;
-            if (!before.isOf(block) && after.isOf(block)) created++;
-            if (before.isOf(block) && !after.isOf(block)) removed++;
+            if (!before.is(block) && after.is(block)) created++;
+            if (before.is(block) && !after.is(block)) removed++;
             changes.add(new Change(entry.getKey(), before, after));
         }
         return new Plan(changes.isEmpty() ? Status.NO_CHANGE : Status.APPLIED, changes, created, removed);
     }
 
     private static BlockState planned(Access access, Map<BlockPos, BlockState> updates, BlockPos pos) {
-        if (pos.getY() < access.bottomY() || pos.getY() >= access.topY()) return Blocks.AIR.getDefaultState();
+        if (pos.getY() < access.bottomY() || pos.getY() >= access.topY()) return Blocks.AIR.defaultBlockState();
         BlockState planned = updates.get(pos);
         if (planned != null) return planned;
         requireLoaded(access, pos);
@@ -297,8 +297,8 @@ public final class EktabronPlacement {
     }
 
     public static boolean owned(BlockState state, BlockPos pos, EktabronBlock block, BlockPos centre, int diameter) {
-        if (!state.isOf(block)) return false;
-        EktabronLayout.Part part = EktabronLayout.part(state.get(EktabronBlock.PART));
+        if (!state.is(block)) return false;
+        EktabronLayout.Part part = EktabronLayout.part(state.getValue(EktabronBlock.PART));
         return part.diameter() == diameter && pos.getX() - part.x() == centre.getX()
                 && pos.getZ() - part.z() == centre.getZ();
     }

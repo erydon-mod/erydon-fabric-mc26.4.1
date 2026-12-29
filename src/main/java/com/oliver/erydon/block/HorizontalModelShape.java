@@ -3,9 +3,9 @@ package com.oliver.erydon.block;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.util.shape.BitSetVoxelSet;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -161,16 +161,16 @@ final class HorizontalModelShape {
     }
 
     VoxelShape bake() {
-        if (cells.isEmpty()) return VoxelShapes.empty();
+        if (cells.isEmpty()) return Shapes.empty();
         int loX = 2 * GRID, hiX = -GRID, loZ = 2 * GRID, hiZ = -GRID;
         for (int i = cells.nextSetBit(0); i >= 0; i = cells.nextSetBit((i / heightCells + 1) * heightCells)) {
             int x = i / heightCells / WIDTH - GRID, z = i / heightCells % WIDTH - GRID;
             loX = Math.min(loX, x); hiX = Math.max(hiX, x);
             loZ = Math.min(loZ, z); hiZ = Math.max(hiZ, z);
         }
-        BitSetVoxelSet grid = new BitSetVoxelSet(hiX - loX + 1, heightCells, hiZ - loZ + 1);
+        BitSetDiscreteVoxelShape grid = new BitSetDiscreteVoxelShape(hiX - loX + 1, heightCells, hiZ - loZ + 1);
         for (int i = cells.nextSetBit(0); i >= 0; i = cells.nextSetBit(i + 1)) {
-            grid.set(i / heightCells / WIDTH - GRID - loX, i % heightCells, i / heightCells % WIDTH - GRID - loZ);
+            grid.fill(i / heightCells / WIDTH - GRID - loX, i % heightCells, i / heightCells % WIDTH - GRID - loZ);
         }
         double[] xs = coordinates(loX, hiX + 1), zs = coordinates(loZ, hiZ + 1);
         // Do not turn a subpixel extension across a block boundary into a full half-pixel protrusion.

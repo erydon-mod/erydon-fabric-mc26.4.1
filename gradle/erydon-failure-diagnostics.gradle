@@ -17,9 +17,7 @@ def sourceChecks = [
 
 // Runtime failures can also be isolated by exercising the same code without Fabric.
 def jvmChecks = [
-        [tasks: ['verifySodiumArenaUploadDisabled', 'verifySodiumArenaUploadEnabled'],
-         classes: ['client.compat.sodium.SodiumArenaUploadCompatTest', 'client.compat.sodium.SodiumChunkBufferDiagnosticsTest']],
-        [tasks: ['verifyWorldEditCompactStatesDisabled', 'verifyWorldEditCompactStatesEnabled'],
+        [tasks: ['verifyWorldEditCompactStates'],
          classes: ['compat.worldedit.CompactWorldEditStateTableTest']],
         [tasks: ['verifySlopeNeighbourOcclusion', 'verifyShallowStairShapes', 'verifyFixedSlopeRotation'],
          classes: ['client.model.SlopeNeighbourOcclusionTest', 'client.model.SlopeBakedModelRotationTest', 'client.model.ShallowSlopePreviewTest']]

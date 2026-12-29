@@ -3,13 +3,13 @@ package com.oliver.erydon.axiom;
 import com.oliver.erydon.block.EktabronBlock;
 import com.oliver.erydon.block.EktabronLayout;
 import com.oliver.erydon.block.SlopeVerticalLayerBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,26 +30,26 @@ final class RegistryCases {
             "straight_180", "diagonal_225", "straight_270", "diagonal_315");
 
     RegistryCases() {
-        var keys = Registries.BLOCK.getIds().stream()
+        var keys = BuiltInRegistries.BLOCK.getIds().stream()
                 .filter(id -> id.getNamespace().equals("erydon") || id.getNamespace().equals("daedalon"))
                 .sorted(Comparator.comparing(Identifier::toString)).toList();
         for (var id : keys) {
-            Block block = Registries.BLOCK.get(id);
+            Block block = BuiltInRegistries.BLOCK.getValue(id);
             // Preserve alias lineage without counting one registered object twice.
-            if (!id.equals(Registries.BLOCK.getId(block))) continue;
-            BlockState defaultState = block.getDefaultState();
+            if (!id.equals(BuiltInRegistries.BLOCK.getKey(block))) continue;
+            BlockState defaultBlockState = block.defaultBlockState();
             Set<BlockState> states = new LinkedHashSet<>();
-            states.add(defaultState);
-            var props = defaultState.getProperties().stream().sorted(Comparator.comparing(Property::getName)).toList();
+            states.add(defaultBlockState);
+            var props = defaultBlockState.getProperties().stream().sorted(Comparator.comparing(Property::getName)).toList();
             String family = block.getClass().getName() + props;
             // One simultaneous asymmetric sample for every material, style and registration.
-            BlockState asymmetric = defaultState;
+            BlockState asymmetric = defaultBlockState;
             for (Property<?> p : props) asymmetric = alternate(asymmetric, p);
             states.add(asymmetric);
             // Include every value of each property on each distinct implementation and state schema.
             if (families.add(family)) {
                 for (Property<?> p : props) for (Object v : p.getValues()) {
-                    states.add(with(defaultState, p, (Comparable<?>) v));
+                    states.add(with(defaultBlockState, p, (Comparable<?>) v));
                 }
             }
             ids.put(id, states.size());
@@ -65,14 +65,14 @@ final class RegistryCases {
     }
 
     private static <T extends Comparable<T>> BlockState alternate(BlockState state, Property<T> p) {
-        for (T value : p.getValues()) if (!value.equals(state.get(p))) return state.with(p, value);
+        for (T value : p.getValues()) if (!value.equals(state.getValue(p))) return state.setValue(p, value);
         return state;
     }
 
     @SuppressWarnings({"unchecked","rawtypes"})
-    private static BlockState with(BlockState state, Property p, Comparable value) { return state.with(p, value); }
+    private static BlockState with(BlockState state, Property p, Comparable value) { return state.setValue(p, value); }
 
-    static String registryId(BlockState state) { return Registries.BLOCK.getId(state.getBlock()).toString(); }
+    static String registryId(BlockState state) { return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(); }
 
     /** Independent quarter-turn: map world directions, connection slots, axes and square footprint offsets. */
     static List<String> rotationErrors(BlockState original, BlockState actual) {
@@ -81,7 +81,7 @@ final class RegistryCases {
             problems.add("ID changed");
             return problems;
         }
-        var manager = original.getBlock().getStateManager();
+        var manager = original.getBlock().getStateDefinition();
         for (Property<?> src : original.getProperties()) {
             String name = src.getName();
             String value = propertyValue(original, src);
@@ -96,30 +96,30 @@ final class RegistryCases {
             if (mask != null) {
                 value = mask;
             } else if (src == SlopeVerticalLayerBlock.DIAGONAL) {
-                value = switch (original.get(SlopeVerticalLayerBlock.DIAGONAL)) {
+                value = switch (original.getValue(SlopeVerticalLayerBlock.DIAGONAL)) {
                     case NORTH_SOUTH -> "east_west";
                     case EAST_WEST -> "north_south";
                 };
             } else if ((src == SlopeVerticalLayerBlock.FIRST_LAYERS || src == SlopeVerticalLayerBlock.SECOND_LAYERS)
-                    && original.get(SlopeVerticalLayerBlock.DIAGONAL) == SlopeVerticalLayerBlock.Diagonal.EAST_WEST) {
+                    && original.getValue(SlopeVerticalLayerBlock.DIAGONAL) == SlopeVerticalLayerBlock.Diagonal.EAST_WEST) {
                 // The north-east first wedge moves to the south-east second slot.
                 into = (src == SlopeVerticalLayerBlock.FIRST_LAYERS
                         ? SlopeVerticalLayerBlock.SECOND_LAYERS : SlopeVerticalLayerBlock.FIRST_LAYERS).getName();
-            } else if (original.get(src) instanceof Direction d) {
-                if (d.getAxis().isHorizontal()) value = d.rotateYClockwise().asString();
+            } else if (original.getValue(src) instanceof Direction d) {
+                if (d.getAxis().isHorizontal()) value = d.getClockWise().getSerializedName();
             } else if (name.equals("axis")) {
                 if (value.equals("x")) value = "z";
                 else if (value.equals("z")) value = "x";
-            } else if (name.equals("rotation") && src.getValues().size() == 16 && original.get(src) instanceof Integer v) {
+            } else if (name.equals("rotation") && src.getValues().size() == 16 && original.getValue(src) instanceof Integer v) {
                 value = Integer.toString((v + 4) % 16);
             } else if (src == EktabronBlock.PART) {
-                var part = EktabronLayout.part(original.get(EktabronBlock.PART));
+                var part = EktabronLayout.part(original.getValue(EktabronBlock.PART));
                 value = Integer.toString(EktabronLayout.partIndex(part.diameter(), -part.z(), part.x()));
             } else if (name.equals("part_x") || name.equals("offset_x")) {
                 Property<?> z = manager.getProperty(name.replace("_x", "_z"));
                 if (z != null) {
                     int max = src.getValues().stream().mapToInt(v -> (Integer) v).max().orElseThrow();
-                    value = Integer.toString(max - (Integer) original.get(z));
+                    value = Integer.toString(max - (Integer) original.getValue(z));
                 }
             } else if (name.equals("part_z") || name.equals("offset_z")) {
                 Property<?> x = manager.getProperty(name.replace("_z", "_x"));
@@ -148,6 +148,6 @@ final class RegistryCases {
     }
 
     private static <T extends Comparable<T>> String propertyValue(BlockState state, Property<T> p) {
-        return p.name(state.get(p));
+        return p.name(state.getValue(p));
     }
 }

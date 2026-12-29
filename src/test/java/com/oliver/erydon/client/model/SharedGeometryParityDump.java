@@ -4,7 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -82,7 +82,7 @@ public final class SharedGeometryParityDump {
                     part,
                     ErydonRawModelLoadingPlugin.surfaceSnapshots(
                             "column_gothic/" + part,
-                            Identifier.of(
+                            Identifier.fromNamespaceAndPath(
                                     "erydon",
                                     "authoring_models/block/column/gothic/" + fileName
                             ),

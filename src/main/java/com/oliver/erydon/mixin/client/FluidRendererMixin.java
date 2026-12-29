@@ -7,153 +7,36 @@ import com.oliver.erydon.block.SlopeVerticalBlock;
 import com.oliver.erydon.block.SlopeVerticalLayerBlock;
 import com.oliver.erydon.block.SlopeVerticalShallowBroadBlock;
 import com.oliver.erydon.block.SlopeVerticalShallowNarrowBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.block.FluidRenderer;
-import net.minecraft.fluid.Fluid;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.block.FluidRenderer;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.core.BlockPos;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 @Mixin(FluidRenderer.class)
 abstract class FluidRendererMixin {
 
-    @Shadow
-    private float calculateFluidHeight(
-            BlockRenderView world,
-            Fluid fluid,
-            float currentHeight,
-            float horizontalHeightA,
-            float horizontalHeightB,
-            BlockPos diagonalPos
-    ) {
-        throw new AssertionError();
-    }
-
-    @Redirect(
-            method = "render",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/block/FluidRenderer;calculateFluidHeight(Lnet/minecraft/world/BlockRenderView;Lnet/minecraft/fluid/Fluid;FFFLnet/minecraft/util/math/BlockPos;)F",
-                    ordinal = 0
-            )
-    )
-    private float erydon$flattenNorthEastCorner(
-            FluidRenderer instance,
-            BlockRenderView world,
-            Fluid fluid,
-            float currentHeight,
-            float horizontalHeightA,
-            float horizontalHeightB,
-            BlockPos diagonalPos,
-            BlockRenderView renderView,
-            BlockPos pos,
-            VertexConsumer vertexConsumer,
-            BlockState blockState,
-            FluidState fluidState
-    ) {
-        return this.erydon$getSlopeHeightOrVanilla(world, fluid, currentHeight, horizontalHeightA, horizontalHeightB, diagonalPos, blockState, fluidState);
-    }
-
-    @Redirect(
-            method = "render",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/block/FluidRenderer;calculateFluidHeight(Lnet/minecraft/world/BlockRenderView;Lnet/minecraft/fluid/Fluid;FFFLnet/minecraft/util/math/BlockPos;)F",
-                    ordinal = 1
-            )
-    )
-    private float erydon$flattenNorthWestCorner(
-            FluidRenderer instance,
-            BlockRenderView world,
-            Fluid fluid,
-            float currentHeight,
-            float horizontalHeightA,
-            float horizontalHeightB,
-            BlockPos diagonalPos,
-            BlockRenderView renderView,
-            BlockPos pos,
-            VertexConsumer vertexConsumer,
-            BlockState blockState,
-            FluidState fluidState
-    ) {
-        return this.erydon$getSlopeHeightOrVanilla(world, fluid, currentHeight, horizontalHeightA, horizontalHeightB, diagonalPos, blockState, fluidState);
-    }
-
-    @Redirect(
-            method = "render",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/block/FluidRenderer;calculateFluidHeight(Lnet/minecraft/world/BlockRenderView;Lnet/minecraft/fluid/Fluid;FFFLnet/minecraft/util/math/BlockPos;)F",
-                    ordinal = 2
-            )
-    )
-    private float erydon$flattenSouthEastCorner(
-            FluidRenderer instance,
-            BlockRenderView world,
-            Fluid fluid,
-            float currentHeight,
-            float horizontalHeightA,
-            float horizontalHeightB,
-            BlockPos diagonalPos,
-            BlockRenderView renderView,
-            BlockPos pos,
-            VertexConsumer vertexConsumer,
-            BlockState blockState,
-            FluidState fluidState
-    ) {
-        return this.erydon$getSlopeHeightOrVanilla(world, fluid, currentHeight, horizontalHeightA, horizontalHeightB, diagonalPos, blockState, fluidState);
-    }
-
-    @Redirect(
-            method = "render",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/block/FluidRenderer;calculateFluidHeight(Lnet/minecraft/world/BlockRenderView;Lnet/minecraft/fluid/Fluid;FFFLnet/minecraft/util/math/BlockPos;)F",
-                    ordinal = 3
-            )
-    )
-    private float erydon$flattenSouthWestCorner(
-            FluidRenderer instance,
-            BlockRenderView world,
-            Fluid fluid,
-            float currentHeight,
-            float horizontalHeightA,
-            float horizontalHeightB,
-            BlockPos diagonalPos,
-            BlockRenderView renderView,
-            BlockPos pos,
-            VertexConsumer vertexConsumer,
-            BlockState blockState,
-            FluidState fluidState
-    ) {
-        return this.erydon$getSlopeHeightOrVanilla(world, fluid, currentHeight, horizontalHeightA, horizontalHeightB, diagonalPos, blockState, fluidState);
-    }
-
-    private float erydon$getSlopeHeightOrVanilla(
-            BlockRenderView world,
-            Fluid fluid,
-            float currentHeight,
-            float horizontalHeightA,
-            float horizontalHeightB,
-            BlockPos diagonalPos,
-            BlockState blockState,
-            FluidState fluidState
-    ) {
-        if (fluid == Fluids.WATER && this.erydon$isSlopeWaterSurface(blockState, fluidState)) {
-            return fluidState.getHeight();
+    // A single hook covers all four horizontal corner samples.
+    @WrapOperation(method = "tesselate", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/block/FluidRenderer;calculateAverageHeight(Lnet/minecraft/client/renderer/block/BlockAndTintGetter;Lnet/minecraft/world/level/material/Fluid;FFFLnet/minecraft/core/BlockPos;)F"),
+            require = 4)
+    private float erydon$flattenSlopeCorner(FluidRenderer renderer, BlockAndTintGetter world, Fluid fluid,
+            float current, float heightA, float heightB, BlockPos diagonal, Operation<Float> original,
+            BlockAndTintGetter renderView, BlockPos pos, FluidRenderer.Output output, BlockState state, FluidState fluidState) {
+        if (fluid == Fluids.WATER && erydon$isSlopeWaterSurface(state, fluidState)) {
+            return fluidState.getOwnHeight();
         }
-
-        return this.calculateFluidHeight(world, fluid, currentHeight, horizontalHeightA, horizontalHeightB, diagonalPos);
+        return original.call(renderer, world, fluid, current, heightA, heightB, diagonal);
     }
 
     private boolean erydon$isSlopeWaterSurface(BlockState blockState, FluidState fluidState) {
-        if (fluidState.getFluid() != Fluids.WATER) {
+        if (fluidState.getType() != Fluids.WATER) {
             return false;
         }
 

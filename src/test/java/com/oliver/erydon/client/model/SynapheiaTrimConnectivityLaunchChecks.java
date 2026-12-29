@@ -6,18 +6,18 @@ import com.google.gson.JsonParser;
 import com.oliver.erydon.block.ShallowStairsBottomBlock;
 import com.oliver.erydon.block.ShallowStairsTopBlock;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,8 +40,8 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
 
     @Override public void onPreLaunch() {
         try {
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             run();
             SynapheiaCubeConnectionsLaunchChecks.run();
             SynapheiaMixedTrimLaunchChecks.run();
@@ -62,23 +62,23 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
         JsonArray fixtures = JsonParser.parseString(Files.readString(
                 Path.of(System.getProperty("erydon.trim.geometry")))).getAsJsonArray();
         Block[] blocks = {
-                fixture("stairs", new StairsBlock(Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE))),
-                fixture("stairs_shallow_bottom", new ShallowStairsBottomBlock(Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE))),
-                fixture("stairs_shallow_top", new ShallowStairsTopBlock(Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE)))
+                fixture("stairs", settings -> new StairBlock(Blocks.STONE.defaultBlockState(), settings)),
+                fixture("stairs_shallow_bottom", settings -> new ShallowStairsBottomBlock(Blocks.STONE.defaultBlockState(), settings)),
+                fixture("stairs_shallow_top", settings -> new ShallowStairsTopBlock(Blocks.STONE.defaultBlockState(), settings))
         };
-        BlockState cube = Blocks.STONE.getDefaultState();
-        BlockState shallow = blocks[1].getDefaultState();
-        var gapCache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ORIGIN) ? cube
-                : pos.equals(BlockPos.ORIGIN.down()) ? shallow : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+        BlockState cube = Blocks.STONE.defaultBlockState();
+        BlockState shallow = blocks[1].defaultBlockState();
+        var gapCache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ZERO) ? cube
+                : pos.equals(BlockPos.ZERO.below()) ? shallow : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
         int gap = SynapheiaRepeatBakedModel.connectionMask(gapCache, cube, Direction.NORTH,
-                rule(Registries.BLOCK.getId(blocks[1])));
+                rule(BuiltInRegistries.BLOCK.getKey(blocks[1])));
         require(gap == 0, "Trim connected across the air gap above a shallow stair: expected=0 actual=" + gap);
         int states = 0;
         for (var entry : fixtures) {
             JsonObject fixture = entry.getAsJsonObject();
             String form = fixture.get("form").getAsString();
             Block block = blocks[form.equals("stairs") ? 0 : form.endsWith("bottom") ? 1 : 2];
-            BlockState stair = block.getDefaultState();
+            BlockState stair = block.defaultBlockState();
             for (var property : fixture.getAsJsonObject("properties").entrySet())
                 stair = with(stair, property.getKey(), property.getValue().getAsString());
             List<double[]> boxes = new ArrayList<>();
@@ -92,22 +92,22 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
             if (form.equals("stairs")) geometry(stair, boxes, context);
             else shallowGeometry(stair, boxes, context);
             var surfaces = SynapheiaMultifaceConnections.surfaces(stair);
-            require(surfaces == SynapheiaMultifaceConnections.surfaces(stair.with(StairsBlock.WATERLOGGED, true)),
+            require(surfaces == SynapheiaMultifaceConnections.surfaces(stair.setValue(StairBlock.WATERLOGGED, true)),
                     "Waterlogging duplicates geometry: " + context);
-            var rule = rule(Registries.BLOCK.getId(block));
+            var rule = rule(BuiltInRegistries.BLOCK.getKey(block));
             for (Direction face : Direction.values()) for (int i = 0; i < 4; i++) {
-                var offset = SynapheiaRepeatBakedModel.tangentOffset(face, i);
-                scene(cube, stair, boxes, face, offset, i, false, rule, context);
-                scene(cube, stair, boxes, face, offset, i, true, rule, context);
+                var relative = SynapheiaRepeatBakedModel.tangentOffset(face, i);
+                scene(cube, stair, boxes, face, relative, i, false, rule, context);
+                scene(cube, stair, boxes, face, relative, i, true, rule, context);
             }
             if (form.equals("stairs")) stairSource(stair, boxes, rule, context);
             else shallowSource(stair, rule, context);
             states++;
         }
         require(states == 80, "Authored stair fixture matrix incomplete: " + states);
-        require(!SynapheiaMultifaceConnections.supports(Blocks.STONE_STAIRS.getDefaultState()),
+        require(!SynapheiaMultifaceConnections.supports(Blocks.STONE_STAIRS.defaultBlockState()),
                 "Foreign/untrimmed stairs entered the Trim adapter");
-        require(!SynapheiaMultifaceConnections.supports(Blocks.STONE_SLAB.getDefaultState()),
+        require(!SynapheiaMultifaceConnections.supports(Blocks.STONE_SLAB.defaultBlockState()),
                 "Unregistered Trim slabs entered the adapter");
         System.out.println("ERYDON_TRIM_CONNECTIVITY_OK states=" + states + " scenes=" + scenes
                 + " fragments=" + fragments + " authored_surface_samples=" + surfaceSamples
@@ -126,10 +126,10 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
                 source.add(new SpiralStairCtmGeometry.Vertex((float)p[0], (float)p[1], (float)p[2], -1, 0, false, 0, 0, 0));
             }
             for (int direction = 0; direction < 4; direction++) {
-                var offset = SynapheiaRepeatBakedModel.tangentOffset(face, direction);
-                BlockPos neighbour = new BlockPos(offset.x(), offset.y(), offset.z());
-                var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ORIGIN) ? stair
-                        : pos.equals(neighbour) ? Blocks.STONE.getDefaultState() : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+                var relative = SynapheiaRepeatBakedModel.tangentOffset(face, direction);
+                BlockPos neighbour = new BlockPos(relative.x(), relative.y(), relative.z());
+                var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ZERO) ? stair
+                        : pos.equals(neighbour) ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
                 var pieces = SynapheiaMultifaceConnections.fragments(cache, stair, face, rule, source);
                 require(pieces != null, "Own Trim stair source bypassed physical fragments");
                 for (var piece : pieces) {
@@ -147,36 +147,36 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
     }
     private static void checkReverseMask(SynapheiaNeighbourCache cache, BlockState stair, Direction face,
             SynapheiaManifest.Rule rule, Surface surface, int direction, String context) {
-        var offset = SynapheiaRepeatBakedModel.tangentOffset(face, direction);
+        var relative = SynapheiaRepeatBakedModel.tangentOffset(face, direction);
         int normal = face.getAxis().ordinal();
         int actual = SynapheiaRepeatBakedModel.surfaceConnectionMask(cache, stair, face, rule, surface,
                 (state, family) -> { throw new AssertionError("Unexpected slope geometry"); });
-        var edge = surface.boundary(offset);
+        var edge = surface.boundary(relative);
         boolean joins = edge != null;
         if (edge != null) for (int sample = 0; sample < 16; sample++) {
             float amount = (sample + .5F) / 16;
             Point d = edge.b().minus(edge.a());
-            double[] p = {edge.a().x()+d.x()*amount-offset.x(), edge.a().y()+d.y()*amount-offset.y(), edge.a().z()+d.z()*amount-offset.z()};
-            p[axis(offset)] += (offset.x()+offset.y()+offset.z())*EPS;
+            double[] p = {edge.a().x()+d.x()*amount-relative.x(), edge.a().y()+d.y()*amount-relative.y(), edge.a().z()+d.z()*amount-relative.z()};
+            p[axis(relative)] += (relative.x()+relative.y()+relative.z())*EPS;
             double[] inner = p.clone(), outer = p.clone();
             inner[normal] -= component(face)*EPS; outer[normal] += component(face)*EPS;
             joins &= inCube(inner) && !inCube(outer);
         }
         int expected = joins ? 1 << (2*direction) : 0;
-        require(actual == expected, "Reverse stair/cube mask " + context + "/" + face + "/" + offset
+        require(actual == expected, "Reverse stair/cube mask " + context + "/" + face + "/" + relative
                 + " expected=" + expected + " actual=" + actual);
     }
 
     private static boolean inCube(double[] p) { return p[0]>0 && p[1]>0 && p[2]>0 && p[0]<1 && p[1]<1 && p[2]<1; }
 
     private static void scene(BlockState cube, BlockState stair, List<double[]> boxes, Direction face,
-                              SynapheiaRepeatBakedModel.Offset offset, int bit, boolean seam,
+                              SynapheiaRepeatBakedModel.Offset relative, int bit, boolean seam,
                               SynapheiaManifest.Rule rule, String context) {
-        BlockPos neighbour = new BlockPos(offset.x(), offset.y(), offset.z());
-        BlockPos cover = neighbour.offset(face);
-        var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ORIGIN) ? cube
+        BlockPos neighbour = new BlockPos(relative.x(), relative.y(), relative.z());
+        BlockPos cover = neighbour.relative(face);
+        var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ZERO) ? cube
                 : pos.equals(neighbour) ? seam ? cube : stair
-                : seam && pos.equals(cover) ? stair : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+                : seam && pos.equals(cover) ? stair : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
         Surface whole = SynapheiaSlopeConnections.cubeFace(face);
         var source = java.util.Arrays.stream(whole.points).map(p -> new SpiralStairCtmGeometry.Vertex(
                 p.x(), p.y(), p.z(), -1, 0, false, 0, 0, 0)).toList();
@@ -187,15 +187,15 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
             Surface surface = SynapheiaSlopeConnections.surface(piece);
             int actual = SynapheiaRepeatBakedModel.surfaceConnectionMask(cache, cube, face, rule,
                     surface, (state, family) -> { throw new AssertionError("Unexpected slope lookup"); });
-            var edge = surface.boundary(offset);
+            var edge = surface.boundary(relative);
             boolean joins = edge != null;
             if (edge != null) for (int sample = 0; sample < 16; sample++) {
                 float t = (sample + .5F) / 16;
                 Point d = edge.b().minus(edge.a());
                 Point p = new Point(edge.a().x() + d.x() * t, edge.a().y() + d.y() * t,
                         edge.a().z() + d.z() * t);
-                double[] local = {p.x() - offset.x(), p.y() - offset.y(), p.z() - offset.z()};
-                local[axis(offset)] += (offset.x() + offset.y() + offset.z()) * EPS;
+                double[] local = {p.x() - relative.x(), p.y() - relative.y(), p.z() - relative.z()};
+                local[axis(relative)] += (relative.x() + relative.y() + relative.z()) * EPS;
                 if (seam) {
                     local[face.getAxis().ordinal()] -= component(face);
                     local[face.getAxis().ordinal()] += component(face) * EPS;
@@ -208,7 +208,7 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
                 }
             }
             int expected = joins ? 1 << (2 * bit) : 0;
-            require(actual == expected, "Incorrect physical mask " + context + "/" + face + "/" + offset
+            require(actual == expected, "Incorrect physical mask " + context + "/" + face + "/" + relative
                     + "/seam=" + seam + " expected=" + expected + " actual=" + actual + " edge=" + edge);
             Point cross = surface.points[1].minus(surface.points[0]).cross(surface.points[3].minus(surface.points[0]));
             area += Math.sqrt(cross.dot(cross));
@@ -220,21 +220,21 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
 
     // The authored fallback remains the oracle for tread heights. The in-game
     // underside instead rises 8/16 per block, starting at -8/16 or 0.
-    private static double distance(double x, double z, Direction up) {
-        return switch (up) {
+    private static double distance(double x, double z, Direction above) {
+        return switch (above) {
             case NORTH -> 1 - z;
             case SOUTH -> z;
             case WEST -> 1 - x;
             case EAST -> x;
-            default -> throw new AssertionError(up);
+            default -> throw new AssertionError(above);
         };
     }
 
     private static double run(BlockState state, double x, double z) {
-        Direction facing = state.get(StairsBlock.FACING);
+        Direction facing = state.getValue(StairBlock.FACING);
         double straight = distance(x, z, facing);
-        double left = distance(x, z, facing.rotateYCounterclockwise());
-        return switch (state.get(StairsBlock.SHAPE)) {
+        double left = distance(x, z, facing.getCounterClockWise());
+        return switch (state.getValue(StairBlock.SHAPE)) {
             case STRAIGHT -> straight;
             case INNER_LEFT -> Math.max(straight, left);
             case INNER_RIGHT -> Math.max(straight, 1 - left);
@@ -290,10 +290,10 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
     private static void shallowSource(BlockState stair, SynapheiaManifest.Rule rule, String context) {
         for (var part : SynapheiaMultifaceConnections.cellSurfaces(stair)) {
             for (int direction = 0; direction < 4; direction++) {
-                var offset = SynapheiaRepeatBakedModel.tangentOffset(part.face, direction);
-                BlockPos neighbour = new BlockPos(offset.x(), offset.y(), offset.z());
-                var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ORIGIN) ? stair
-                        : pos.equals(neighbour) ? Blocks.STONE.getDefaultState() : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+                var relative = SynapheiaRepeatBakedModel.tangentOffset(part.face, direction);
+                BlockPos neighbour = new BlockPos(relative.x(), relative.y(), relative.z());
+                var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ZERO) ? stair
+                        : pos.equals(neighbour) ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
                 checkReverseMask(cache, stair, part.face, rule, part, direction, context);
                 sourceScenes++;
             }
@@ -340,23 +340,23 @@ public final class SynapheiaTrimConnectivityLaunchChecks implements PreLaunchEnt
                 && p[0] < box[3] && p[1] < box[4] && p[2] < box[5]);
     }
     private static double coordinate(Point p, int axis) { return axis == 0 ? p.x() : axis == 1 ? p.y() : p.z(); }
-    private static int component(Direction face) { return face.getOffsetX() + face.getOffsetY() + face.getOffsetZ(); }
+    private static int component(Direction face) { return face.getStepX() + face.getStepY() + face.getStepZ(); }
     private static int axis(SynapheiaRepeatBakedModel.Offset o) { return o.x() != 0 ? 0 : o.y() != 0 ? 1 : 2; }
     @SuppressWarnings({"rawtypes", "unchecked"}) private static BlockState with(BlockState state, String name, String value) {
-        Property property = state.getBlock().getStateManager().getProperty(name);
-        return state.with(property, (Comparable) property.parse(value).orElseThrow());
+        Property property = state.getBlock().getStateDefinition().getProperty(name);
+        return state.setValue(property, (Comparable) property.getValue(value).orElseThrow());
     }
-    private static Block fixture(String form, Block block) {
-        Identifier id = Identifier.of("erydon", "glacium_trim_bronze_" + form);
-        Block registered = Registry.register(Registries.BLOCK, id, block);
-        registered.getStateManager().getStates().forEach(BlockState::initShapeCache);
+    private static Block fixture(String form, java.util.function.Function<Block.Properties, Block> factory) {
+        Identifier id = Identifier.fromNamespaceAndPath("erydon", "glacium_trim_bronze_" + form);
+        Block registered = Registry.register(BuiltInRegistries.BLOCK, id, factory.apply(SynapheiaLaunchFixtures.stone(id)));
+        registered.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
         return registered;
     }
     private static SynapheiaManifest.Rule rule(Identifier stair) {
-        return new SynapheiaManifest.Rule(Identifier.of("erydon", "trim_connection_probe"), "fixture",
-                SynapheiaManifest.Method.OVERLAY_CTM, IntStream.range(0, 47).mapToObj(i -> Identifier.of("minecraft",
+        return new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("erydon", "trim_connection_probe"), "fixture",
+                SynapheiaManifest.Method.OVERLAY_CTM, IntStream.range(0, 47).mapToObj(i -> Identifier.fromNamespaceAndPath("minecraft",
                 "optifine/ctm/overlay/trim/bronze/" + i)).toList(), Set.of(Direction.values()),
-                Set.of(Registries.BLOCK.getId(Blocks.STONE), stair), Set.of(), SynapheiaManifest.OverlayShape.SOURCE,
+                Set.of(BuiltInRegistries.BLOCK.getKey(Blocks.STONE), stair), Set.of(), SynapheiaManifest.OverlayShape.SOURCE,
                 SynapheiaManifest.OverlayConnection.RULE, true, 20);
     }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

@@ -1,5 +1,5 @@
 plugins {
-    id 'fabric-loom' version '1.8.9'
+    id 'net.fabricmc.fabric-loom' version '1.20.2'
     id 'maven-publish'
 }
 
@@ -98,7 +98,7 @@ def textureDedupePython = providers.gradleProperty('textureDedupePython')
 def textureDedupeTool = file('tools/texture_dedupe.py')
 def textureDedupeTests = file('tools/test_texture_dedupe.py')
 def textureDedupeConfig = file('config/texture-dedupe-native.json')
-def textureDedupeSourceId = 'erydon-native-mc1.21.1'
+def textureDedupeSourceId = 'erydon-native-mc26.4.1'
 def textureDedupeReportDir = layout.buildDirectory.dir('reports/texture-dedupe')
 def textureDedupeInventoryJson = textureDedupeReportDir.map {
     it.file('inventory.json')
@@ -124,67 +124,46 @@ repositories {
 }
 
 
-// Viewer alias probes use remapped implementations only on the test classpath.
-loom.createRemapConfigurations(sourceSets.test)
-configurations {
-    viewerProbeEmi {
-        canBeConsumed = false
-        canBeResolved = true
-        transitive = false
-    }
-}
-
 dependencies {
     // Core
     minecraft "com.mojang:minecraft:${minecraft_version}"
-    mappings  "net.fabricmc:yarn:${yarn_mappings}:v2"
-    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    implementation "net.fabricmc:fabric-loader:${loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
 
 
-    // Dev runtime mods
-    modCompileOnly "maven.modrinth:sodium:mc1.21.1-0.6.13-fabric"
-    modCompileOnly "maven.modrinth:iris:1.8.8+1.21.1-fabric"
-    modRuntimeOnly "maven.modrinth:sodium:mc1.21.1-0.6.13-fabric"
-    modRuntimeOnly "maven.modrinth:iris:1.8.8+1.21.1-fabric"
-    modCompileOnly "com.terraformersmc:modmenu:11.0.3"
-    modRuntimeOnly "com.terraformersmc:modmenu:11.0.3" // optional
-    // Compile the optional query hook against the same REI implementation used in development.
-    modCompileOnly "me.shedaniel:RoughlyEnoughItems-fabric:16.0.799"
-    modRuntimeOnly "me.shedaniel:RoughlyEnoughItems-fabric:16.0.799"
-    modCompileOnly("mezz.jei:jei-1.21.1-fabric:19.21.0.247") {
-        transitive = false
-    }
-    modCompileOnly "dev.emi:emi-fabric:${emi_version}:api"
+    compileOnly "com.terraformersmc:modmenu:22.0.0-rc.3"
+    runtimeOnly "com.terraformersmc:modmenu:22.0.0-rc.3"
+    testImplementation "maven.modrinth:worldedit:Fgorsc3u"
+    testImplementation "maven.modrinth:rei:xV4m3YdH"
+    testImplementation "maven.modrinth:cloth-config:FFM7lJli"
+    testImplementation "maven.modrinth:jei:91ezNmj9"
+    testRuntimeOnly "maven.modrinth:mezzconfig:KqcEYBc0"
+    testImplementation "maven.modrinth:architectury-api:QlKFQWl8"
+    testImplementation "me.shedaniel.cloth:basic-math:0.6.1"
+    compileOnly("maven.modrinth:architectury-api:QlKFQWl8") { transitive = false }
+    compileOnly "maven.modrinth:rei:xV4m3YdH"
+    compileOnly "maven.modrinth:jei:91ezNmj9"
+    compileOnly "me.shedaniel.cloth:basic-math:0.6.1"
+    compileOnly "maven.modrinth:worldedit:Fgorsc3u"
+    compileOnly "maven.modrinth:sodium:Q5eO2uNw"
+    compileOnly "maven.modrinth:iris:nBF8yX1c"
+    testImplementation "maven.modrinth:sodium:Q5eO2uNw"
+    testImplementation "maven.modrinth:iris:nBF8yX1c"
+    // Plain JUnit runs outside Fabric Loader and needs Iris's nested shader parsers.
+    testRuntimeOnly "org.anarres:jcpp:1.4.14"
+    testRuntimeOnly "org.antlr:antlr4-runtime:4.13.1"
+    testRuntimeOnly "io.github.douira:glsl-transformer:3.0.0-pre3"
+    testImplementation "org.lwjgl:lwjgl-glfw:3.4.3"
+    def testOs = org.gradle.internal.os.OperatingSystem.current()
+    def testPlatform = testOs.windows ? "windows" : testOs.macOsX ? "macos" : "linux"
+    def testArch = System.getProperty("os.arch") in ["aarch64", "arm64"] ? "-arm64" : ""
+    testRuntimeOnly "org.lwjgl:lwjgl-glfw:3.4.3:natives-${testPlatform}${testArch}"
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
-    modTestRuntimeOnly("mezz.jei:jei-1.21.1-fabric:19.21.0.247") {
-        transitive = false
-    }
-    // The full EMI artifact carries Loom 1.7 metadata. Loader remaps this existing
-    // test dependency at probe launch; it never enters the development runtime.
-    viewerProbeEmi("dev.emi:emi-fabric:${emi_version}") {
-        transitive = false
-    }
-
-    // Required for Iris to parse shaderpacks
-    runtimeOnly "org.anarres:jcpp:1.4.14"
-    runtimeOnly "org.antlr:antlr4-runtime:4.13.1"
-    runtimeOnly "io.github.douira:glsl-transformer:2.0.1"
-
-    // Optional compat surface for post-WorldEdit repair hooks
-    modCompileOnly "com.sk89q.worldedit:worldedit-fabric-mc1.21:7.3.8"
-    // Exercise optional state-table compatibility through the real test-only mod.
-    modTestImplementation "com.sk89q.worldedit:worldedit-fabric-mc1.21:7.3.8"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.2"
 }
-
 
 loom {
     accessWidenerPath = file('src/main/resources/erydon.accesswidener')
-    // Loom otherwise adds the optional Daedalon-only finial probe to remapJar.
-    mixin {
-        add sourceSets.main, "${base.archivesName.get()}-refmap.json"
-        add sourceSets.test, "test-${base.archivesName.get()}-refmap.json"
-    }
     runs {
         client {
             programArgs '--gameDir', file('run-dev').absolutePath
@@ -251,12 +230,12 @@ tasks.named('jar') {
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
 
 tasks.withType(JavaCompile).configureEach {
-    options.release = 21
+    options.release = 25
     options.encoding = 'UTF-8'
 }
 
@@ -288,10 +267,9 @@ tasks.register('verifyWallLightLayerPlacement', JavaExec) {
     def probeMod = probeRoot.map { it.dir('probe-mod') }
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotClient'
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     maxHeapSize = '1G'
     systemProperty 'fabric.development', 'true'
-    systemProperty 'fabric.remapClasspathFile', file('.gradle/loom-cache/remapClasspath.txt').absolutePath
     systemProperty 'fabric.log.disableAnsi', 'true'
     doFirst {
         def root = probeRoot.get().asFile
@@ -406,7 +384,33 @@ tasks.withType(ProcessResources).configureEach {
     }
 }
 
+interface BuildServices {
+    @javax.inject.Inject ExecOperations getExec()
+}
+ext.textureExec = objects.newInstance(BuildServices).exec
+
+// Item definitions are separate from model geometry since 1.21.4.
+// Generate them from the canonical item models, including the catalogue icons.
+def itemDefinitions = layout.buildDirectory.dir('generated/itemDefinitions')
+def generateItemDefinitions = tasks.register('generateItemDefinitions') {
+    def models = fileTree('src/main/resources/assets/erydon/models/item') { include '*.json' }
+    inputs.files(models).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(itemDefinitions)
+    doLast {
+        def output = itemDefinitions.get().dir('assets/erydon/items').asFile
+        output.deleteDir()
+        output.mkdirs()
+        models.each { model ->
+            def id = model.name.substring(0, model.name.length() - 5)
+            new File(output, model.name).setText(groovy.json.JsonOutput.toJson([
+                    model: [type: 'minecraft:model', model: "erydon:item/${id}"]
+            ]) + '\n', 'UTF-8')
+        }
+    }
+}
+
 tasks.named('processResources') {
+    from(generateItemDefinitions)
     inputs.property('textureDedupeEnabled', textureDedupeEnabled)
     if (textureDedupeEnabled) {
         dependsOn tasks.named('textureDedupePlan')
@@ -424,7 +428,7 @@ tasks.named('processResources') {
         if (!textureDedupeEnabled) {
             return
         }
-        project.exec {
+        textureExec.exec {
             commandLine textureDedupePython,
                     textureDedupeTool,
                     'apply',
@@ -432,7 +436,7 @@ tasks.named('processResources') {
                     '--stage-root', destinationDir,
                     '--report-out', textureDedupeReportDir.get().file('apply.json').asFile
         }.assertNormalExitValue()
-        project.exec {
+        textureExec.exec {
             commandLine textureDedupePython,
                     textureDedupeTool,
                     'validate',
@@ -494,8 +498,8 @@ tasks.withType(Jar).configureEach {
 tasks.register('auditErydonJar') {
     group = 'verification'
     description = 'Verifies release metadata, Synapheia CTM ownership, and smooth slope checks.'
-    dependsOn tasks.named('remapJar')
-    inputs.file(tasks.named('remapJar').flatMap { it.archiveFile })
+    dependsOn tasks.named('jar')
+    inputs.file(tasks.named('jar').flatMap { it.archiveFile })
     inputs.properties(archiveName: base.archivesName.get(), modVersion: project.version.toString(),
             minecraftVersion: minecraft_version, compatibilityGeneration: familyCompatibilityGeneration,
             textureDedupe: textureDedupeEnabled)
@@ -507,7 +511,7 @@ tasks.register('auditErydonJar') {
     outputs.file(layout.buildDirectory.file('reports/erydon-jar-audit.txt'))
 
     doLast {
-        def jarFile = tasks.named('remapJar').get().archiveFile.get().asFile
+        def jarFile = tasks.named('jar').get().archiveFile.get().asFile
         def reportDir = layout.buildDirectory.dir('reports').get().asFile
         def reportFile = new File(reportDir, 'erydon-jar-audit.txt')
         reportDir.mkdirs()
@@ -541,10 +545,10 @@ tasks.register('auditErydonJar') {
             def configuredMixins = fabricMetadata.mixins instanceof List ? fabricMetadata.mixins : []
             def customMetadata = fabricMetadata.custom instanceof Map ? fabricMetadata.custom : [:]
             def requiredDependencies = [
-                    'fabricloader': '>=0.19.3',
-                    'fabric-api'  : '>=0.116.12+1.21.1',
+                    'fabricloader': '>=0.20.1',
+                    'fabric-api'  : '>=0.170.1+26.4.1',
                     'minecraft'   : minecraft_version.toString(),
-                    'java'        : '>=21'
+                    'java'        : '>=25'
             ]
             def metadataErrors = []
             if (!runtimeLogEntries.isEmpty()) {
@@ -746,10 +750,10 @@ tasks.register('verifyTextureDedupeBuilds') {
         def temporaryBaseline = new File(temporaryRoot, "baseline-${jarName}")
 
         try {
-            project.exec {
+            textureExec.exec {
                 commandLine 'cmd', '/c', file('gradlew.bat').absolutePath,
                         '-PtextureDedupe=false',
-                        'clean', 'remapJar', 'auditErydonJar',
+                        'clean', 'jar', 'auditErydonJar',
                         '--no-daemon', '--console=plain'
             }.assertNormalExitValue()
             if (!builtJar.isFile()) {
@@ -761,10 +765,10 @@ tasks.register('verifyTextureDedupeBuilds') {
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING
             )
 
-            project.exec {
+            textureExec.exec {
                 commandLine 'cmd', '/c', file('gradlew.bat').absolutePath,
                         '-PtextureDedupe=true',
-                        'clean', 'remapJar', 'auditErydonJar',
+                        'clean', 'jar', 'auditErydonJar',
                         '--no-daemon', '--console=plain'
             }.assertNormalExitValue()
             if (!builtJar.isFile()) {
@@ -793,7 +797,7 @@ tasks.register('verifyTextureDedupeBuilds') {
                     comparisonRoot,
                     'jar-alias-aware.json'
             )
-            project.exec {
+            textureExec.exec {
                 commandLine textureDedupePython,
                         textureDedupeTool,
                         'compare',
@@ -803,7 +807,7 @@ tasks.register('verifyTextureDedupeBuilds') {
             }.assertNormalExitValue()
 
             def metricsReport = new File(comparisonRoot, 'jar-metrics.json')
-            project.exec {
+            textureExec.exec {
                 commandLine textureDedupePython,
                         textureDedupeTool,
                         'metrics',
@@ -943,7 +947,6 @@ apply from: 'gradle/erydon-modmenu-audit.gradle'
 apply from: 'gradle/erydon-settings-validation.gradle'
 apply from: 'gradle/erydon-axiom-icon-audit.gradle'
 apply from: 'gradle/erydon-high-polish-validation.gradle'
-apply from: 'gradle/erydon-sodium-arena-validation.gradle'
 apply from: 'gradle/erydon-alcove-transform-validation.gradle'
 apply from: 'gradle/erydon-shallow-stair-validation.gradle'
 apply from: 'gradle/erydon-save-palette-validation.gradle'

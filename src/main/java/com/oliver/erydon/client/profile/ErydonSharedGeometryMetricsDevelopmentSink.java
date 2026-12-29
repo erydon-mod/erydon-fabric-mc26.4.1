@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.profile;
 
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 import java.util.Map;
 

@@ -1,9 +1,9 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.Erydon;
-import net.minecraft.resource.Resource;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -29,7 +29,7 @@ public final class SynapheiaRuleResources {
 
     public static List<Map.Entry<Identifier, Resource>> find(ResourceManager manager) {
         // Minecraft already selected the winning pack for each ID. Only the path varies.
-        var entries = new ArrayList<>(manager.findResources(ROOT, SynapheiaRuleResources::isRule).entrySet());
+        var entries = new ArrayList<>(manager.listResources(ROOT, SynapheiaRuleResources::isRule).entrySet());
         entries.sort(Map.Entry.comparingByKey(Comparator.comparing(Identifier::getPath)));
         return entries;
     }
@@ -42,7 +42,7 @@ public final class SynapheiaRuleResources {
     }
 
     public static byte[] read(Identifier id, Resource resource) {
-        try (var input = resource.getInputStream()) {
+        try (var input = resource.open()) {
             return input.readAllBytes();
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to read CTM rule " + id + ".", exception);

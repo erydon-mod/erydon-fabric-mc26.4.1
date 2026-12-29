@@ -180,7 +180,19 @@ tasks.register('auditErydonHighStateBlocks') {
             constants.isEmpty() ? fallback : constants.size()
         }
 
+        def ektabronPartMatcher = readSource('block/EktabronLayout.java') =~ /PART_COUNT\s*=\s*(\d+)/
+        def widthMatcher = readSource('block/ArchRomanesqueBlock.java') =~ /IntegerProperty\.create\("width",\s*(\d+),\s*(\d+)\)/
+        if (!ektabronPartMatcher.find() || !widthMatcher.find()) {
+            throw new GradleException('Check EktabronLayout.PART_COUNT and ArchRomanesqueBlock.WIDTH before estimating states')
+        }
         def counts = [
+                ektabronParts: ektabronPartMatcher.group(1).toInteger(),
+                ektabronSections: enumCount('block/EktabronBlock.java', 'Section', 4),
+                doubleColumnSections: enumCount('block/DoubleCircularColumnBlock.java', 'Section', 5),
+                alcovePart: enumCount('block/AlcoveBlock.java', 'AlcovePart', 4),
+                alcoveSpan: enumCount('block/AlcoveBlock.java', 'AlcoveSpan', 6),
+                copingSurface: enumCount('block/CopingBlock.java', 'Surface', 6),
+                archWidths: widthMatcher.group(2).toInteger() - widthMatcher.group(1).toInteger() + 1,
                 archArrangement: enumCount('block/ArchRomanesqueBlock.java', 'Arrangement', 48),
                 gothicJoin: enumCount('block/WindowGothicBlock.java', 'Join', 4),
                 frenchCorner: enumCount('block/WindowFrenchGeorgianBlock.java', 'Corner', 3),
@@ -215,11 +227,14 @@ tasks.register('auditErydonHighStateBlocks') {
 
         def highStateReferenceThreshold = 128
 
-        def worldEditSource = readSource('mixin/compat/worldedit/WorldEditBlockStateMixin.java')
-        def worldEditMatcher = worldEditSource =~ /Integer\.getInteger\("erydon\.worldedit\.max_full_states",\s*(\d+)/
-        def worldEditMaxStates = worldEditMatcher.find() ? worldEditMatcher.group(1).toInteger() : 128
         def mixinsJson = file('src/main/resources/erydon.mixins.json')
-        def worldEditMixinRegistered = mixinsJson.exists() && mixinsJson.text.contains('compat.worldedit.WorldEditBlockStateMixin')
+        def worldEditMixins = new groovy.json.JsonSlurper().parse(mixinsJson).mixins.findAll {
+            it.startsWith('compat.worldedit.')
+        }
+        if (!worldEditMixins.contains('compat.worldedit.CorniceAssemblyTransformMixin')
+                || worldEditMixins.any { it.startsWith('compat.worldedit.WorldEditBlockState') }) {
+            throw new GradleException("Expected the cornice transform and native WorldEdit indexed states, found ${worldEditMixins}")
+        }
 
         def blockstateFiles = filesUnder(blockstatesRoot) { it.name.endsWith('.json') }
         def blockIds = blockstateFiles.collect { file ->
@@ -274,6 +289,10 @@ tasks.register('auditErydonHighStateBlocks') {
 
         def kindFor = { String id ->
             def base = stripAged(id)
+            if (base.endsWith('_ektabron')) return 'EktabronBlock'
+            if (base.endsWith('_column_circular_double')) return 'DoubleCircularColumnBlock'
+            if (base.endsWith('_column_circular_pilaster')) return 'CircularPilasterBlock'
+            if (base.endsWith('_coping_georgian') || base.endsWith('_coping_georgian_grand')) return 'CopingBlock'
             if (base == 'cornice_assembly') return 'CorniceAssemblyBlock'
             if (base.startsWith('cover_')) return 'CoverBlock'
             if (base == 'light_pendant') return 'LightPendantBlock'
@@ -287,16 +306,16 @@ tasks.register('auditErydonHighStateBlocks') {
             if (base.endsWith('_window_french_georgian')) return 'WindowFrenchGeorgianBlock'
             if (base.endsWith('_window_arch')) return 'WindowArchBlock'
             if (base.endsWith('_arch_romanesque')) return 'ArchRomanesqueBlock'
-            if (base.endsWith('_arch_modern')) return 'ArchRomanesqueBlock'
-            if (base.endsWith('_arch_gothic')) return 'ArchRomanesqueBlock'
-            if (base.endsWith('_arch_georgian')) return 'ArchRomanesqueBlock'
-            if (base.endsWith('_alcove_georgian') || base.endsWith('_alcove_gothic')) return 'AlcoveBlock'
+            if (base.endsWith('_arch_modern')) return 'ArchModernBlock'
+            if (base.endsWith('_arch_gothic')) return 'ArchGothicBlock'
+            if (base.endsWith('_arch_georgian')) return 'ArchGeorgianBlock'
+            if (base.endsWith('_alcove_modern') || base.endsWith('_alcove_georgian') || base.endsWith('_alcove_gothic')) return 'AlcoveBlock'
             if (base.endsWith('_surround_georgian')) return 'SurroundBlock'
-            if (base.endsWith('_surround_guilloche')) return 'HandedSurroundBlock'
+            if (base.endsWith('_surround_guilloche') || base.endsWith('_surround_byzantine')) return 'HandedSurroundBlock'
             if (base.endsWith('_surround_gothic_ornate')) return 'HandedSurroundBlock'
             if (base.endsWith('_surround_modern')) return 'ModernSurroundBlock'
             if (base.endsWith('_column_square') || base.endsWith('_column_circular') || base.endsWith('_column_gothic')) return 'ColumnBlock'
-            if (base.endsWith('_cornice_modern') || base.endsWith('_cornice_georgian') || base.endsWith('_cornice_guilloche') || base.endsWith('_cornice_gothic')) return 'CorniceBlock'
+            if (base.endsWith('_cornice_byzantine') || base.endsWith('_cornice_modern') || base.endsWith('_cornice_georgian') || base.endsWith('_cornice_guilloche') || base.endsWith('_cornice_gothic')) return 'CorniceBlock'
             if (base.endsWith('_chimney_circular')) return 'ChimneyBlock'
             if (base.endsWith('_brazier')) return 'BrazierBlock'
             if (base.endsWith('_oil_burner')) return 'OilBurnerBlock'
@@ -313,7 +332,7 @@ tasks.register('auditErydonHighStateBlocks') {
             if (base.endsWith('_slope')) return 'SlopeBlock'
             if (base.endsWith('_stairs_spiral_large')) return 'StairsSpiralLargeBlock'
             if (base.endsWith('_stairs_shallow_bottom') || base.endsWith('_stairs_shallow_top')) return 'ShallowStairsBlockBase'
-            if (base.endsWith('_stairs')) return 'StairsBlock'
+            if (base.endsWith('_stairs')) return 'StairBlock'
             if (base.endsWith('_wall')) return 'WallBlock'
             if (base.endsWith('_slab')) return 'SlabBlock'
             if (base.endsWith('_slice_horizontal') || base.endsWith('_horizontal_slice')) return 'HorizontalSliceBlock'
@@ -321,7 +340,7 @@ tasks.register('auditErydonHighStateBlocks') {
             if (base.endsWith('_layer_vertical')) return 'LayerVerticalBlock'
             if (base.endsWith('_layer')) return 'LayerBlock'
             if (base.endsWith('_post')) return 'PostBlock'
-            if (base.endsWith('_pane')) return 'PaneBlock'
+            if (base.endsWith('_pane')) return 'IronBarsBlock'
             'Block'
         }
 
@@ -348,9 +367,30 @@ tasks.register('auditErydonHighStateBlocks') {
                 case 'WallLightBlock':
                     return [states: 4 * counts.lightFrame * counts.lightStyle * 2,
                             properties: "facing(4) * frame(${counts.lightFrame}) * style(${counts.lightStyle}) * lit(2)"]
+                case 'AlcoveBlock':
+                    return [states: 4 * counts.alcovePart * counts.alcoveSpan * 2,
+                            properties: "facing(4) * part(${counts.alcovePart}) * span(${counts.alcoveSpan}) * waterlogged(2)"]
+                case 'CopingBlock':
+                    return [states: 4 * counts.copingSurface * 2 * 2,
+                            properties: "facing(4) * surface(${counts.copingSurface}) * waterlogged(2) * offset(2)"]
+                case 'CircularPilasterBlock':
+                    return [states: 4, properties: 'facing(4)']
+                case 'OilBurnerBlock':
+                    return [states: 8, properties: 'offset(2) * facing(4)']
+                case 'DoubleCircularColumnBlock':
+                    return [states: 2 * 2 * counts.doubleColumnSections * counts.columnCapital * counts.columnBase,
+                            properties: "part_x(2) * part_z(2) * section(${counts.doubleColumnSections}) * capital(${counts.columnCapital}) * base(${counts.columnBase})"]
+                case 'EktabronBlock':
+                    return [states: counts.ektabronParts * counts.ektabronSections * 2,
+                            properties: "part(${counts.ektabronParts}) * section(${counts.ektabronSections}) * waterlogged(2)"]
+                case 'ArchModernBlock':
+                case 'ArchGothicBlock':
+                case 'ArchGeorgianBlock':
                 case 'ArchRomanesqueBlock':
-                    return [states: 4 * counts.archArrangement * 3 * 2,
-                            properties: "facing(4) * arrangement(${counts.archArrangement}) * width(3) * waterlogged(2)"]
+                    def reflected = kind in ['ArchModernBlock', 'ArchGothicBlock']
+                    return [states: 4 * counts.archArrangement * counts.archWidths * 2 * (reflected ? 2 : 1),
+                            properties: "facing(4) * arr(${counts.archArrangement}) * width(${counts.archWidths}) * waterlogged(2)" +
+                                    (reflected ? ' * reflected(2)' : '')]
                 case 'WindowGothicBlock':
                     return [states: 4 * 2 * counts.gothicJoin * counts.windowGlass * counts.frenchSillSide,
                             properties: "facing(4) * open(2) * join(${counts.gothicJoin}) * glass(${counts.windowGlass}) * sill_side(${counts.frenchSillSide})"]
@@ -414,12 +454,12 @@ tasks.register('auditErydonHighStateBlocks') {
                     return [states: 4 * 2, properties: 'facing(4) * waterlogged(2)']
                 case 'StairsSpiralLargeBlock':
                     return [states: 4 * counts.spiralPart * 2, properties: "facing(4) * part(${counts.spiralPart}) * cap(2)"]
-                case 'StairsBlock':
+                case 'StairBlock':
                 case 'ShallowStairsBlockBase':
                     return [states: 4 * 2 * 5 * 2, properties: 'facing(4) * half(2) * shape(5) * waterlogged(2)']
                 case 'SlabBlock':
                     return [states: 3 * 2, properties: 'type(3) * waterlogged(2)']
-                case 'PaneBlock':
+                case 'IronBarsBlock':
                     return [states: 2 * 2 * 2 * 2 * 2, properties: 'four side connections(2^4) * waterlogged(2)']
                 default:
                     return [states: 1, properties: 'no custom blockstate properties detected by audit']
@@ -436,7 +476,16 @@ tasks.register('auditErydonHighStateBlocks') {
                 case 'SlopeVerticalShallowNarrowBlock':
                     return 'yes: slope baked model'
                 case 'ArchRomanesqueBlock':
-                    return 'yes: Romanesque arch baked model'
+                case 'ArchModernBlock':
+                case 'ArchGothicBlock':
+                case 'ArchGeorgianBlock':
+                    return 'yes: arch baked model'
+                case 'AlcoveBlock':
+                case 'CopingBlock':
+                case 'EktabronBlock':
+                case 'CircularPilasterBlock':
+                case 'DoubleCircularColumnBlock':
+                    return "yes: ${kind - 'Block'} model"
                 case 'CeilingBlock':
                     return 'yes: coffered ceiling baked model'
                 case 'ColumnBlock':
@@ -489,9 +538,7 @@ tasks.register('auditErydonHighStateBlocks') {
         }
         rows.each { row ->
             row.continuity = continuityResult(row.id, row.kind, row.states)
-            row.worldEdit = (worldEditMixinRegistered && row.states > worldEditMaxStates)
-                    ? "yes: slim map over ${worldEditMaxStates}"
-                    : 'no'
+            row.worldEdit = 'native indexed states'
         }
         rows = rows.sort { a, b ->
             def cmp = b.states <=> a.states
@@ -499,7 +546,6 @@ tasks.register('auditErydonHighStateBlocks') {
         }
 
         def highRows = rows.findAll { it.states > highStateReferenceThreshold }
-        def worldEditRows = rows.findAll { it.worldEdit.startsWith('yes:') }
         def ctmRows = rows.findAll { !it.ctm.isEmpty() }
         def dynamicRows = rows.findAll { it.dynamic.startsWith('yes:') }
         def kindCounts = new TreeMap<String, Map>()
@@ -520,14 +566,14 @@ tasks.register('auditErydonHighStateBlocks') {
         lines << "- highest static state count: ${rows.isEmpty() ? 0 : rows.first().states}"
         lines << "- blocks with explicit ERYDON CTM matchBlocks: ${ctmRows.size()}"
         lines << "- blocks with dynamic/custom baked model families: ${dynamicRows.size()}"
-        lines << "- WorldEdit slim-state mixin registered: ${worldEditMixinRegistered ? 'yes' : 'no'}; default threshold ${worldEditMaxStates}"
+        lines << "- WorldEdit hooks: ${worldEditMixins.join(', ')}"
         lines << "- Continuity handling: native full blockstate model map; no ERYDON mode or max-state cap"
         lines << "- CTM property files scanned: ${ctmPropertyCountByRoot.collect { key, value -> "${key}=${value}" }.join(', ')}"
         lines << ''
         lines << 'Reading notes'
         lines << '- Counts are static estimates from ERYDON source/property definitions, not a game launch.'
         lines << '- Continuity result reflects ERYDON no longer replacing Continuity blockstate scoping or applying a max-state cap.'
-        lines << '- WorldEdit slim-state mapping is global for ERYDON blocks over the threshold, not a handwritten per-block list.'
+        lines << '- WorldEdit indexes state transitions natively. ERYDON only adjusts mirrored cornice transforms.'
         lines << ''
         lines << 'High-state family snapshot'
         lines << String.format(Locale.ROOT, '%-32s | %7s | %10s', 'kind', 'blocks', 'max states')
@@ -544,7 +590,7 @@ tasks.register('auditErydonHighStateBlocks') {
                 }
         lines << ''
         lines << 'Spot-check examples'
-        ['aganite_slope', 'aganite_arch_romanesque', 'aganite_window_french_georgian', 'aganite_window_gothic', 'aganite_ashlar_wall_georgian'].each { id ->
+        ['aganite_slope', 'aganite_arch_romanesque', 'aganite_arch_gothic', 'aganite_ektabron', 'aganite_window_french_georgian', 'aganite_window_gothic', 'aganite_ashlar_wall_georgian'].each { id ->
             def row = rows.find { it.id == id }
             if (row != null) {
                 lines << "- ${id}: ${row.states} states; ${row.kind}; ${row.continuity}; ${row.dynamic}; ${row.worldEdit}"

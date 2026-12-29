@@ -1,19 +1,19 @@
 package com.oliver.erydon.command;
 
 import com.oliver.erydon.block.CeilingBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.SignBlock;
-import net.minecraft.registry.Registries;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StandingSignBlock;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static net.minecraft.util.math.Direction.*;
+import static net.minecraft.core.Direction.*;
 
 /** Local coordinates. Visitors enter from the north at floor level y=1. */
 final class ShowcaseLayouts {
@@ -40,12 +40,12 @@ final class ShowcaseLayouts {
     }
 
     private static BlockState state(String path) {
-        return Registries.BLOCK.getOrEmpty(Identifier.of("erydon", path))
-                .orElseThrow(() -> new IllegalArgumentException("Missing block " + path)).getDefaultState();
+        return BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("erydon", path))
+                .orElseThrow(() -> new IllegalArgumentException("Missing block " + path)).defaultBlockState();
     }
 
     private static BlockState facing(String path, Direction face) {
-        return state(path).with(Properties.HORIZONTAL_FACING, face);
+        return state(path).setValue(BlockStateProperties.HORIZONTAL_FACING, face);
     }
 
     private void put(int x, int y, int z, BlockState state) {
@@ -61,7 +61,7 @@ final class ShowcaseLayouts {
     private void sign(int x, int z, String key) {
         var pos = new BlockPos(x, 1, z);
         if (cells.containsKey(pos)) throw new IllegalStateException("Obstructed sign " + key);
-        put(x, 1, z, Blocks.DARK_OAK_SIGN.getDefaultState().with(SignBlock.ROTATION, 8));
+        put(x, 1, z, Blocks.DARK_OAK_SIGN.defaultBlockState().setValue(StandingSignBlock.ROTATION, 8));
         labels.put(pos, key);
     }
 
@@ -95,7 +95,7 @@ final class ShowcaseLayouts {
         put(centre, 2, z + 1, FIRE);
         cells.remove(new BlockPos(centre, 3, z + 1));
         fill(centre - 1, 1, z + 2, centre + 1, 4, z + 2, RUSTIC);
-        for (int x : new int[]{centre - 3, centre + 3}) put(x, 3, z, LIGHT.with(Properties.HORIZONTAL_FACING, SOUTH));
+        for (int x : new int[]{centre - 3, centre + 3}) put(x, 3, z, LIGHT.setValue(BlockStateProperties.HORIZONTAL_FACING, SOUTH));
     }
 
     private void georgian() {
@@ -128,7 +128,7 @@ final class ShowcaseLayouts {
                 int x = 14 + i * side;
                 fill(x, 1, 9, x, 5, 9, i % 4 == 0 ? RUSTIC : ASHLAR);
                 if (i % 4 != 0) fill(x, 1, 9, x, 4, 9, facing("glacium_window_french_georgian", NORTH));
-                else put(x, 3, 8, LIGHT.with(Properties.HORIZONTAL_FACING, SOUTH));
+                else put(x, 3, 8, LIGHT.setValue(BlockStateProperties.HORIZONTAL_FACING, SOUTH));
             }
             int pier = 14 + 3 * side;
             fill(pier, 1, 7, pier, 6, 7, RUSTIC);
@@ -163,9 +163,9 @@ final class ShowcaseLayouts {
             for (int x = 4; x <= 24; x++) {
                 boolean black = Math.abs(x - 14) <= 3;
                 var panel = state("glacium_ceiling_coffered_georgian_" + (black ? "black" : "white") + "_small");
-                if (black) panel = panel.with(CeilingBlock.FINISH,
+                if (black) panel = panel.setValue(CeilingBlock.FINISH,
                         CeilingBlock.CeilingFinish.GLOSS);
-                if (x % 4 == 2 && (z == 12 || z == 15)) panel = panel.with(CeilingBlock.LIGHT,
+                if (x % 4 == 2 && (z == 12 || z == 15)) panel = panel.setValue(CeilingBlock.LIGHT,
                         CeilingBlock.CeilingLight.LOW);
                 put(x, 6, z, panel);
             }
@@ -225,7 +225,7 @@ final class ShowcaseLayouts {
                 fill(high, 1, z, high, 5, z, RUSTIC);
                 if (z == 11 || z == 17) {
                     fill(10 + 7 * side, 1, z, 10 + 7 * side, 6, z, RUSTIC);
-                    put(10 + 6 * side, 4, z, LIGHT.with(Properties.HORIZONTAL_FACING, out));
+                    put(10 + 6 * side, 4, z, LIGHT.setValue(BlockStateProperties.HORIZONTAL_FACING, out));
                 }
             }
             for (int z : new int[]{8, 14, 20}) {
@@ -253,7 +253,7 @@ final class ShowcaseLayouts {
             fill(finial, 1, 4, finial, 8, 4, RUSTIC);
             put(finial, 9, 4, column);
             put(finial, 10, 4, FIRE);
-            put(finial, 3, 3, LIGHT.with(Properties.HORIZONTAL_FACING, SOUTH));
+            put(finial, 3, 3, LIGHT.setValue(BlockStateProperties.HORIZONTAL_FACING, SOUTH));
             fill(high, 1, 4, high, 8, 4, RUSTIC);
             fill(high, 9, 4, high, 11, 4, column);
             put(10 + side * 4, 1, 2, TRIM);

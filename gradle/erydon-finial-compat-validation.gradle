@@ -2,7 +2,7 @@
 // overhang and raycast helpers now reference the rest of the assembly catalogue.
 def finialCompanionRoot = providers.gradleProperty('erydon.finialCompat.daedalonSource')
         .map { file(it) }
-        .getOrElse(file('../daedalon-fabric-mc1.21.1'))
+        .getOrElse(file('../daedalon-fabric-mc26.4.1'))
 def finialCompanionSources = [
         'com/oliver/daedalon/block/DecorShapeTransforms.java',
         'com/oliver/daedalon/block/TwoSizeDecorBlock.java',
@@ -68,7 +68,7 @@ tasks.register('verifyFinialCopingCompat', JavaExec) {
         systemProperty 'fabric.development', 'true'
         systemProperty 'mixin.debug.export', 'true'
         systemProperty 'mixin.debug.export.filter', 'net.minecraft.world.BlockView'
-        args '--gameDir', root.absolutePath, '--version', '1.21.1', '--accessToken', '0'
+        args '--gameDir', root.absolutePath, '--version', '26.4.1', '--accessToken', '0'
     }
 }
 

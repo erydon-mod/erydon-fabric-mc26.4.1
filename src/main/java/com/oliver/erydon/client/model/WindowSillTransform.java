@@ -1,13 +1,11 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.model.SpriteFinder;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.sprite.SpriteFinder;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.core.Direction;
 
 /** Moves a reversed sill to the inside plane of its window frame. */
 final class WindowSillTransform implements RenderContext.QuadTransform {
@@ -16,8 +14,8 @@ final class WindowSillTransform implements RenderContext.QuadTransform {
     private SpriteFinder spriteFinder;
 
     WindowSillTransform(Direction facing) {
-        x = facing.getOffsetX() * OFFSET;
-        z = facing.getOffsetZ() * OFFSET;
+        x = facing.getStepX() * OFFSET;
+        z = facing.getStepZ() * OFFSET;
     }
 
     @Override public boolean transform(MutableQuadView quad) {
@@ -25,21 +23,20 @@ final class WindowSillTransform implements RenderContext.QuadTransform {
             quad.pos(vertex, quad.x(vertex) + x, quad.y(vertex), quad.z(vertex) + z);
         Direction face = quad.lightFace();
         if (face != null && face.getAxis() == Direction.Axis.Y) {
-            if (spriteFinder == null) spriteFinder = SpriteFinder.get(MinecraftClient.getInstance()
-                    .getBakedModelManager().getAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE));
+            if (spriteFinder == null) spriteFinder = ModelParts.spriteFinder();
             HorizontalUvLock.projectFlatHorizontal(quad, spriteFinder.find(quad), face);
         }
         return true;
     }
 
-    static BakedQuad translate(BakedQuad quad, Direction facing) {
-        int[] data = quad.getVertexData().clone();
+    static GeometryQuad translate(GeometryQuad quad, Direction facing) {
+        int[] data = quad.getVertices().clone();
         for (int vertex = 0; vertex < 4; vertex++) {
             int at = vertex * 8;
-            data[at] = Float.floatToRawIntBits(Float.intBitsToFloat(data[at]) + facing.getOffsetX() * OFFSET);
-            data[at + 2] = Float.floatToRawIntBits(Float.intBitsToFloat(data[at + 2]) + facing.getOffsetZ() * OFFSET);
+            data[at] = Float.floatToRawIntBits(Float.intBitsToFloat(data[at]) + facing.getStepX() * OFFSET);
+            data[at + 2] = Float.floatToRawIntBits(Float.intBitsToFloat(data[at + 2]) + facing.getStepZ() * OFFSET);
         }
-        return HorizontalUvLock.projectFlatHorizontal(new BakedQuad(data, quad.getColorIndex(),
-                quad.getFace(), quad.getSprite(), quad.hasShade()));
+        return HorizontalUvLock.projectFlatHorizontal(new GeometryQuad(data, quad.getTintIndex(),
+                quad.direction(), quad.getSprite(), quad.isShade()));
     }
 }

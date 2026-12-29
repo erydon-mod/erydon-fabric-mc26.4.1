@@ -2,7 +2,6 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.ErydonConfig;
-import net.minecraft.client.util.ModelIdentifier;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -24,7 +23,7 @@ final class ErydonModelReloadDebug {
         }
     }
 
-    static void slopeModelWrapped(ModelIdentifier id) {
+    static void slopeModelWrapped(BlockModelId id) {
         if (!enabled()) {
             return;
         }

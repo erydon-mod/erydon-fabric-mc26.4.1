@@ -1,36 +1,37 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.mojang.authlib.GameProfile;
 import com.oliver.erydon.item.ErydonBlockItem;
 import com.oliver.erydon.item.ErydonLayerItem;
 import com.oliver.erydon.item.PickedBlockProperties;
 import com.oliver.erydon.client.ErydonBlockPick;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerAbilities;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.ItemUsageContext;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.EmptyBlockView;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Abilities;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.Level;
 
 import java.lang.reflect.Field;
 import java.util.List;
@@ -40,89 +41,90 @@ public final class LayerPlacementLaunchChecks {
     private LayerPlacementLaunchChecks() { }
 
     private static void verifyMultifaceTargetShapes(Block block) {
-        var targetPost = Block.createCuboidShape(6, 0, 6, 10, 16, 10);
-        var view = EmptyBlockView.INSTANCE;
-        var pos = BlockPos.ORIGIN;
-        for (BlockState state : block.getStateManager().getStates()) {
-            var expected = VoxelShapes.union(state.getCollisionShape(view, pos), targetPost);
-            var outline = state.getOutlineShape(view, pos);
-            require(!VoxelShapes.matchesAnywhere(expected, outline, BooleanBiFunction.NOT_SAME),
+        var targetPost = Block.box(6, 0, 6, 10, 16, 10);
+        var view = EmptyBlockGetter.INSTANCE;
+        var pos = BlockPos.ZERO;
+        for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+            var expected = Shapes.or(state.getCollisionShape(view, pos), targetPost);
+            var outline = state.getShape(view, pos);
+            require(!Shapes.joinIsNotEmpty(expected, outline, BooleanOp.NOT_SAME),
                     "A multiface targeting outline changed: " + state);
-            require(outline == state.getRaycastShape(view, pos)
-                            && outline == state.cycle(Properties.WATERLOGGED).getOutlineShape(view, pos),
+            require(outline == state.getInteractionShape(view, pos)
+                            && outline == state.cycle(BlockStateProperties.WATERLOGGED).getShape(view, pos),
                     "A multiface targeting shape was rebuilt per query");
         }
-        System.out.println("ERYDON_MULTIFACE_TARGET_SHAPES_OK states=" + block.getStateManager().getStates().size());
+        System.out.println("ERYDON_MULTIFACE_TARGET_SHAPES_OK states=" + block.getStateDefinition().getPossibleStates().size());
     }
 
     public static void run() throws Exception {
-        List<Block> blocks = List.of(new HorizontalSliceBlock(Block.Settings.copy(Blocks.STONE)),
-                new VerticalSliceBlock(Block.Settings.copy(Blocks.STONE)),
-                new PostBlock(Block.Settings.copy(Blocks.STONE)),
-                new LayerBlock(Block.Settings.copy(Blocks.STONE)),
-                new LayerVerticalBlock(Block.Settings.copy(Blocks.STONE)),
-                new LayerVerticalTranslucentBlock(Block.Settings.copy(Blocks.GLASS)),
-                new LayerMultifaceBlock(Block.Settings.copy(Blocks.STONE)));
+        List<Block> blocks = List.of(new HorizontalSliceBlock(FixtureProperties.copy(Blocks.STONE)),
+                new VerticalSliceBlock(FixtureProperties.copy(Blocks.STONE)),
+                new PostBlock(FixtureProperties.copy(Blocks.STONE)),
+                new LayerBlock(FixtureProperties.copy(Blocks.STONE)),
+                new LayerVerticalBlock(FixtureProperties.copy(Blocks.STONE)),
+                new LayerVerticalTranslucentBlock(FixtureProperties.copy(Blocks.GLASS)),
+                new LayerMultifaceBlock(FixtureProperties.copy(Blocks.STONE)));
         int index = 0;
         for (Block block : blocks) {
             // The copied-state placement hook checks the ERYDON namespace.
-            Identifier id = Identifier.of("erydon", "layer_placement_probe_piece_" + index++);
-            Registry.register(Registries.BLOCK, id, block);
-            Registry.register(Registries.ITEM, id, block instanceof LayerBlock
-                    ? new ErydonLayerItem(block, new Item.Settings())
-                    : new ErydonBlockItem(block, new Item.Settings()));
-            block.getStateManager().getStates().forEach(BlockState::initShapeCache);
+            Identifier id = Identifier.fromNamespaceAndPath("erydon", "layer_placement_probe_piece_" + index++);
+            Registry.register(BuiltInRegistries.BLOCK, id, block);
+            Registry.register(BuiltInRegistries.ITEM, id, block instanceof LayerBlock
+                    ? new ErydonLayerItem(block, FixtureProperties.item(id))
+                    : new ErydonBlockItem(block, FixtureProperties.item(id)));
+            block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
             if (block instanceof LayerMultifaceBlock && Boolean.parseBoolean(System.getProperty("erydon.perf.share_light_layer_shapes", "true"))) {
                 verifyMultifaceTargetShapes(block);
             }
         }
+        FixtureProperties.bindComponents();
         var world = CorniceAssemblyLaunchChecks.world();
         TestPlayer player = DoubleColumnRepairLaunchProbe.allocate(TestPlayer.class);
         player.fixture = world;
-        player.abilities = new PlayerAbilities();
+        player.abilities = new Abilities();
         // ItemStack.decrementUnlessCreative reads the underlying player abilities in 1.21.1.
-        Field abilities = PlayerEntity.class.getDeclaredField("abilities");
+        Field abilities = Player.class.getDeclaredField("abilities");
         abilities.setAccessible(true);
         abilities.set(player, player.abilities);
         player.offHand = ItemStack.EMPTY;
-        Field pos = Entity.class.getDeclaredField("pos");
+        Field pos = Entity.class.getDeclaredField("position");
         pos.setAccessible(true);
-        pos.set(player, new Vec3d(4, 4, 4));
+        pos.set(player, new Vec3(4, 4, 4));
         BlockPos owner = new BlockPos(15, 6, 15);
         int placements = 0, adjacent = 0, stacked = 0, facesAdded = 0, controls = 0;
-        for (Block block : blocks) for (BlockState source : block.getStateManager().getStates()) {
+        for (Block block : blocks) for (BlockState source : block.getStateDefinition().getPossibleStates()) {
             for (Direction side : Direction.values()) for (boolean sneak : new boolean[]{false, true}) {
                 reset(world);
                 player.sneaking = sneak;
                 player.held = new ItemStack(block.asItem(), 3);
                 world.states.put(owner, source);
-                BlockPos neighbour = owner.offset(side);
-                boolean water = source.get(Properties.WATERLOGGED);
-                if (water) world.states.put(neighbour, Blocks.WATER.getDefaultState());
+                BlockPos neighbour = owner.relative(side);
+                boolean water = source.getValue(BlockStateProperties.WATERLOGGED);
+                if (water) world.states.put(neighbour, Blocks.WATER.defaultBlockState());
                 BlockHitResult hit = block instanceof HorizontalSliceBlock || block instanceof VerticalSliceBlock
                         || block instanceof PostBlock ? hitPieceSurface(source, owner, side) : hit(owner, side);
-                boolean increment = source.get(Properties.LAYERS) < 8
+                boolean increment = source.getValue(BlockStateProperties.LAYERS) < 8
                         && (sneak || stacksOnOrdinaryClick(source, side));
                 boolean addFace = block instanceof LayerMultifaceBlock && !sneak && !hasFace(source, side);
-                ActionResult result = interact(world, player, Hand.MAIN_HAND, hit);
-                require(result.isAccepted(), "Layer placement failed: " + source + " " + side + " sneak=" + sneak);
+                InteractionResult result = interact(world, player, InteractionHand.MAIN_HAND, hit);
+                require(result.consumesAction(), "Layer placement failed: " + source + " " + side + " sneak=" + sneak);
                 require(player.held.getCount() == 2, "Placement consumed other than one paid piece");
                 if (increment) {
-                    require(world.getBlockState(owner) == source.with(Properties.LAYERS, source.get(Properties.LAYERS) + 1),
+                    require(world.getBlockState(owner) == source.setValue(BlockStateProperties.LAYERS, source.getValue(BlockStateProperties.LAYERS) + 1),
                             "Stacking lost orientation, faces or waterlogging: " + source + " " + side);
                     require(world.writes.equals(java.util.Set.of(owner)), "In-place stack wrote another cell");
                     stacked++;
                 } else if (addFace) {
                     BlockState placed = world.getBlockState(owner);
-                    require(placed == source.with(faceProperty(side), true)
+                    require(placed == source.setValue(faceProperty(side), true)
                                     && world.writes.equals(java.util.Set.of(owner)),
                             "Multiface face addition changed thickness, water or another face: " + source + " " + side);
                     facesAdded++;
                 } else {
                     require(world.getBlockState(owner) == source, "Adjacent placement changed the original piece");
                     BlockState placed = world.getBlockState(neighbour);
-                    require(placed.isOf(block) && placed.get(Properties.LAYERS) == 1
-                                    && placed.get(Properties.WATERLOGGED) == water,
+                    require(placed.is(block) && placed.getValue(BlockStateProperties.LAYERS) == 1
+                                    && placed.getValue(BlockStateProperties.WATERLOGGED) == water,
                             "Adjacent placement failed to create a new single piece with its target water state");
                     require(world.writes.equals(java.util.Set.of(neighbour)), "Adjacent placement wrote another cell");
                     adjacent++;
@@ -135,7 +137,7 @@ public final class LayerPlacementLaunchChecks {
                 player.held = new ItemStack(Blocks.DIRT);
                 reset(world);
                 world.states.put(owner, source);
-                require(!source.canReplace(new ItemPlacementContext(world, player, Hand.MAIN_HAND,
+                require(!source.canBeReplaced(new BlockPlaceContext(player, InteractionHand.MAIN_HAND,
                         player.held, hit(owner, Direction.UP))), "An unrelated item could replace a layered piece");
                 controls++;
             }
@@ -144,11 +146,11 @@ public final class LayerPlacementLaunchChecks {
             reset(world);
             player.sneaking = true;
             player.held = new ItemStack(block.asItem(), 3);
-            BlockState original = block.getDefaultState().with(Properties.LAYERS, 8);
+            BlockState original = block.defaultBlockState().setValue(BlockStateProperties.LAYERS, 8);
             world.states.put(owner, original);
-            world.states.put(owner.east(), Blocks.STONE.getDefaultState());
-            var use = new ItemUsageContext(world, player, Hand.MAIN_HAND, player.held, hit(owner, Direction.EAST));
-            require(!((BlockItem) block.asItem()).useOnBlock(use).isAccepted() && world.writes.isEmpty()
+            world.states.put(owner.east(), Blocks.STONE.defaultBlockState());
+            var use = new UseOnContext(player, InteractionHand.MAIN_HAND, hit(owner, Direction.EAST));
+            require(!((BlockItem) block.asItem()).useOn(use).consumesAction() && world.writes.isEmpty()
                             && world.getBlockState(owner) == original && player.held.getCount() == 3,
                     "A full piece overwrote its occupied neighbour or consumed the item");
             controls++;
@@ -165,118 +167,118 @@ public final class LayerPlacementLaunchChecks {
             copied.put("top", "false");
             copied.put("north", "false");
             copied.put("east", "true");
-            player.held.set(net.minecraft.component.DataComponentTypes.BLOCK_STATE, new net.minecraft.component.type.BlockStateComponent(copied));
-            BlockState original = block.getDefaultState().with(Properties.LAYERS, 3)
-                    .with(Properties.WATERLOGGED, true);
-            if (block instanceof LayerMultifaceBlock) original = original.with(LayerMultifaceBlock.NORTH, true);
-            if (block instanceof LayerBlock) original = original.with(LayerBlock.TOP, true);
-            if (block instanceof HorizontalSliceBlock) original = original.with(HorizontalSliceBlock.TOP, true);
+            player.held.set(net.minecraft.core.component.DataComponents.BLOCK_STATE, new net.minecraft.world.item.component.BlockItemStateProperties(copied));
+            BlockState original = block.defaultBlockState().setValue(BlockStateProperties.LAYERS, 3)
+                    .setValue(BlockStateProperties.WATERLOGGED, true);
+            if (block instanceof LayerMultifaceBlock) original = original.setValue(LayerMultifaceBlock.NORTH, true);
+            if (block instanceof LayerBlock) original = original.setValue(LayerBlock.TOP, true);
+            if (block instanceof HorizontalSliceBlock) original = original.setValue(HorizontalSliceBlock.TOP, true);
             world.states.put(owner, original);
             BlockHitResult hit = hit(owner, Direction.UP);
-            ActionResult result = interact(world, player, Hand.MAIN_HAND, hit);
-            require(result.isAccepted() && world.getBlockState(owner) == original.with(Properties.LAYERS, 4)
+            InteractionResult result = interact(world, player, InteractionHand.MAIN_HAND, hit);
+            require(result.consumesAction() && world.getBlockState(owner) == original.setValue(BlockStateProperties.LAYERS, 4)
                             && player.held.getCount() == 2,
                     "A copied item state reset the count or waterlogging while stacking");
             controls++;
             for (boolean sneak : new boolean[]{false, true}) {
                 reset(world);
                 player.sneaking = sneak;
-                player.abilities.creativeMode = true;
+                player.abilities.instabuild = true;
                 player.held = new ItemStack(block.asItem(), 3);
                 world.states.put(owner, original);
-                result = interact(world, player, Hand.MAIN_HAND, hit);
-                require(result.isAccepted() && player.held.getCount() == 3,
+                result = interact(world, player, InteractionHand.MAIN_HAND, hit);
+                require(result.consumesAction() && player.held.getCount() == 3,
                         "Creative placement consumed a piece");
-                if (sneak) require(world.getBlockState(owner) == original.with(Properties.LAYERS, 4),
+                if (sneak) require(world.getBlockState(owner) == original.setValue(BlockStateProperties.LAYERS, 4),
                         "Creative sneak click did not thicken the target");
                 controls++;
             }
-            player.abilities.creativeMode = false;
+            player.abilities.instabuild = false;
             controls += verifySneakTargets(world, player, owner, original);
         }
         for (Block block : blocks) {
             reset(world);
-            BlockState picked = block.getDefaultState().with(Properties.LAYERS, 5).with(Properties.WATERLOGGED, true);
+            BlockState picked = block.defaultBlockState().setValue(BlockStateProperties.LAYERS, 5).setValue(BlockStateProperties.WATERLOGGED, true);
             if (block instanceof LayerMultifaceBlock) {
-                picked = picked.with(LayerMultifaceBlock.NORTH, true).with(LayerMultifaceBlock.EAST, true);
+                picked = picked.setValue(LayerMultifaceBlock.NORTH, true).setValue(LayerMultifaceBlock.EAST, true);
             } else if (block instanceof LayerBlock) {
-                picked = picked.with(LayerBlock.TOP, true);
+                picked = picked.setValue(LayerBlock.TOP, true);
             } else if (block instanceof PostBlock) {
-                picked = picked.with(PostBlock.AXIS, PostBlock.AxisMode.HORIZONTAL_X);
+                picked = picked.setValue(PostBlock.AXIS, PostBlock.AxisMode.HORIZONTAL_X);
             } else {
-                picked = picked.with(Properties.HORIZONTAL_FACING, Direction.WEST);
-                if (block instanceof HorizontalSliceBlock) picked = picked.with(HorizontalSliceBlock.TOP, true);
+                picked = picked.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST);
+                if (block instanceof HorizontalSliceBlock) picked = picked.setValue(HorizontalSliceBlock.TOP, true);
             }
             ItemStack plain = PickedBlockProperties.stackFor(world, owner, picked, false);
-            require(plain.isOf(block.asItem()) && !plain.contains(net.minecraft.component.DataComponentTypes.BLOCK_STATE), "Plain pick retained layer settings");
+            require(plain.is(block.asItem()) && !plain.has(net.minecraft.core.component.DataComponents.BLOCK_STATE), "Plain pick retained layer settings");
             player.held = PickedBlockProperties.stackFor(world, owner, picked, true);
             player.sneaking = false;
-            player.abilities.creativeMode = true;
-            world.states.put(owner, Blocks.STONE.getDefaultState());
-            var use = new ItemUsageContext(world, player, Hand.MAIN_HAND, player.held, hit(owner, Direction.UP));
-            require(((BlockItem) block.asItem()).useOnBlock(use).isAccepted() && world.getBlockState(owner.up()) == picked,
+            player.abilities.instabuild = true;
+            world.states.put(owner, Blocks.STONE.defaultBlockState());
+            var use = new UseOnContext(player, InteractionHand.MAIN_HAND, hit(owner, Direction.UP));
+            require(((BlockItem) block.asItem()).useOn(use).consumesAction() && world.getBlockState(owner.above()) == picked,
                     "Property pick lost layer settings on fresh placement: " + picked);
-            BlockState target = block.getDefaultState().with(Properties.LAYERS, 3);
-            if (block instanceof LayerMultifaceBlock) target = target.with(LayerMultifaceBlock.DOWN, true);
-            world.states.put(owner.up(), target);
-            var existingHit = hit(owner.up(), Direction.UP);
+            BlockState target = block.defaultBlockState().setValue(BlockStateProperties.LAYERS, 3);
+            if (block instanceof LayerMultifaceBlock) target = target.setValue(LayerMultifaceBlock.DOWN, true);
+            world.states.put(owner.above(), target);
+            var existingHit = hit(owner.above(), Direction.UP);
             player.sneaking = true;
-            ActionResult added = interact(world, player, Hand.MAIN_HAND, existingHit);
-            require(added.isAccepted() && world.getBlockState(owner.up()) == target.with(Properties.LAYERS, 4),
+            InteractionResult added = interact(world, player, InteractionHand.MAIN_HAND, existingHit);
+            require(added.consumesAction() && world.getBlockState(owner.above()) == target.setValue(BlockStateProperties.LAYERS, 4),
                     "Property pick replaced the destination settings while thickening an existing piece: " + target);
             if (block instanceof LayerMultifaceBlock) {
                 player.sneaking = false;
                 // Click the neighbouring support, at a corner. The new veneer covers its touching face.
                 for (Direction face : Direction.values()) {
                     reset(world);
-                    var existing = block.getDefaultState().with(Properties.LAYERS, 6)
-                            .with(faceProperty(face), true).with(Properties.WATERLOGGED, true);
-                    var layerPos = owner.offset(face);
-                    world.states.put(owner, Blocks.STONE.getDefaultState());
+                    var existing = block.defaultBlockState().setValue(BlockStateProperties.LAYERS, 6)
+                            .setValue(faceProperty(face), true).setValue(BlockStateProperties.WATERLOGGED, true);
+                    var layerPos = owner.relative(face);
+                    world.states.put(owner, Blocks.STONE.defaultBlockState());
                     world.states.put(layerPos, existing);
                     var supportHit = new BlockHitResult(corner(owner, face), face, owner, false);
-                    require(interact(world, player, Hand.MAIN_HAND, supportHit).isAccepted()
-                                    && world.getBlockState(layerPos) == existing.with(faceProperty(face.getOpposite()), true)
+                    require(interact(world, player, InteractionHand.MAIN_HAND, supportHit).consumesAction()
+                                    && world.getBlockState(layerPos) == existing.setValue(faceProperty(face.getOpposite()), true)
                                     && world.writes.equals(java.util.Set.of(layerPos)),
                             "A copied multiface piece changed the wrong face at a support edge: " + face);
                     controls++;
                 }
             }
-            player.abilities.creativeMode = false;
+            player.abilities.instabuild = false;
             controls += 3;
         }
         int copiedFaces = 0;
         for (Block block : blocks) {
-            for (BlockState source : block.getStateManager().getStates()) {
-                if (source.get(Properties.LAYERS) != 2 || source.get(Properties.WATERLOGGED)) continue;
+            for (BlockState source : block.getStateDefinition().getPossibleStates()) {
+                if (source.getValue(BlockStateProperties.LAYERS) != 2 || source.getValue(BlockStateProperties.WATERLOGGED)) continue;
                 if (block instanceof LayerMultifaceBlock && source.getCollisionShape(world, owner).isEmpty()) continue;
                 for (Direction clickedFace : Direction.values()) {
                     reset(world);
-                    BlockPos original = owner.add(4, 0, 0);
+                    BlockPos original = owner.offset(4, 0, 0);
                     world.states.put(original, source);
-                    world.states.put(owner, Blocks.STONE.getDefaultState());
+                    world.states.put(owner, Blocks.STONE.defaultBlockState());
                     player.sneaking = false;
-                    player.abilities.creativeMode = true;
+                    player.abilities.instabuild = true;
                     player.held = ErydonBlockPick.pick(world, original, world.getBlockState(original), true);
-                    require(interact(world, player, Hand.MAIN_HAND, hit(owner, clickedFace)).isAccepted()
-                                    && world.getBlockState(owner.offset(clickedFace)) == source,
+                    require(interact(world, player, InteractionHand.MAIN_HAND, hit(owner, clickedFace)).consumesAction()
+                                    && world.getBlockState(owner.relative(clickedFace)) == source,
                             "Configured layer changed facing after placement on " + clickedFace + ": " + source);
                     copiedFaces++;
                 }
             }
         }
-        player.abilities.creativeMode = false;
+        player.abilities.instabuild = false;
         // Ordinary clicks retain the horizontal layer item's ceiling shortcut.
         LayerBlock layer = (LayerBlock) blocks.get(3);
         reset(world);
         player.sneaking = false;
         player.held = new ItemStack(layer.asItem(), 3);
-        world.states.put(owner, Blocks.STONE.getDefaultState());
-        BlockState below = layer.getDefaultState().with(Properties.LAYERS, 3);
-        world.states.put(owner.down(), below);
-        require(interact(world, player, Hand.MAIN_HAND, hit(owner, Direction.DOWN)).isAccepted()
-                        && world.getBlockState(owner.down()) == below.with(Properties.LAYERS, 4)
-                        && world.writes.equals(java.util.Set.of(owner.down())) && player.held.getCount() == 2,
+        world.states.put(owner, Blocks.STONE.defaultBlockState());
+        BlockState below = layer.defaultBlockState().setValue(BlockStateProperties.LAYERS, 3);
+        world.states.put(owner.below(), below);
+        require(interact(world, player, InteractionHand.MAIN_HAND, hit(owner, Direction.DOWN)).consumesAction()
+                        && world.getBlockState(owner.below()) == below.setValue(BlockStateProperties.LAYERS, 4)
+                        && world.writes.equals(java.util.Set.of(owner.below())) && player.held.getCount() == 2,
                 "Ordinary underside placement lost the existing stack below the ceiling");
         controls++;
         System.out.println("ERYDON_LAYER_PLACEMENT_OK: paidPlacements=" + placements + " adjacent=" + adjacent
@@ -289,32 +291,32 @@ public final class LayerPlacementLaunchChecks {
     }
 
     private static BlockHitResult hit(BlockPos owner, Direction side) {
-        Vec3d point = Vec3d.ofCenter(owner).add(side.getOffsetX() * .5, side.getOffsetY() * .5, side.getOffsetZ() * .5);
+        Vec3 point = Vec3.atCenterOf(owner).add(side.getStepX() * .5, side.getStepY() * .5, side.getStepZ() * .5);
         return new BlockHitResult(point, side, owner, false);
     }
 
     private static BlockHitResult hitPieceSurface(BlockState state, BlockPos owner, Direction side) {
-        var outline = state.getOutlineShape(EmptyBlockView.INSTANCE, owner);
-        Vec3d centre = outline.getBoundingBox().offset(owner).getCenter();
-        var hit = outline.raycast(centre.add(Vec3d.of(side.getVector()).multiply(2)), centre, owner);
-        require(hit != null && hit.getSide() == side, "Could not target the " + side + " face of " + state);
+        var outline = state.getShape(EmptyBlockGetter.INSTANCE, owner);
+        Vec3 centre = outline.bounds().move(owner).getCenter();
+        var hit = outline.clip(centre.add(Vec3.atLowerCornerOf(side.getUnitVec3i()).scale(2)), centre, owner);
+        require(hit != null && hit.getDirection() == side, "Could not target the " + side + " face of " + state);
         return hit;
     }
 
-    private static Vec3d corner(BlockPos owner, Direction side) {
-        return Vec3d.of(owner).add(side == Direction.WEST ? 0 : 1, side == Direction.DOWN ? 0 : 1,
+    private static Vec3 corner(BlockPos owner, Direction side) {
+        return Vec3.atLowerCornerOf(owner).add(side == Direction.WEST ? 0 : 1, side == Direction.DOWN ? 0 : 1,
                 side == Direction.NORTH ? 0 : 1);
     }
 
-    private static ActionResult interact(CorniceAssemblyLaunchChecks.MemoryWorld world, TestPlayer player,
-                                         Hand hand, BlockHitResult hit) {
+    private static InteractionResult interact(CorniceAssemblyLaunchChecks.MemoryWorld world, TestPlayer player,
+                                         InteractionHand hand, BlockHitResult hit) {
         // Vanilla bypasses the target's onUse when sneaking with an item in hand.
         if (!player.sneaking) {
-            ActionResult result = world.getBlockState(hit.getBlockPos()).onUseWithItem(player.getStackInHand(hand), world, player, hand, hit).toActionResult();
-            if (result.isAccepted()) return result;
+            InteractionResult result = world.getBlockState(hit.getBlockPos()).useItemOn(player.getItemInHand(hand), world, player, hand, hit);
+            if (result.consumesAction()) return result;
         }
-        ItemStack held = player.getStackInHand(hand);
-        return held.getItem().useOnBlock(new ItemUsageContext(world, player, hand, held, hit));
+        ItemStack held = player.getItemInHand(hand);
+        return held.getItem().useOn(new UseOnContext(player, hand, hit));
     }
 
     private static boolean stacksOnOrdinaryClick(BlockState source, Direction side) {
@@ -322,7 +324,7 @@ public final class LayerPlacementLaunchChecks {
         if (block instanceof LayerMultifaceBlock) return false;
         if (side.getAxis() == Direction.Axis.Y || block instanceof PostBlock) return true;
         return (block instanceof LayerVerticalBlock || block instanceof LayerVerticalTranslucentBlock)
-                && source.get(Properties.HORIZONTAL_FACING) == side.getOpposite();
+                && source.getValue(BlockStateProperties.HORIZONTAL_FACING) == side.getOpposite();
     }
 
     private static int verifySneakTargets(CorniceAssemblyLaunchChecks.MemoryWorld world, TestPlayer player,
@@ -331,26 +333,26 @@ public final class LayerPlacementLaunchChecks {
         player.sneaking = true;
         for (Direction side : Direction.values()) {
             // An edge shared by three faces and a recessed hit such as the multiface targeting post.
-            Vec3d inside = Vec3d.ofCenter(owner).add(Vec3d.of(side.getVector()).multiply(.125));
-            for (Vec3d point : List.of(corner(owner, side), inside)) {
+            Vec3 inside = Vec3.atCenterOf(owner).add(Vec3.atLowerCornerOf(side.getUnitVec3i()).scale(.125));
+            for (Vec3 point : List.of(corner(owner, side), inside)) {
                 reset(world);
                 world.states.put(owner, source);
-                world.states.put(owner.offset(side), Blocks.STONE.getDefaultState());
+                world.states.put(owner.relative(side), Blocks.STONE.defaultBlockState());
                 player.held = new ItemStack(Blocks.DIRT, 3);
                 player.offHand = new ItemStack(source.getBlock(), 3);
                 var hit = new BlockHitResult(point, side, owner, false);
-                require(interact(world, player, Hand.OFF_HAND, hit).isAccepted()
-                                && world.getBlockState(owner) == source.with(Properties.LAYERS, 4)
+                require(interact(world, player, InteractionHand.OFF_HAND, hit).consumesAction()
+                                && world.getBlockState(owner) == source.setValue(BlockStateProperties.LAYERS, 4)
                                 && world.writes.equals(java.util.Set.of(owner))
                                 && player.held.getCount() == 3 && player.offHand.getCount() == 2,
                         "Offhand sneak edge or recessed hit missed the layer: " + source + " " + hit);
                 checks++;
             }
             reset(world);
-            world.states.put(owner, Blocks.STONE.getDefaultState());
-            world.states.put(owner.offset(side), source);
+            world.states.put(owner, Blocks.STONE.defaultBlockState());
+            world.states.put(owner.relative(side), source);
             player.held = new ItemStack(source.getBlock(), 3);
-            require(!interact(world, player, Hand.MAIN_HAND, hit(owner, side)).isAccepted()
+            require(!interact(world, player, InteractionHand.MAIN_HAND, hit(owner, side)).consumesAction()
                             && world.writes.isEmpty() && player.held.getCount() == 3,
                     "Sneaking through a different target thickened a neighbouring layer: " + source + " " + side);
             checks++;
@@ -360,7 +362,7 @@ public final class LayerPlacementLaunchChecks {
     }
 
     private static boolean hasFace(BlockState state, Direction face) {
-        return state.get(faceProperty(face));
+        return state.getValue(faceProperty(face));
     }
 
     private static BooleanProperty faceProperty(Direction face) {
@@ -378,21 +380,24 @@ public final class LayerPlacementLaunchChecks {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static final class TestPlayer extends PlayerEntity {
-        World fixture;
+    private static final class TestPlayer extends Player {
+        Level fixture;
         ItemStack held;
         ItemStack offHand;
         boolean sneaking;
-        PlayerAbilities abilities;
-        private TestPlayer() { super(null, BlockPos.ORIGIN, 0, new GameProfile(java.util.UUID.randomUUID(), "fixture")); }
-        @Override public World getWorld() { return fixture; }
-        @Override public ItemStack getStackInHand(Hand hand) { return hand == Hand.MAIN_HAND ? held : offHand; }
-        @Override public ItemStack getMainHandStack() { return held; }
-        @Override public boolean isSneaking() { return sneaking; }
+        Abilities abilities;
+        private TestPlayer() { super(null, new GameProfile(java.util.UUID.randomUUID(), "fixture")); }
+        @Override public net.minecraft.world.level.GameType gameMode() {
+            return isCreative() ? net.minecraft.world.level.GameType.CREATIVE : net.minecraft.world.level.GameType.SURVIVAL;
+        }
+        @Override public Level level() { return fixture; }
+        @Override public ItemStack getItemInHand(InteractionHand hand) { return hand == InteractionHand.MAIN_HAND ? held : offHand; }
+        @Override public ItemStack getMainHandItem() { return held; }
+        @Override public boolean isShiftKeyDown() { return sneaking; }
         @Override public boolean isDescending() { return false; }
-        @Override public Direction getHorizontalFacing() { return Direction.NORTH; }
-        @Override public PlayerAbilities getAbilities() { return abilities; }
-        @Override public boolean isCreative() { return abilities.creativeMode; }
+        @Override public Direction getDirection() { return Direction.NORTH; }
+        @Override public Abilities getAbilities() { return abilities; }
+        @Override public boolean isCreative() { return abilities.instabuild; }
         @Override public boolean isSpectator() { return false; }
     }
 }

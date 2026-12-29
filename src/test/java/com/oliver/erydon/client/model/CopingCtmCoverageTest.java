@@ -2,8 +2,7 @@ package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonParser;
 import com.oliver.erydon.block.CopingDesign;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -24,7 +23,7 @@ class CopingCtmCoverageTest {
         assertEquals(270,ids.size());
         var byDesign=new java.util.EnumMap<CopingDesign,Integer>(CopingDesign.class);
         for(var element:ids) {
-            Identifier block=Identifier.of(element.getAsString());
+            Identifier block=Identifier.parse(element.getAsString());
             CopingDesign design=CopingDesign.fromBlockPath(block.getPath());
             assertNotNull(design,block.toString());
             byDesign.merge(design,1,Integer::sum);
@@ -37,7 +36,7 @@ class CopingCtmCoverageTest {
             Properties props=new Properties();
             try(var input=Files.newInputStream(file)) { props.load(input); }
             assertEquals(Set.of(block),SynapheiaManifest.parseBlocks(props.getProperty("matchBlocks")));
-            var rule=SynapheiaManifest.parseRule(Identifier.of("minecraft","synapheia/erydon/"+prefix+"/"+ruleFile),
+            var rule=SynapheiaManifest.parseRule(Identifier.fromNamespaceAndPath("minecraft","synapheia/erydon/"+prefix+"/"+ruleFile),
                     "native",props,Set.of(block));
             active.add(rule);
             assertEquals(36,rule.tiles().size());
@@ -48,24 +47,24 @@ class CopingCtmCoverageTest {
                 try(var input=Files.newInputStream(material)) { olderPack.load(input); }
                 assertEquals(olderPack.getProperty("tiles"),props.getProperty("tiles"),"Use the pack's existing tile paths");
                 // The active pack owns this path and explicitly contains only its older block.
-                Set<Identifier> olderBlocks=Set.of(Identifier.of("erydon",prefix+"_block"));
-                active.add(SynapheiaManifest.parseRule(Identifier.of("minecraft","synapheia/erydon/"+prefix+"/a_base.properties"),
+                Set<Identifier> olderBlocks=Set.of(Identifier.fromNamespaceAndPath("erydon",prefix+"_block"));
+                active.add(SynapheiaManifest.parseRule(Identifier.fromNamespaceAndPath("minecraft","synapheia/erydon/"+prefix+"/a_base.properties"),
                         "older-pack",olderPack,olderBlocks));
             }
         }
         for(CopingDesign design:CopingDesign.values()) assertEquals(135,byDesign.get(design),design.toString());
         var snapshot=SynapheiaService.publish(new SynapheiaManifest.Prepared(List.copyOf(active),"native, older-pack",0,540,0,0));
         for(var element:ids) {
-            Identifier id=Identifier.of(element.getAsString());
+            Identifier id=Identifier.parse(element.getAsString());
             assertNotNull(snapshot.planFor(id));
             assertTrue(snapshot.planFor(id).hasRepeat());
-            assertEquals(net.minecraft.util.math.Direction.UP,SynapheiaRepeatBakedModel.repeatProjectionFace(id,
-                    net.minecraft.util.math.Direction.NORTH,net.minecraft.util.math.Direction.SOUTH,
-                    CopingTexturePlane.tag(net.minecraft.util.math.Direction.UP)),"Stored texture plane was lost for "+id);
+            assertEquals(net.minecraft.core.Direction.UP,SynapheiaRepeatBakedModel.repeatProjectionFace(id,
+                    net.minecraft.core.Direction.NORTH,net.minecraft.core.Direction.SOUTH,
+                    CopingTexturePlane.tag(net.minecraft.core.Direction.UP)),"Stored texture plane was lost for "+id);
             for(var surface:com.oliver.erydon.block.CopingBlock.Surface.values())
-                for(var facing:net.minecraft.util.math.Direction.Type.HORIZONTAL)
-                    assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new ModelIdentifier(id,"facing="+facing.asString()+",surface="+surface.asString()+",offset=false,waterlogged=false")));
-            assertFalse(SynapheiaModelLoadingPlugin.ownsCtmModel(new ModelIdentifier(id,"inventory")));
+                for(var facing:net.minecraft.core.Direction.Plane.HORIZONTAL)
+                    assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(id,"facing="+facing.getSerializedName()+",surface="+surface.getSerializedName()+",offset=false,waterlogged=false")));
+            assertFalse(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(id,"inventory")));
         }
     }
 }

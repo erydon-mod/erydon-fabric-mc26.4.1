@@ -1,8 +1,8 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.SurroundBlock;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 public final class HorizontalUvLockAudit {
     private static final float EPSILON = 0.000001F;
@@ -109,14 +109,14 @@ public final class HorizontalUvLockAudit {
     }
 
     private static void assertTarget(String label, String namespace, String path, boolean expected) {
-        boolean actual = HorizontalUvLock.shouldProjectAtBake(Identifier.of(namespace, path));
+        boolean actual = HorizontalUvLock.shouldProjectAtBake(Identifier.fromNamespaceAndPath(namespace, path));
         if (actual != expected) {
             throw new AssertionError(label + " expected=" + expected + " actual=" + actual);
         }
     }
 
     private static void assertTextureTarget(String label, String namespace, String path, boolean expected) {
-        boolean actual = HorizontalUvLock.shouldLockTexture(Identifier.of(namespace, path));
+        boolean actual = HorizontalUvLock.shouldLockTexture(Identifier.fromNamespaceAndPath(namespace, path));
         if (actual != expected) {
             throw new AssertionError(label + " expected=" + expected + " actual=" + actual);
         }

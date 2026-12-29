@@ -9,9 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ColumnBlockTest {
     @Test
     void orientationCyclesBetweenExistingAppearanceAndFortyFiveDegrees() {
-        assertEquals("straight", ColumnBlock.Orientation.STRAIGHT.asString());
+        assertEquals("straight", ColumnBlock.Orientation.STRAIGHT.getSerializedName());
         assertEquals(0, ColumnBlock.Orientation.STRAIGHT.degrees());
-        assertEquals("diagonal", ColumnBlock.Orientation.DIAGONAL.asString());
+        assertEquals("diagonal", ColumnBlock.Orientation.DIAGONAL.getSerializedName());
         assertEquals(45, ColumnBlock.Orientation.STRAIGHT.next().degrees());
         assertEquals(ColumnBlock.Orientation.STRAIGHT, ColumnBlock.Orientation.DIAGONAL.next());
     }
@@ -40,7 +40,7 @@ class ColumnBlockTest {
 
     @Test
     void noneIsAStableCapitalPropertyValue() {
-        assertEquals("none", ColumnBlock.CapitalStyle.NONE.asString());
+        assertEquals("none", ColumnBlock.CapitalStyle.NONE.getSerializedName());
         assertFalse(ColumnBlock.CapitalStyle.NONE.hasCapital());
         assertTrue(ColumnBlock.CapitalStyle.GEORGIAN.hasCapital());
         assertTrue(ColumnBlock.CapitalStyle.GUILLOCHE.hasCapital());

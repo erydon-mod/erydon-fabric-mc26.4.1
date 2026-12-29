@@ -9,7 +9,7 @@ gradle.beforeProject { project ->
             def fixture = project.layout.buildDirectory.dir('gothic-column-probe')
             classpath = project.sourceSets.test.runtimeClasspath + project.files(fixture.map { it.dir('probe-mod') })
             mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotClient'
-            javaLauncher = project.javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+            javaLauncher = project.javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
             maxHeapSize = '2G'
             doFirst {
                 def root = fixture.get().asFile
@@ -24,7 +24,7 @@ gradle.beforeProject { project ->
                 // Preserve the actual game archive/classpath on Windows instead
                 // of Gradle's manifest-only classpath-shortening JAR.
                 def gameJar = classpath.files.find { candidate ->
-                    if (!candidate.name.startsWith('minecraft-merged-') || !candidate.name.endsWith('.jar')) return false
+                    if (!candidate.name.startsWith('minecraft-') || !candidate.name.endsWith('.jar')) return false
                     def archive = new java.util.jar.JarFile(candidate)
                     try { return archive.getEntry('net/minecraft/client/main/Main.class') != null }
                     finally { archive.close() }
@@ -37,8 +37,7 @@ gradle.beforeProject { project ->
                     classpath = project.files()
                     jvmArgs '@' + argumentFile.absolutePath
                 }
-                systemProperty 'fabric.remapClasspathFile', project.file('.gradle/loom-cache/remapClasspath.txt').absolutePath
-                args '--gameDir', root.absolutePath, '--version', '1.21.1', '--accessToken', '0'
+                args '--gameDir', root.absolutePath, '--version', '26.4.1', '--accessToken', '0'
             }
         }
     }

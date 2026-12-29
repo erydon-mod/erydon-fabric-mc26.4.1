@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.pom;
 
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
+import com.oliver.erydon.client.model.RenderContext;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** Transient state identity for the already-verified synchronous Sodium/Iris terrain encoder. */
 public final class CornicePartMaterialTransport {

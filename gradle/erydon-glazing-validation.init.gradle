@@ -10,7 +10,7 @@ gradle.beforeProject { project ->
             def fixture = project.layout.buildDirectory.dir('glazing-slope-probe')
             classpath = project.sourceSets.test.runtimeClasspath + project.files(fixture.map { it.dir('probe-mod') })
             mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotClient'
-            javaLauncher = project.javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+            javaLauncher = project.javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
             maxHeapSize = '3G'
             doFirst {
                 def root = fixture.get().asFile
@@ -23,8 +23,7 @@ gradle.beforeProject { project ->
                     environment: 'client', entrypoints: [preLaunch: ['com.oliver.erydon.client.model.GlazingSlopeReviewLaunchProbe']]
                 ])
                 systemProperty 'fabric.development', 'true'
-                systemProperty 'fabric.remapClasspathFile', project.file('.gradle/loom-cache/remapClasspath.txt').absolutePath
-                args '--gameDir', root.absolutePath, '--version', '1.21.1', '--accessToken', '0'
+                args '--gameDir', root.absolutePath, '--version', '26.4.1', '--accessToken', '0'
             }
         }
         project.tasks.register('verifyGlazingSlopesServer', JavaExec) {
@@ -34,7 +33,7 @@ gradle.beforeProject { project ->
             def fixture = project.layout.buildDirectory.dir('glazing-slope-server-probe')
             classpath = project.sourceSets.test.runtimeClasspath + project.files(fixture.map { it.dir('probe-mod') })
             mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotServer'
-            javaLauncher = project.javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+            javaLauncher = project.javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
             maxHeapSize = '1G'
             doFirst {
                 def root = fixture.get().asFile
@@ -47,7 +46,6 @@ gradle.beforeProject { project ->
                     environment: 'server', entrypoints: [preLaunch: ['com.oliver.erydon.block.GlazingSlopeServerLaunchProbe']]
                 ])
                 systemProperty 'fabric.development', 'true'
-                systemProperty 'fabric.remapClasspathFile', project.file('.gradle/loom-cache/remapClasspath.txt').absolutePath
             }
         }
     }

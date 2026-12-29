@@ -1,12 +1,12 @@
 package com.oliver.erydon.mixin.client;
 
-import net.minecraft.resource.LifecycledResourceManager;
-import net.minecraft.resource.ReloadableResourceManagerImpl;
+import net.minecraft.server.packs.resources.CloseableResourceManager;
+import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-@Mixin(ReloadableResourceManagerImpl.class)
+@Mixin(ReloadableResourceManager.class)
 public interface ActiveResourceManagerAccessor {
-    @Accessor("activeManager")
-    LifecycledResourceManager erydon$activeManager();
+    @Accessor("resources")
+    CloseableResourceManager erydon$activeManager();
 }

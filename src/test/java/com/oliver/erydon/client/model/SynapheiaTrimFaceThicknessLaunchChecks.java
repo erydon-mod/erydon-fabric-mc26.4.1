@@ -4,28 +4,23 @@ import com.google.gson.JsonParser;
 import com.oliver.erydon.block.LayerMultifaceBlock;
 import com.oliver.erydon.block.ShallowStairsBottomBlock;
 import com.oliver.erydon.block.ShallowStairsTopBlock;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -56,14 +51,12 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
 
     static void run() throws Exception {
         thresholdCases();
-        if (RendererAccess.INSTANCE.getRenderer() == null) {
-            RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
-        }
+        SynapheiaLaunchFixtures.renderer();
         try (Harness harness = new Harness()) {
             for (String metal : List.of("bronze", "silver")) {
                 Family family = family(metal);
                 BufferedImage[] masks = readMasks(metal);
-                for (Direction facing : Direction.Type.HORIZONTAL) {
+                for (Direction facing : Direction.Plane.HORIZONTAL) {
                     BlockState standard = state(family.stair, facing),
                             lower = state(family.lower, facing),
                             upper = state(family.upper, facing);
@@ -84,7 +77,7 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
                     completeFace(harness, family, standard, Direction.DOWN,
                             List.of(new Patch(Direction.DOWN, 0, 0, 1, 0, 1)), masks,
                             "standard full underside");
-                    BlockState inverted = standard.with(StairsBlock.HALF, BlockHalf.TOP);
+                    BlockState inverted = standard.setValue(StairBlock.HALF, Half.TOP);
                     completeFace(harness, family, inverted, Direction.UP,
                             List.of(new Patch(Direction.UP, 1, 0, 1, 0, 1)), masks,
                             "inverted standard full top");
@@ -145,7 +138,7 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
         var rule = family.rule();
         var renderer = harness.renderer(state, rule);
         var cache = new SynapheiaNeighbourCache(
-                pos -> pos.equals(BlockPos.ORIGIN) ? state : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+                pos -> pos.equals(BlockPos.ZERO) ? state : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
         Map<Object, Object> selected = new LinkedHashMap<>();
         List<PaintQuad> output = new ArrayList<>();
         double s0 = fragments.stream().mapToDouble(p -> p.s0).min().orElseThrow(),
@@ -161,11 +154,11 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
                         "A qualifying physical band retained a partial rectangular-cell frame: "
                                 + context + "/" + state + "/" + face);
             }
-            var builder = RendererAccess.INSTANCE.getRenderer().meshBuilder();
-            int emitted = (int) harness.emit.invoke(renderer, builder.getEmitter(), cache, selected,
-                    state, BlockPos.ORIGIN, harness.source(patch, rule));
+            var builder = Renderer.get().mutableMesh();
+            int emitted = (int) harness.emit.invoke(renderer, builder.emitter(), cache, selected,
+                    state, BlockPos.ZERO, harness.source(patch, rule));
             require(emitted > 0, "Qualified face lost its substrate: " + context);
-            builder.build().forEach(quad -> {
+            builder.forEach(quad -> {
                 double meanU = 0;
                 for (int v = 0; v < 4; v++) {
                     meanU += quad.u(v) / 4;
@@ -205,8 +198,8 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
     /** Two separated narrow veneers cannot qualify through their shared bounding box. */
     private static void narrowExternalFaces(Harness harness, Family family) throws Exception {
         for (int depth = 1; depth <= 3; depth++) {
-            BlockState state = family.layer.getDefaultState().with(LayerMultifaceBlock.LAYERS, depth)
-                    .with(LayerMultifaceBlock.NORTH, true).with(LayerMultifaceBlock.SOUTH, true);
+            BlockState state = family.layer.defaultBlockState().setValue(LayerMultifaceBlock.LAYERS, depth)
+                    .setValue(LayerMultifaceBlock.NORTH, true).setValue(LayerMultifaceBlock.SOUTH, true);
             for (Direction face : List.of(Direction.WEST, Direction.EAST)) {
                 for (Patch patch : List.of(new Patch(face, plane(face), 0, depth / 8.0, 0, 1),
                         new Patch(face, plane(face), 1 - depth / 8.0, 1, 0, 1))) {
@@ -215,17 +208,17 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
                     var rule = family.rule();
                     var renderer = harness.renderer(state, rule);
                     var cache = new SynapheiaNeighbourCache(
-                            pos -> pos.equals(BlockPos.ORIGIN) ? state : Blocks.AIR.getDefaultState(),
-                            BlockPos.ORIGIN);
+                            pos -> pos.equals(BlockPos.ZERO) ? state : Blocks.AIR.defaultBlockState(),
+                            BlockPos.ZERO);
                     Object selected = harness.select.invoke(renderer, cache, new LinkedHashMap<>(),
                             state, face, rule, patch.vertices());
                     require(value(selected, "trimSurface") == null,
                             "Separated narrow strips were promoted by a1x1 bounding box");
-                    var builder = RendererAccess.INSTANCE.getRenderer().meshBuilder();
-                    int emitted = (int) harness.emit.invoke(renderer, builder.getEmitter(), cache,
-                            new LinkedHashMap<>(), state, BlockPos.ORIGIN, harness.source(patch, rule));
+                    var builder = Renderer.get().mutableMesh();
+                    int emitted = (int) harness.emit.invoke(renderer, builder.emitter(), cache,
+                            new LinkedHashMap<>(), state, BlockPos.ZERO, harness.source(patch, rule));
                     final int[] quads = {0};
-                    builder.build().forEach(quad -> quads[0]++);
+                    builder.forEach(quad -> quads[0]++);
                     require(emitted > 0 && quads[0] > 0,
                             "A narrow outer strip was deleted as though it were an internal riser");
                     retainedNarrowFaces++;
@@ -238,8 +231,8 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
     private static void qualifyingVeneerFaces(Harness harness, Family family, BufferedImage[] masks) throws Exception {
         for (int layers : new int[]{4, 5}) {
             double depth = layers / 8.0;
-            BlockState state = family.layer.getDefaultState().with(LayerMultifaceBlock.LAYERS, layers)
-                    .with(LayerMultifaceBlock.NORTH, true);
+            BlockState state = family.layer.defaultBlockState().setValue(LayerMultifaceBlock.LAYERS, layers)
+                    .setValue(LayerMultifaceBlock.NORTH, true);
             for (Direction face : List.of(Direction.WEST, Direction.EAST)) {
                 completeFace(harness, family, state, face,
                         List.of(new Patch(face, plane(face), 0, depth, 0, 1)), masks,
@@ -262,18 +255,18 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
     private static void contextualRiser(Harness harness, Family family, BlockState lower,
                                        BlockState upper, Direction facing) throws Exception {
         Direction front = facing.getOpposite();
-        BlockPos previous = new BlockPos(front.getOffsetX(), -1, front.getOffsetZ());
-        var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ORIGIN) ? lower
-                : pos.equals(previous) ? upper : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+        BlockPos previous = new BlockPos(front.getStepX(), -1, front.getStepZ());
+        var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ZERO) ? lower
+                : pos.equals(previous) ? upper : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
         // Upper rear world[-.5,0] overlaps lower front[-.5,.25]; visible riser[0,.25] stays bare.
         Patch exposed = rect(front, 0, 1, 0, .25);
         var rule = family.rule();
         var renderer = harness.renderer(lower, rule);
-        var builder = RendererAccess.INSTANCE.getRenderer().meshBuilder();
-        harness.emit.invoke(renderer, builder.getEmitter(), cache, new LinkedHashMap<>(),
-                lower, BlockPos.ORIGIN, harness.source(exposed, rule));
+        var builder = Renderer.get().mutableMesh();
+        harness.emit.invoke(renderer, builder.emitter(), cache, new LinkedHashMap<>(),
+                lower, BlockPos.ZERO, harness.source(exposed, rule));
         final int[] quads = {0};
-        builder.build().forEach(quad -> quads[0]++);
+        builder.forEach(quad -> quads[0]++);
         require(quads[0] == 0,
                 "4/8 qualification restored an overlay/PBR mesh on the contextual quarter-step riser");
         bareFlightRisers++;
@@ -281,22 +274,22 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
 
     /** Half-edge junctions are sampled on both owners, away from ambiguity at a sprite corner. */
     private static void junctions(Harness harness, Family family, BufferedImage[] masks) throws Exception {
-        BlockState stair = state(family.stair, Direction.NORTH), cube = family.cube.getDefaultState();
+        BlockState stair = state(family.stair, Direction.NORTH), cube = family.cube.defaultBlockState();
         List<SceneOwner> fb1 = List.of(
                 new SceneOwner(new BlockPos(-1, 0, 0), cube, List.of(rect(Direction.SOUTH, 0, 1, 0, 1))),
-                new SceneOwner(BlockPos.ORIGIN, stair, List.of(rect(Direction.SOUTH, 0, 1, 0, .5))),
+                new SceneOwner(BlockPos.ZERO, stair, List.of(rect(Direction.SOUTH, 0, 1, 0, .5))),
                 new SceneOwner(new BlockPos(1, 0, 0), cube, List.of(rect(Direction.SOUTH, 0, 1, 0, 1))));
         List<SceneOwner> tj1 = List.of(
                 new SceneOwner(new BlockPos(-1, 0, 0), stair, List.of(new Patch(Direction.UP, 1, 0, 1, 0, .5))),
-                new SceneOwner(BlockPos.ORIGIN, cube, List.of(new Patch(Direction.UP, 1, 0, 1, 0, 1))),
+                new SceneOwner(BlockPos.ZERO, cube, List.of(new Patch(Direction.UP, 1, 0, 1, 0, 1))),
                 new SceneOwner(new BlockPos(1, 0, 0), stair, List.of(new Patch(Direction.UP, 1, 0, 1, 0, .5))));
         List<SceneOwner> fb2 = List.of(
-                new SceneOwner(BlockPos.ORIGIN, stair, List.of(
+                new SceneOwner(BlockPos.ZERO, stair, List.of(
                         new Patch(Direction.EAST, 1, 0, 1, 0, .5),
                         new Patch(Direction.EAST, 1, 0, .5, .5, 1))),
                 new SceneOwner(new BlockPos(0, 1, 0), cube, List.of(new Patch(Direction.EAST, 1, 0, 1, 0, 1))));
         List<SceneOwner> st2 = List.of(
-                new SceneOwner(BlockPos.ORIGIN, stair, List.of(new Patch(Direction.UP, 1, 0, 1, 0, .5))),
+                new SceneOwner(BlockPos.ZERO, stair, List.of(new Patch(Direction.UP, 1, 0, 1, 0, .5))),
                 new SceneOwner(new BlockPos(1, 0, 0), cube, List.of(new Patch(Direction.UP, 1, 0, 1, 0, 1))));
         for (int rotation = 0; rotation < 4; rotation++) {
             assertJunction(harness, family, masks, fb1, Direction.SOUTH, 1, rotation, "FB1 front", List.of(
@@ -386,11 +379,11 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
 
     private static List<SceneOwner> placedCornerScene(Family family, List<Patch> corner,
                                                      List<Patch> straight, List<Patch> cube) {
-        return List.of(new SceneOwner(BlockPos.ORIGIN,
-                        state(family.stair, Direction.WEST).with(StairsBlock.SHAPE, StairShape.OUTER_RIGHT), corner),
+        return List.of(new SceneOwner(BlockPos.ZERO,
+                        state(family.stair, Direction.WEST).setValue(StairBlock.SHAPE, StairsShape.OUTER_RIGHT), corner),
                 new SceneOwner(new BlockPos(-1, 0, 0),
-                        state(family.stair, Direction.NORTH).with(StairsBlock.SHAPE, StairShape.STRAIGHT), straight),
-                new SceneOwner(new BlockPos(0, 0, -1), family.cube.getDefaultState(), cube));
+                        state(family.stair, Direction.NORTH).setValue(StairBlock.SHAPE, StairsShape.STRAIGHT), straight),
+                new SceneOwner(new BlockPos(0, 0, -1), family.cube.defaultBlockState(), cube));
     }
 
     /** Fixture coordinates are tied to the real native JSON lineage, not collision shapes. */
@@ -404,7 +397,7 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
         Set<String> seen = new java.util.HashSet<>();
         while (!model.startsWith("minecraft:")) {
             require(seen.add(model), "Cyclic native stair model parent");
-            Identifier name = Identifier.of(model);
+            Identifier name = Identifier.parse(model);
             var child = JsonParser.parseString(Files.readString(assets.resolve(name.getNamespace()
                     + "/models/" + name.getPath() + ".json"))).getAsJsonObject();
             require(!child.has("elements") && child.has("parent"), "Native stair fixture acquired custom geometry");
@@ -431,14 +424,14 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
         for (SceneOwner owner : scene) {
             var renderer = harness.renderer(owner.state, rule);
             var cache = new SynapheiaNeighbourCache(pos -> scene.stream().filter(o -> o.pos.equals(pos))
-                    .findFirst().map(o -> o.state).orElse(Blocks.AIR.getDefaultState()), owner.pos);
+                    .findFirst().map(o -> o.state).orElse(Blocks.AIR.defaultBlockState()), owner.pos);
             Map<Object, Object> selected = new LinkedHashMap<>();
             for (Patch patch : owner.patches) {
-                var builder = RendererAccess.INSTANCE.getRenderer().meshBuilder();
-                int emitted = (int) harness.emit.invoke(renderer, builder.getEmitter(), cache, selected,
+                var builder = Renderer.get().mutableMesh();
+                int emitted = (int) harness.emit.invoke(renderer, builder.emitter(), cache, selected,
                         owner.state, owner.pos, harness.source(patch, rule));
                 require(emitted > 0, "A junction lost its source substrate: " + context);
-                builder.build().forEach(quad -> {
+                builder.forEach(quad -> {
                     double meanU = 0;
                     for (int v = 0; v < 4; v++) {
                         meanU += quad.u(v) / 4;
@@ -486,8 +479,8 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
             pos = new BlockPos(-pos.getZ(), pos.getY(), pos.getX());
         }
         BlockState state = owner.state;
-        if (state.contains(StairsBlock.FACING)) {
-            state = state.with(StairsBlock.FACING, rotate(state.get(StairsBlock.FACING), turns));
+        if (state.hasProperty(StairBlock.FACING)) {
+            state = state.setValue(StairBlock.FACING, rotate(state.getValue(StairBlock.FACING), turns));
         }
         return new SceneOwner(pos, state, owner.patches.stream().map(patch -> rotate(patch, turns)).toList());
     }
@@ -512,7 +505,7 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
 
     private static Direction rotate(Direction face, int turns) {
         for (int i = 0; i < turns && face.getAxis() != Direction.Axis.Y; i++) {
-            face = face.rotateYClockwise();
+            face = face.getClockWise();
         }
         return face;
     }
@@ -599,7 +592,7 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
     }
 
     private static double plane(Direction face) {
-        return face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+        return face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
     }
 
     private static Patch rect(Direction face, double s0, double s1, double t0, double t1) {
@@ -629,9 +622,9 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
 
     private record Family(String metal, Block stair, Block lower, Block upper, Block layer, Block cube) {
         SynapheiaManifest.Rule rule() {
-            return new SynapheiaManifest.Rule(Identifier.of("erydon", "trim_thickness_probe_" + metal),
+            return new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("erydon", "trim_thickness_probe_" + metal),
                     "fixture", SynapheiaManifest.Method.OVERLAY_CTM,
-                    IntStream.range(0, 47).mapToObj(i -> Identifier.of("minecraft",
+                    IntStream.range(0, 47).mapToObj(i -> Identifier.fromNamespaceAndPath("minecraft",
                             "optifine/ctm/overlay/trim/" + metal + "/" + i)).toList(),
                     Set.of(Direction.values()), Set.of(id(stair), id(lower), id(upper), id(layer), id(cube)),
                     Set.of(), SynapheiaManifest.OverlayShape.SOURCE,
@@ -648,31 +641,31 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
     }
 
     private static Block fixture(String path, String form) {
-        Identifier id = Identifier.of("erydon", path);
-        Block block = Registries.BLOCK.get(id);
+        Identifier id = Identifier.fromNamespaceAndPath("erydon", path);
+        Block block = BuiltInRegistries.BLOCK.getValue(id);
         if (block != Blocks.AIR) {
             return block;
         }
         block = switch (form) {
             case "lower" -> new ShallowStairsBottomBlock(
-                    Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE));
+                    Blocks.STONE.defaultBlockState(), SynapheiaLaunchFixtures.stone(id));
             case "upper" -> new ShallowStairsTopBlock(
-                    Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE));
-            case "layer" -> new LayerMultifaceBlock(Block.Settings.copy(Blocks.STONE));
-            case "cube" -> new Block(Block.Settings.copy(Blocks.STONE));
-            default -> new StairsBlock(Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE));
+                    Blocks.STONE.defaultBlockState(), SynapheiaLaunchFixtures.stone(id));
+            case "layer" -> new LayerMultifaceBlock(SynapheiaLaunchFixtures.stone(id));
+            case "cube" -> new Block(SynapheiaLaunchFixtures.stone(id));
+            default -> new StairBlock(Blocks.STONE.defaultBlockState(), SynapheiaLaunchFixtures.stone(id));
         };
-        Registry.register(Registries.BLOCK, id, block);
-        block.getStateManager().getStates().forEach(BlockState::initShapeCache);
+        Registry.register(BuiltInRegistries.BLOCK, id, block);
+        block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
         return block;
     }
 
     private static BlockState state(Block block, Direction facing) {
-        return block.getDefaultState().with(StairsBlock.FACING, facing).with(StairsBlock.HALF, BlockHalf.BOTTOM);
+        return block.defaultBlockState().setValue(StairBlock.FACING, facing).setValue(StairBlock.HALF, Half.BOTTOM);
     }
 
     private static Identifier id(Block block) {
-        return Registries.BLOCK.getId(block);
+        return BuiltInRegistries.BLOCK.getKey(block);
     }
 
     private static Object value(Object object, String name) throws Exception {
@@ -686,7 +679,7 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
         final Constructor<?> capture, overlay;
         final Method emit, select;
         final SpriteContents contents;
-        final List<Sprite> sprites;
+        final List<TextureAtlasSprite> sprites;
 
         Harness() throws Exception {
             current = SynapheiaService.class.getDeclaredField("current");
@@ -706,27 +699,27 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
             select = SynapheiaRepeatBakedModel.class.getDeclaredMethod("selectOverlay", SynapheiaNeighbourCache.class,
                     Map.class, BlockState.class, Direction.class, SynapheiaManifest.Rule.class, List.class);
             select.setAccessible(true);
-            contents = new SpriteContents(Identifier.of("erydon", "trim_thickness_probe"),
-                    new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE);
-            sprites = IntStream.range(0, 47).mapToObj(i -> (Sprite) new ProbeSprite(contents, i)).toList();
+            contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "trim_thickness_probe"),
+                    new FrameSize(16, 16), new NativeImage(16, 16, false));
+            sprites = IntStream.range(0, 47).mapToObj(i -> (TextureAtlasSprite) new ProbeSprite(contents, i)).toList();
         }
 
         SynapheiaRepeatBakedModel renderer(BlockState state, SynapheiaManifest.Rule rule) throws Exception {
-            Identifier id = Registries.BLOCK.getId(state.getBlock());
+            Identifier id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
             var plan = SynapheiaBlockPlan.compile(id, List.of(rule));
-            var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<Sprite>>()
+            var handles = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<TextureAtlasSprite>>()
                     .bind(rule, rule.tiles(), () -> sprites).build();
             var snapshot = new SynapheiaService.Snapshot(SynapheiaService.current().generation(),
                     Map.of(id, List.of(rule)), Map.of(id, plan), 0, 1, "fixture", handles);
             current.set(null, snapshot);
-            BakedModel model = (BakedModel) Proxy.newProxyInstance(BakedModel.class.getClassLoader(),
-                    new Class<?>[]{BakedModel.class}, (proxy, method, args) -> {
-                        if (method.getName().equals("getParticleSprite")) {
+            ErydonModel model = (ErydonModel) Proxy.newProxyInstance(ErydonModel.class.getClassLoader(),
+                    new Class<?>[]{ErydonModel.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("getParticleIcon")) {
                             return sprites.get(0);
                         }
                         throw new AssertionError("Unexpected baked-model call " + method);
                     });
-            return new SynapheiaRepeatBakedModel(model, new ModelIdentifier(id, ""), plan, snapshot);
+            return new SynapheiaRepeatBakedModel(model, new BlockModelId(id, ""), plan, snapshot);
         }
 
         Object source(Patch patch, SynapheiaManifest.Rule rule) throws Exception {
@@ -743,9 +736,9 @@ final class SynapheiaTrimFaceThicknessLaunchChecks {
         }
     }
 
-    private static final class ProbeSprite extends Sprite {
+    private static final class ProbeSprite extends TextureAtlasSprite {
         ProbeSprite(SpriteContents contents, int index) {
-            super(Identifier.of("erydon", "trim_thickness_probe_atlas"), contents, 16 * 47, 16, index * 16, 0);
+            super(Identifier.fromNamespaceAndPath("erydon", "trim_thickness_probe_atlas"), contents, 16 * 47, 16, index * 16, 0, 0);
         }
     }
 

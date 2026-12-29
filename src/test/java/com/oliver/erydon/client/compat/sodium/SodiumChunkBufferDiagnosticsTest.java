@@ -3,32 +3,24 @@ package com.oliver.erydon.client.compat.sodium;
 import com.oliver.erydon.mixin.ErydonMixinPlugin;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class SodiumChunkBufferDiagnosticsTest {
-    @Test void pinnedAllocationContractIsAcceptedAndOtherVersionsAreExcluded() {
-        assertTrue(SodiumChunkBufferDiagnostics.supported("0.6.13+mc1.21.1"));
+    @Test void currentAllocatorIsNotPatched() {
+        assertFalse(SodiumChunkBufferDiagnostics.supported("0.9.4+mc26.4.1"));
+        assertFalse(SodiumChunkBufferDiagnostics.supported("0.6.13+mc1.21.1"));
         for (String version : new String[]{"0.5.12+mc1.20.1", "0.5.13", "0.5.13+mc1.20.4", "0.6.0", ""}) {
             assertFalse(SodiumChunkBufferDiagnostics.supported(version), version);
         }
     }
 
     @Test void changedAllocatorLayoutIsExcludedBeforeMixinApplication() throws Exception {
-        for (int mutation = 0; mutation < 5; mutation++) {
-            ClassNode type = read();
-            MethodNode method = type.methods.stream().filter(m -> m.name.equals("reallocate")).findFirst().orElseThrow();
-            if (mutation == 0) type.name += "Changed";
-            if (mutation == 1) type.fields.stream().filter(f -> f.name.equals("vertexCount")).findFirst().orElseThrow().desc = "J";
-            if (mutation == 2) method.desc = "(J)V";
-            for (var instruction : method.instructions) {
-                if (mutation == 3 && instruction instanceof MethodInsnNode call && call.name.equals("memRealloc")) call.name = "differentAllocator";
-                if (mutation == 4 && instruction.getOpcode() == Opcodes.IMUL) method.instructions.set(instruction, new InsnNode(Opcodes.IADD));
-            }
-            assertFalse(SodiumChunkBufferDiagnostics.matchesAllocation(type), "Mutation " + mutation);
-        }
+        ClassNode type = read();
+        assertTrue(type.fields.stream().anyMatch(f -> f.name.equals("buffer")
+                && f.desc.equals("Ljava/lang/foreign/MemorySegment;")));
+        assertFalse(SodiumChunkBufferDiagnostics.matchesAllocation(type));
     }
 
     @Test void actualIntegerBytesAndMathematicalBytesDistinguishOverflowWithoutAllocatingBuffers() {

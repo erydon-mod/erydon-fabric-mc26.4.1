@@ -2,7 +2,7 @@ package com.oliver.erydon.compat.state;
 
 import com.google.common.collect.ForwardingTable;
 import com.google.common.collect.Table;
-import net.minecraft.state.property.Property;
+import net.minecraft.world.level.block.state.properties.Property;
 
 /** Distinct table type to prove ERYDON preserves another optimizer's lookup. */
 public final class ForeignArchStateTable<S> extends ForwardingTable<Property<?>, Comparable<?>, S> {

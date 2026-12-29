@@ -3,32 +3,32 @@ package com.oliver.erydon.block;
 import com.oliver.erydon.ErydonConfig;
 import com.oliver.erydon.ModBlocks;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.text.Text;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
-import net.minecraft.world.WorldView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -39,8 +39,8 @@ import java.util.Set;
 public final class LightPendantBlock extends Block implements ClusterRebuildableBlock, ConfigurableLuminance {
     public static final EnumProperty<LightBlock.Frame> FRAME = LightBlock.FRAME;
     public static final BooleanProperty LIT = LightBlock.LIT;
-    public static final EnumProperty<Body> BODY = EnumProperty.of("body", Body.class);
-    public static final EnumProperty<Part> PART = EnumProperty.of("part", Part.class);
+    public static final EnumProperty<Body> BODY = EnumProperty.create("body", Body.class);
+    public static final EnumProperty<Part> PART = EnumProperty.create("part", Part.class);
 
     private static final ThreadLocal<Boolean> REFLOWING = ThreadLocal.withInitial(() -> false);
 
@@ -48,20 +48,20 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
     private static final VoxelShape ROD_SHAPE = model("rod");
     private static final VoxelShape SMALL_BODY_SHAPE = model("small");
     private static final VoxelShape LARGE_BODY_SHAPE = model("large");
-    private static final VoxelShape SMALL_SINGLE_SHAPE = VoxelShapes.union(ROSE_SHAPE, SMALL_BODY_SHAPE);
-    private static final VoxelShape LARGE_SINGLE_SHAPE = VoxelShapes.union(ROSE_SHAPE, LARGE_BODY_SHAPE);
-    private static final VoxelShape TOP_SHAPE = VoxelShapes.union(ROSE_SHAPE, ROD_SHAPE);
+    private static final VoxelShape SMALL_SINGLE_SHAPE = Shapes.or(ROSE_SHAPE, SMALL_BODY_SHAPE);
+    private static final VoxelShape LARGE_SINGLE_SHAPE = Shapes.or(ROSE_SHAPE, LARGE_BODY_SHAPE);
+    private static final VoxelShape TOP_SHAPE = Shapes.or(ROSE_SHAPE, ROD_SHAPE);
     private static final VoxelShape[][] CULLING = cullingShapes();
 
     private static VoxelShape[][] cullingShapes() {
-        VoxelShape rose = Block.createCuboidShape(3, 14, 3, 13, 16, 13);
-        VoxelShape rod = Block.createCuboidShape(7.5, 0, 7.5, 8.5, 16, 8.5);
+        VoxelShape rose = Block.box(3, 14, 3, 13, 16, 13);
+        VoxelShape rod = Block.box(7.5, 0, 7.5, 8.5, 16, 8.5);
         VoxelShape[][] result = new VoxelShape[Body.values().length][Part.values().length];
         for (Body size : Body.values()) {
-            VoxelShape body = size == Body.LARGE ? Block.createCuboidShape(.5, 0, .5, 15.5, 13.5, 15.5)
-                    : Block.createCuboidShape(2, 0, 2, 14, 13, 14);
-            result[size.ordinal()][Part.SINGLE.ordinal()] = VoxelShapes.union(rose, body);
-            result[size.ordinal()][Part.TOP.ordinal()] = VoxelShapes.union(rose, rod);
+            VoxelShape body = size == Body.LARGE ? Block.box(.5, 0, .5, 15.5, 13.5, 15.5)
+                    : Block.box(2, 0, 2, 14, 13, 14);
+            result[size.ordinal()][Part.SINGLE.ordinal()] = Shapes.or(rose, body);
+            result[size.ordinal()][Part.TOP.ordinal()] = Shapes.or(rose, rod);
             result[size.ordinal()][Part.ROD.ordinal()] = rod;
             result[size.ordinal()][Part.BOTTOM.ordinal()] = body;
         }
@@ -72,18 +72,18 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
         return AuthoredModelShape.load("light/pendant/light_pendant_" + component, element -> true);
     }
 
-    public LightPendantBlock(Settings settings) {
-        super(settings);
-        this.setDefaultState(this.getStateManager().getDefaultState()
-                .with(FRAME, LightBlock.Frame.BRONZE)
-                .with(BODY, Body.SMALL)
-                .with(PART, Part.SINGLE)
-                .with(LIT, true));
+    public LightPendantBlock(Properties properties) {
+        super(properties);
+        this.registerDefaultState(this.getStateDefinition().any()
+                .setValue(FRAME, LightBlock.Frame.BRONZE)
+                .setValue(BODY, Body.SMALL)
+                .setValue(PART, Part.SINGLE)
+                .setValue(LIT, true));
     }
 
     public static int luminance(BlockState state) {
-        Part part = state.get(PART);
-        return state.get(LIT) && (part == Part.SINGLE || part == Part.BOTTOM)
+        Part part = state.getValue(PART);
+        return state.getValue(LIT) && (part == Part.SINGLE || part == Part.BOTTOM)
                 ? ErydonConfig.pendantLightLevel() : 0;
     }
 
@@ -93,115 +93,117 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FRAME, BODY, PART, LIT);
     }
 
     @Override
-    public @Nullable BlockState getPlacementState(ItemPlacementContext ctx) {
-        BlockState source = findPendantSource(ctx.getWorld(), ctx.getBlockPos());
+    public @Nullable BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        BlockState source = findPendantSource(ctx.getLevel(), ctx.getClickedPos());
 
-        LightBlock.Frame frame = source == null ? LightBlock.Frame.BRONZE : source.get(FRAME);
-        Body body = source == null ? Body.SMALL : source.get(BODY);
-        boolean lit = source == null || source.get(LIT);
+        LightBlock.Frame frame = source == null ? LightBlock.Frame.BRONZE : source.getValue(FRAME);
+        Body body = source == null ? Body.SMALL : source.getValue(BODY);
+        boolean lit = source == null || source.getValue(LIT);
 
-        BlockState placed = this.getDefaultState()
-                .with(FRAME, frame)
-                .with(BODY, body)
-                .with(LIT, lit);
+        BlockState placed = this.defaultBlockState()
+                .setValue(FRAME, frame)
+                .setValue(BODY, body)
+                .setValue(LIT, lit);
 
-        return placed.canPlaceAt(ctx.getWorld(), ctx.getBlockPos()) ? placed : null;
+        return placed.canSurvive(ctx.getLevel(), ctx.getClickedPos()) ? placed : null;
     }
 
     @Override
-    public void onPlaced(World world, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack itemStack) {
-        super.onPlaced(world, pos, state, placer, itemStack);
-        if (!world.isClient && !REFLOWING.get()) {
+    public void setPlacedBy(Level world, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack itemStack) {
+        super.setPlacedBy(world, pos, state, placer, itemStack);
+        if (!world.isClientSide() && !REFLOWING.get()) {
             reflowCluster(world, pos, state);
         }
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        if (!world.isClient && !REFLOWING.get() && !newState.isOf(this)) {
-            reflowCluster(world, pos.up());
-            reflowCluster(world, pos.down());
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        if (!world.isClientSide() && !REFLOWING.get() && !newState.is(this)) {
+            reflowCluster(world, pos.above());
+            reflowCluster(world, pos.below());
             cleanupUnsupportedHalosAround(world, pos);
         }
-        super.onStateReplaced(state, world, pos, newState, moved);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 
     @Override
-    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
-        super.onBlockAdded(state, world, pos, oldState, notify);
-        if (world.isClient || REFLOWING.get() || !oldState.isOf(this)) {
+    public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
+        super.onPlace(state, world, pos, oldState, notify);
+        if (world.isClientSide() || REFLOWING.get() || !oldState.is(this)) {
             return;
         }
 
-        boolean changed = state.get(FRAME) != oldState.get(FRAME)
-                || state.get(BODY) != oldState.get(BODY)
-                || state.get(PART) != oldState.get(PART)
-                || state.get(LIT) != oldState.get(LIT);
+        boolean changed = state.getValue(FRAME) != oldState.getValue(FRAME)
+                || state.getValue(BODY) != oldState.getValue(BODY)
+                || state.getValue(PART) != oldState.getValue(PART)
+                || state.getValue(LIT) != oldState.getValue(LIT);
         if (changed) {
             reflowCluster(world, pos, state);
         }
     }
 
     @Override
-    public boolean canPlaceAt(BlockState state, WorldView world, BlockPos pos) {
-        BlockPos supportPos = pos.up();
+    public boolean canSurvive(BlockState state, LevelReader world, BlockPos pos) {
+        BlockPos supportPos = pos.above();
         BlockState support = world.getBlockState(supportPos);
-        return support.isOf(this) || support.isSideSolidFullSquare(world, supportPos, Direction.DOWN);
+        return support.is(this) || support.isFaceSturdy(world, supportPos, Direction.DOWN);
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state, Direction direction, BlockState neighborState,
-                                                WorldAccess world, BlockPos pos, BlockPos neighborPos) {
-        if (direction == Direction.UP && !state.canPlaceAt(world, pos)) {
-            return net.minecraft.block.Blocks.AIR.getDefaultState();
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        if (direction == Direction.UP && !state.canSurvive(world, pos)) {
+            return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
         }
         return state;
     }
 
     @Override
-    public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos, PlayerEntity player, Hand hand, BlockHitResult hit) {
-        ItemStack held = player.getStackInHand(hand);
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        ItemStack held = player.getItemInHand(hand);
         var lightItem = asItem();
-        if (hand == Hand.MAIN_HAND && held.isEmpty() && player.getStackInHand(Hand.OFF_HAND).isOf(lightItem)) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        if (hand == InteractionHand.MAIN_HAND && held.isEmpty() && player.getItemInHand(InteractionHand.OFF_HAND).is(lightItem)) {
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
-        if (held.isOf(lightItem)) {
-            if (player.shouldCancelInteraction()) return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-            if (!world.isClient) resizeCluster(world, pos, player);
-            return ItemActionResult.SUCCESS;
+        if (held.is(lightItem)) {
+            if (player.isSecondaryUseActive()) return InteractionResult.TRY_WITH_EMPTY_HAND;
+            if (!world.isClientSide()) resizeCluster(world, pos, player);
+            return InteractionResult.SUCCESS;
         }
 
-        if (held.isOf(Items.DEBUG_STICK)) {
-            if (!player.isSneaking()
-                    && state.get(BODY) == Body.SMALL
+        if (held.is(Items.DEBUG_STICK)) {
+            if (!player.isShiftKeyDown()
+                    && state.getValue(BODY) == Body.SMALL
                     && isDebugBodySelected(held, state)
                     && !checkLargeBodyClearance(world, findClusterBottom(world, pos), player)) {
-                return ItemActionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
-        if (!hit.getSide().getAxis().isHorizontal()) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        if (!hit.getDirection().getAxis().isHorizontal()) {
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
-        if (world.isClient) {
-            return ItemActionResult.SUCCESS;
+        if (world.isClientSide()) {
+            return InteractionResult.SUCCESS;
         }
 
-        reflowCluster(world, pos, state.with(LIT, !state.get(LIT)));
-        return ItemActionResult.SUCCESS;
+        reflowCluster(world, pos, state.setValue(LIT, !state.getValue(LIT)));
+        return InteractionResult.SUCCESS;
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        boolean large = state.get(BODY) == Body.LARGE;
-        return switch (state.get(PART)) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        boolean large = state.getValue(BODY) == Body.LARGE;
+        return switch (state.getValue(PART)) {
             case SINGLE -> large ? LARGE_SINGLE_SHAPE : SMALL_SINGLE_SHAPE;
             case TOP -> TOP_SHAPE;
             case ROD -> ROD_SHAPE;
@@ -210,23 +212,23 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return getOutlineShape(state, world, pos, context);
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return getShape(state, world, pos, context);
     }
 
-    @Override public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
-        return CULLING[state.get(BODY).ordinal()][state.get(PART).ordinal()];
-    }
-
-    @Override
-    public BlockRenderType getRenderType(BlockState state) {
-        return BlockRenderType.MODEL;
+    @Override public VoxelShape getOcclusionShape(BlockState state) {
+        return CULLING[state.getValue(BODY).ordinal()][state.getValue(PART).ordinal()];
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
+    }
+
+    @Override
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState anchor = world.getBlockState(seed);
-        if (!anchor.isOf(this)) {
+        if (!anchor.is(this)) {
             return ClusterRecalcResult.none();
         }
 
@@ -255,29 +257,29 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
         return new ClusterRecalcResult(positions, true);
     }
 
-    private void reflowCluster(World world, BlockPos seed) {
+    private void reflowCluster(Level world, BlockPos seed) {
         BlockState anchor = world.getBlockState(seed);
-        if (anchor.isOf(this)) {
+        if (anchor.is(this)) {
             reflowCluster(world, seed, anchor);
         }
     }
 
-    private void reflowCluster(World world, BlockPos seed, BlockState source) {
-        if (REFLOWING.get() || !source.isOf(this)) {
+    private void reflowCluster(Level world, BlockPos seed, BlockState source) {
+        if (REFLOWING.get() || !source.is(this)) {
             return;
         }
         reflowCluster(world, findClusterBottom(world, seed), findClusterTop(world, seed), source);
     }
 
-    private void resizeCluster(World world, BlockPos pos, PlayerEntity player) {
+    private void resizeCluster(Level world, BlockPos pos, Player player) {
         if (REFLOWING.get()) return;
         BlockPos bottom = findClusterBottom(world, pos);
         BlockState resized = world.getBlockState(bottom).cycle(BODY);
-        if (resized.get(BODY) == Body.LARGE && !checkLargeBodyClearance(world, bottom, player)) return;
+        if (resized.getValue(BODY) == Body.LARGE && !checkLargeBodyClearance(world, bottom, player)) return;
         reflowCluster(world, bottom, findClusterTop(world, pos), resized);
     }
 
-    private void reflowCluster(World world, BlockPos bottom, BlockPos top, BlockState source) {
+    private void reflowCluster(Level world, BlockPos bottom, BlockPos top, BlockState source) {
         int height = top.getY() - bottom.getY() + 1;
 
         REFLOWING.set(true);
@@ -285,20 +287,20 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
             for (int y = bottom.getY(); y <= top.getY(); y++) {
                 BlockPos currentPos = new BlockPos(bottom.getX(), y, bottom.getZ());
                 BlockState currentState = world.getBlockState(currentPos);
-                if (!currentState.isOf(this)) {
+                if (!currentState.is(this)) {
                     continue;
                 }
 
                 int indexFromBottom = y - bottom.getY();
                 BlockState updated = currentState
-                        .with(FRAME, source.get(FRAME))
-                        .with(BODY, source.get(BODY))
-                        .with(LIT, source.get(LIT))
-                        .with(PART, resolvePart(indexFromBottom, height));
+                        .setValue(FRAME, source.getValue(FRAME))
+                        .setValue(BODY, source.getValue(BODY))
+                        .setValue(LIT, source.getValue(LIT))
+                        .setValue(PART, resolvePart(indexFromBottom, height));
 
                 if (updated != currentState) {
-                    world.setBlockState(currentPos, updated,
-                            ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                    world.setBlock(currentPos, updated,
+                            ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
                 }
             }
         } finally {
@@ -308,30 +310,30 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
         syncHalosForCluster(world, bottom, top);
     }
 
-    private BlockPos findClusterBottom(WorldAccess world, BlockPos seed) {
+    private BlockPos findClusterBottom(LevelAccessor world, BlockPos seed) {
         BlockPos current = seed;
-        while (world.getBlockState(current.down()).isOf(this)) {
-            current = current.down();
+        while (world.getBlockState(current.below()).is(this)) {
+            current = current.below();
         }
         return current;
     }
 
-    private BlockPos findClusterTop(WorldAccess world, BlockPos seed) {
+    private BlockPos findClusterTop(LevelAccessor world, BlockPos seed) {
         BlockPos current = seed;
-        while (world.getBlockState(current.up()).isOf(this)) {
-            current = current.up();
+        while (world.getBlockState(current.above()).is(this)) {
+            current = current.above();
         }
         return current;
     }
 
     @Nullable
-    private static BlockState findPendantSource(WorldAccess world, BlockPos pos) {
-        BlockState above = world.getBlockState(pos.up());
+    private static BlockState findPendantSource(LevelAccessor world, BlockPos pos) {
+        BlockState above = world.getBlockState(pos.above());
         if (above.getBlock() instanceof LightPendantBlock) {
             return above;
         }
 
-        BlockState below = world.getBlockState(pos.down());
+        BlockState below = world.getBlockState(pos.below());
         if (below.getBlock() instanceof LightPendantBlock) {
             return below;
         }
@@ -352,28 +354,28 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
         return Part.ROD;
     }
 
-    private void syncHalosForCluster(World world, BlockPos bottom, BlockPos top) {
+    private void syncHalosForCluster(Level world, BlockPos bottom, BlockPos top) {
         for (int y = bottom.getY(); y <= top.getY(); y++) {
             BlockPos currentPos = new BlockPos(bottom.getX(), y, bottom.getZ());
             BlockState currentState = world.getBlockState(currentPos);
-            if (currentState.isOf(this)) {
+            if (currentState.is(this)) {
                 syncHaloForBlock(world, currentPos, currentState);
             }
         }
     }
 
-    private void syncHaloForBlock(World world, BlockPos center, BlockState state) {
+    private void syncHaloForBlock(Level world, BlockPos center, BlockState state) {
         boolean shouldHaveHalo = shouldHaveHalo(state);
 
         for (BlockPos haloPos : haloPositions(center)) {
             if (shouldHaveHalo) {
                 BlockState existing = world.getBlockState(haloPos);
-                if (existing.isOf(ModBlocks.LIGHT_PENDANT_HALO)) {
+                if (existing.is(ModBlocks.LIGHT_PENDANT_HALO)) {
                     continue;
                 }
-                if (existing.isAir() || existing.isReplaceable()) {
-                    world.setBlockState(haloPos, ModBlocks.LIGHT_PENDANT_HALO.getDefaultState(),
-                            ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                if (existing.isAir() || existing.canBeReplaced()) {
+                    world.setBlock(haloPos, ModBlocks.LIGHT_PENDANT_HALO.defaultBlockState(),
+                            ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
                 }
             } else {
                 removeUnsupportedHalo(world, haloPos);
@@ -381,28 +383,28 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
         }
     }
 
-    private static void cleanupUnsupportedHalosAround(World world, BlockPos center) {
+    private static void cleanupUnsupportedHalosAround(Level world, BlockPos center) {
         for (BlockPos haloPos : haloPositions(center)) {
             removeUnsupportedHalo(world, haloPos);
         }
     }
 
-    private static void removeUnsupportedHalo(World world, BlockPos haloPos) {
+    private static void removeUnsupportedHalo(Level world, BlockPos haloPos) {
         BlockState state = world.getBlockState(haloPos);
-        if (state.isOf(ModBlocks.LIGHT_PENDANT_HALO) && !isSupportedHalo(world, haloPos)) {
-            world.setBlockState(haloPos, net.minecraft.block.Blocks.AIR.getDefaultState(),
-                    ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+        if (state.is(ModBlocks.LIGHT_PENDANT_HALO) && !isSupportedHalo(world, haloPos)) {
+            world.setBlock(haloPos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
+                    ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
         }
     }
 
-    private static boolean isSupportedHalo(WorldAccess world, BlockPos haloPos) {
+    private static boolean isSupportedHalo(LevelAccessor world, BlockPos haloPos) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
 
-                BlockPos center = haloPos.add(dx, 0, dz);
+                BlockPos center = haloPos.offset(dx, 0, dz);
                 BlockState centerState = world.getBlockState(center);
                 if (centerState.getBlock() instanceof LightPendantBlock && shouldHaveHalo(centerState)) {
                     return true;
@@ -412,12 +414,12 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
         return false;
     }
 
-    private static boolean checkLargeBodyClearance(World world, BlockPos bodyPos, PlayerEntity player) {
+    private static boolean checkLargeBodyClearance(Level world, BlockPos bodyPos, Player player) {
         for (BlockPos haloPos : haloPositions(bodyPos)) {
             BlockState existing = world.getBlockState(haloPos);
-            if (!existing.isAir() && !existing.isReplaceable() && !existing.isOf(ModBlocks.LIGHT_PENDANT_HALO)) {
-                if (!world.isClient) {
-                    player.sendMessage(Text.literal("Pendant needs empty space around the lamp body before it can become large."), false);
+            if (!existing.isAir() && !existing.canBeReplaced() && !existing.is(ModBlocks.LIGHT_PENDANT_HALO)) {
+                if (!world.isClientSide()) {
+                    player.sendSystemMessage(Component.literal("Pendant needs empty space around the lamp body before it can become large."));
                 }
                 return false;
             }
@@ -432,18 +434,18 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                positions.add(center.add(dx, 0, dz));
+                positions.add(center.offset(dx, 0, dz));
             }
         }
         return positions;
     }
 
     private static boolean shouldHaveHalo(BlockState state) {
-        if (!state.get(LIT) || state.get(BODY) != Body.LARGE) {
+        if (!state.getValue(LIT) || state.getValue(BODY) != Body.LARGE) {
             return false;
         }
 
-        Part part = state.get(PART);
+        Part part = state.getValue(PART);
         return part == Part.SINGLE || part == Part.BOTTOM;
     }
 
@@ -452,7 +454,7 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
         return BODY.getName().equals(selectedProperty);
     }
 
-    public enum Body implements StringIdentifiable {
+    public enum Body implements StringRepresentable {
         SMALL("small"),
         LARGE("large");
 
@@ -463,12 +465,12 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return id;
         }
     }
 
-    public enum Part implements StringIdentifiable {
+    public enum Part implements StringRepresentable {
         SINGLE("single"),
         TOP("top"),
         ROD("rod"),
@@ -481,7 +483,7 @@ public final class LightPendantBlock extends Block implements ClusterRebuildable
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return id;
         }
     }

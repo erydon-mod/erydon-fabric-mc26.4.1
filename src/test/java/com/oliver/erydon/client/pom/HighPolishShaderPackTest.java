@@ -111,7 +111,7 @@ class HighPolishShaderPackTest {
         for (Path path : InstalledShaderTestSupport.shaderPaths()) {
             try (var zip = new ZipFile(path.toFile())) {
                 for (String dimension : List.of("world0", "world-1", "world1")) {
-                    String expanded = expand(zip, "shaders/" + dimension + "/shadow.vsh", 0)
+                    String expanded = inflate(zip, "shaders/" + dimension + "/shadow.vsh", 0)
                             .replaceAll("(?m)^([ \\t]*#define WORLD_SPACE_REFLECTIONS) -1", "$1 1")
                             .replaceAll("(?m)^([ \\t]*#define COLORED_LIGHTING) 0", "$1 128");
                     String source = JcppProcessor.glslPreprocessSource(expanded, List.of(
@@ -176,7 +176,7 @@ class HighPolishShaderPackTest {
                 InstalledShaderTestSupport.Options.DEFAULT, extraDefines);
     }
 
-    static String expand(ZipFile zip, String path, int depth) throws Exception {
+    static String inflate(ZipFile zip, String path, int depth) throws Exception {
         if (depth > 32) throw new IllegalStateException("Recursive shader include: " + path);
         var matcher = INCLUDE.matcher(read(zip, path));
         StringBuilder result = new StringBuilder();
@@ -184,7 +184,7 @@ class HighPolishShaderPackTest {
             String include = matcher.group(1);
             String child = include.startsWith("/") ? "shaders" + include
                     : path.substring(0, path.lastIndexOf('/') + 1) + include;
-            matcher.appendReplacement(result, java.util.regex.Matcher.quoteReplacement(expand(zip, child, depth + 1)));
+            matcher.appendReplacement(result, java.util.regex.Matcher.quoteReplacement(inflate(zip, child, depth + 1)));
         }
         return matcher.appendTail(result).toString();
     }

@@ -3,22 +3,19 @@ package com.oliver.erydon.block.entity;
 import com.oliver.erydon.block.CorniceAssembly;
 import com.oliver.erydon.block.CorniceBlock;
 import com.oliver.erydon.block.CoverBlock;
-import net.fabricmc.fabric.api.rendering.data.v1.RenderAttachmentBlockEntity;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtHelper;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.network.packet.s2c.play.BlockEntityUpdateS2CPacket;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.math.BlockPos;
+import com.oliver.erydon.state.StoredBlockState;
+import net.fabricmc.fabric.api.blockgetter.v2.RenderDataBlockEntity;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.core.BlockPos;
 
-import java.util.ArrayList;
 
 /** No ticker or per-frame renderer: chunks consume the immutable contents attachment. */
-public final class CorniceAssemblyBlockEntity extends BlockEntity implements RenderAttachmentBlockEntity {
+public final class CorniceAssemblyBlockEntity extends BlockEntity implements RenderDataBlockEntity {
+    private static final com.mojang.serialization.Codec<java.util.List<BlockState>> PARTS = StoredBlockState.CODEC.listOf();
     private volatile CorniceAssembly.Contents contents = CorniceAssembly.EMPTY;
     private volatile Snapshot snapshot;
     private record Snapshot(CorniceAssembly.Contents local, BlockState basis, CorniceAssembly.Contents world) { }
@@ -39,38 +36,33 @@ public final class CorniceAssemblyBlockEntity extends BlockEntity implements Ren
     }
 
     public void setContents(CorniceAssembly.Contents worldBasis) {
-        CorniceAssembly.Contents replacement = CorniceAssembly.toLocal(worldBasis, getCachedState());
+        CorniceAssembly.Contents replacement = CorniceAssembly.toLocal(worldBasis, getBlockState());
         if (replacement.equals(contents)) return;
         contents = replacement;
-        markDirty();
-        if (world != null) world.updateListeners(pos, getCachedState(), getCachedState(), Block.NOTIFY_LISTENERS);
+        setChanged();
+        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
 
-    @Override public Object getRenderAttachmentData() { return worldContents(getCachedState()); }
+    @Override public Object getRenderData() { return worldContents(getBlockState()); }
 
-    @Override protected void writeNbt(NbtCompound nbt, net.minecraft.registry.RegistryWrapper.WrapperLookup registries) {
-        super.writeNbt(nbt, registries);
-        nbt.putInt("Version", 1);
-        NbtList cornices = new NbtList();
-        for (BlockState part : contents.cornices()) cornices.add(NbtHelper.fromBlockState(part));
-        nbt.put("Cornices", cornices);
-        if (contents.cover() != null) nbt.put("Cover", NbtHelper.fromBlockState(contents.cover()));
+    @Override protected void saveAdditional(net.minecraft.world.level.storage.ValueOutput output) {
+        super.saveAdditional(output);
+        output.putInt("Version", 1);
+        output.store("Cornices", PARTS, contents.cornices());
+        if (contents.cover() != null) output.store("Cover", StoredBlockState.CODEC, contents.cover());
     }
 
-    @Override public void readNbt(NbtCompound nbt, net.minecraft.registry.RegistryWrapper.WrapperLookup registries) {
-        super.readNbt(nbt, registries);
-        ArrayList<BlockState> parts = new ArrayList<>();
-        NbtList list = nbt.getList("Cornices", NbtElement.COMPOUND_TYPE);
-        for (int index = 0; index < Math.min(list.size(), CorniceAssembly.MAX_CORNICES); index++) {
-            BlockState part = NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), list.getCompound(index));
-            if (part.getBlock() instanceof CorniceBlock) parts.add(part);
-        }
-        BlockState cover = nbt.contains("Cover", NbtElement.COMPOUND_TYPE)
-                ? NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), nbt.getCompound("Cover")) : null;
-        contents = new CorniceAssembly.Contents(parts, cover != null && cover.getBlock() instanceof CoverBlock ? cover : null);
-        if (world != null && world.isClient) CorniceAssembly.redraw(world, pos);
+    @Override protected void loadAdditional(net.minecraft.world.level.storage.ValueInput input) {
+        super.loadAdditional(input);
+        var parts = input.read("Cornices", PARTS).orElseGet(java.util.List::of).stream()
+                .limit(CorniceAssembly.MAX_CORNICES)
+                .filter(state -> state.getBlock() instanceof CorniceBlock).toList();
+        BlockState cover = input.read("Cover", StoredBlockState.CODEC)
+                .filter(state -> state.getBlock() instanceof CoverBlock).orElse(null);
+        contents = new CorniceAssembly.Contents(parts, cover);
+        if (level != null && level.isClientSide()) CorniceAssembly.redraw(level, worldPosition);
     }
 
-    @Override public BlockEntityUpdateS2CPacket toUpdatePacket() { return BlockEntityUpdateS2CPacket.create(this); }
-    @Override public NbtCompound toInitialChunkDataNbt(net.minecraft.registry.RegistryWrapper.WrapperLookup registries) { return createNbt(registries); }
+    @Override public ClientboundBlockEntityDataPacket getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
+    @Override public CompoundTag getUpdateTag(net.minecraft.core.HolderGetter.Provider registries) { return saveWithoutMetadata(registries); }
 }

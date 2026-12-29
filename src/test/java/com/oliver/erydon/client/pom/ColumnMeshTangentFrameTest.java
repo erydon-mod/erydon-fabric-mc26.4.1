@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.pom;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ColumnMeshTangentFrameTest {
     @Test void sixFlatWorldTexturePlanesKeepTheirKnownIrisAxisAndHandedness() {
         for(Direction face:Direction.values()) {
-            int normal=ColumnMeshNormalTransport.pack(face.getOffsetX(),face.getOffsetY(),face.getOffsetZ());
+            int normal=ColumnMeshNormalTransport.pack(face.getStepX(),face.getStepY(),face.getStepZ());
             int tangent=ColumnMeshTangentFrame.pack(face,normal);
             int[] expected=switch(face) {
                 case NORTH->new int[]{-127,0,0};case SOUTH,UP,DOWN->new int[]{127,0,0};
@@ -23,7 +23,7 @@ class ColumnMeshTangentFrameTest {
         double bound=Math.sqrt(3)/(127-Math.sqrt(3));
         int checked=0;
         for(Direction face:Direction.values())for(int i=-8;i<=8;i++)for(int j=-8;j<=8;j++) {
-            double x=face.getOffsetX(),y=face.getOffsetY(),z=face.getOffsetZ();
+            double x=face.getStepX(),y=face.getStepY(),z=face.getStepZ();
             if(face.getAxis()==Direction.Axis.Y){x+=i/12.;z+=j/12.;}
             else if(face.getAxis()==Direction.Axis.X){y+=i/12.;z+=j/12.;}
             else{x+=i/12.;y+=j/12.;}

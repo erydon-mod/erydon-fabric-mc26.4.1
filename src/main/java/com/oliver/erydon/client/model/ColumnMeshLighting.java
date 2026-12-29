@@ -3,15 +3,15 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.SlopeSteepBlock;
 import com.oliver.erydon.block.StoneLightOcclusion;
 import com.oliver.erydon.client.pom.ColumnMeshNormalTransport;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockRenderView;
-import net.minecraft.world.LightType;
-import net.minecraft.world.chunk.light.ChunkLightProvider;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.lighting.LightEngine;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,19 +28,19 @@ public final class ColumnMeshLighting {
     private ColumnMeshLighting() { }
 
     /** Returns the depth to restore in a finally block; null-world inventory/probe draws stay native. */
-    public static int push(BlockRenderView world, BlockPos pos) {
+    public static int push(BlockAndTintGetter world, BlockPos pos) {
         return push(world, pos, false, null);
     }
 
-    static int pushPlinth(BlockRenderView world, BlockPos pos) {
+    static int pushPlinth(BlockAndTintGetter world, BlockPos pos) {
         return push(world, pos, true, null);
     }
 
-    static int pushRoof(BlockRenderView world, BlockPos pos, BlockHalf half) {
-        return push(world, pos, false, half == BlockHalf.TOP ? Direction.DOWN : Direction.UP);
+    static int pushRoof(BlockAndTintGetter world, BlockPos pos, Half half) {
+        return push(world, pos, false, half == Half.TOP ? Direction.DOWN : Direction.UP);
     }
 
-    private static int push(BlockRenderView world, BlockPos pos, boolean plinth, Direction roofFace) {
+    private static int push(BlockAndTintGetter world, BlockPos pos, boolean plinth, Direction roofFace) {
         Stack stack = CURRENT.get();
         if ((world == null || pos == null) && (stack == null || stack.depth == 0)) return -1;
         if (stack == null) { stack = new Stack(); CURRENT.set(stack); }
@@ -141,7 +141,7 @@ public final class ColumnMeshLighting {
         if (frame.ownerEmissive()) return FULL_BRIGHT;
         double x = quad.x(vertex) - .5, z = quad.z(vertex) - .5;
         if (state.cap == Direction.UP || state.cap == Direction.DOWN) {
-            return frame.capLight(x, state.cap.getOffsetY(), z);
+            return frame.capLight(x, state.cap.getStepY(), z);
         }
         double y = quad.y(vertex) - .5;
         int ix = (int) Math.floor(x), iy = (int) Math.floor(y), iz = (int) Math.floor(z);
@@ -188,17 +188,17 @@ public final class ColumnMeshLighting {
         final byte[] capConnections = new byte[12];
         final int[] roofLights = new int[9];
         int validRoofLights;
-        final BlockPos.Mutable cursor = new BlockPos.Mutable();
-        final BlockPos.Mutable nextCursor = new BlockPos.Mutable();
+        final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        final BlockPos.MutableBlockPos nextCursor = new BlockPos.MutableBlockPos();
         final List<QuadState> quads = new ArrayList<>(1);
-        BlockRenderView world;
+        BlockAndTintGetter world;
         Direction roofFace;
         int x, y, z, validSamples, sampleCount, quadDepth, validCapStates, validCapConnections;
         boolean plinth, ownerChecked, ownerEmissive, roofChecked, roofExposed;
 
         boolean roofExposed() {
             if (!roofChecked) {
-                roofExposed = openRoofCell(0, roofFace.getOffsetY(), 0);
+                roofExposed = openRoofCell(0, roofFace.getStepY(), 0);
                 roofChecked = true;
             }
             return roofExposed;
@@ -208,14 +208,14 @@ public final class ColumnMeshLighting {
             BlockState neighbour = capState(dx, dy, dz);
             cursor.set(x + dx, y + dy, z + dz);
             // Light can reach a ramp from the side beneath a solid overhang.
-            return !neighbour.isOpaqueFullCube(world, cursor)
+            return !neighbour.isSolidRender()
                     && !StoneLightOcclusion.blocksFace(neighbour, roofFace.getOpposite());
         }
 
         boolean ownerEmissive() {
             if (!ownerChecked) {
                 cursor.set(x, y, z);
-                ownerEmissive = capState(0, 0, 0).hasEmissiveLighting(world, cursor);
+                ownerEmissive = capState(0, 0, 0).emissiveRendering();
                 ownerChecked = true;
             }
             return ownerEmissive;
@@ -242,7 +242,7 @@ public final class ColumnMeshLighting {
             int index = (sx + 1) * 3 + sz + 1;
             int bit = 1 << index;
             if ((validRoofLights & bit) == 0) {
-                int dy = roofFace.getOffsetY();
+                int dy = roofFace.getStepY();
                 // At a change of level, the next slope's exterior is in our own
                 // row. Both meshes must use that same connected set of samples.
                 if (SlopeLightSurface.reaches(capState(0, 0, 0), dy, sx, sz, -1)
@@ -309,15 +309,15 @@ public final class ColumnMeshLighting {
         }
 
         private boolean transmits(int dx, int dy, int dz, Direction face) {
-            int nextX = dx + face.getOffsetX();
-            int nextZ = dz + face.getOffsetZ();
+            int nextX = dx + face.getStepX();
+            int nextZ = dz + face.getStepZ();
             BlockState from = capState(dx, dy, dz);
             BlockState to = capState(nextX, dy, nextZ);
             if (from.isAir() && to.isAir()) return true;
             cursor.set(x + dx, y + dy, z + dz);
             nextCursor.set(x + nextX, y + dy, z + nextZ);
-            int opacity = Math.max(from.getOpacity(world, cursor), to.getOpacity(world, nextCursor));
-            return ChunkLightProvider.getRealisticOpacity(world, from, cursor, to, nextCursor, face, opacity) < 15;
+            int opacity = Math.max(from.getLightDampening(), to.getLightDampening());
+            return LightEngine.getLightDampeningInto(from, to, face, opacity) < 15;
         }
 
         private BlockState capState(int dx, int dy, int dz) {
@@ -336,8 +336,8 @@ public final class ColumnMeshLighting {
             if ((validSamples & bit) == 0) {
                 cursor.set(x + dx, y + dy, z + dz);
                 BlockState state = (validCapStates & bit) == 0 ? world.getBlockState(cursor) : capStates[index];
-                int block = Math.max(world.getLightLevel(LightType.BLOCK, cursor), state.getLuminance());
-                int sky = world.getLightLevel(LightType.SKY, cursor);
+                int block = Math.max(world.getBrightness(LightLayer.BLOCK, cursor), state.getLightEmission());
+                int sky = world.getBrightness(LightLayer.SKY, cursor);
                 samples[index] = Math.max(0, Math.min(15, block)) * 16 | (Math.max(0, Math.min(15, sky)) * 16 << 16);
                 validSamples |= bit;
                 sampleCount++;

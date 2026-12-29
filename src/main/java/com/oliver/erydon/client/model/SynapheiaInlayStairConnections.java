@@ -3,14 +3,14 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.ShallowStairsBlockBase;
 import com.oliver.erydon.block.ShallowStairsBottomBlock;
 import com.oliver.erydon.block.ShallowStairsTopBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.EmptyBlockView;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,23 +31,23 @@ final class SynapheiaInlayStairConnections {
     private SynapheiaInlayStairConnections() { }
 
     /** Straight complementary profiles overlap by a quarter block at each ascending step. */
-    static boolean joinsShallowFlight(BlockState source, BlockState neighbour, Direction offset, int dy,
+    static boolean joinsShallowFlight(BlockState source, BlockState neighbour, Direction relative, int dy,
                                       SynapheiaManifest.Rule rule) {
         boolean lower = source.getBlock() instanceof ShallowStairsBottomBlock;
         boolean upper = source.getBlock() instanceof ShallowStairsTopBlock;
         if ((!lower && !upper) || !SynapheiaMultifaceConnections.supportsInlayStair(neighbour)) return false;
-        Direction uphill = source.get(StairsBlock.FACING);
-        if (neighbour.get(StairsBlock.FACING) != uphill || source.get(StairsBlock.SHAPE) != StairShape.STRAIGHT
-                || neighbour.get(StairsBlock.SHAPE) != StairShape.STRAIGHT) return false;
+        Direction uphill = source.getValue(StairBlock.FACING);
+        if (neighbour.getValue(StairBlock.FACING) != uphill || source.getValue(StairBlock.SHAPE) != StairsShape.STRAIGHT
+                || neighbour.getValue(StairBlock.SHAPE) != StairsShape.STRAIGHT) return false;
         boolean complementary;
-        if (offset == uphill) {
+        if (relative == uphill) {
             complementary = lower ? dy == 0 && neighbour.getBlock() instanceof ShallowStairsTopBlock
                     : dy == 1 && neighbour.getBlock() instanceof ShallowStairsBottomBlock;
-        } else if (offset == uphill.getOpposite()) {
+        } else if (relative == uphill.getOpposite()) {
             complementary = upper ? dy == 0 && neighbour.getBlock() instanceof ShallowStairsBottomBlock
                     : dy == -1 && neighbour.getBlock() instanceof ShallowStairsTopBlock;
         } else return false;
-        return complementary && connects(rule, Registries.BLOCK.getId(source.getBlock()), neighbour);
+        return complementary && connects(rule, BuiltInRegistries.BLOCK.getKey(source.getBlock()), neighbour);
     }
 
     /** The downhill face between successive treads is a riser even at its owner's grid edge. */
@@ -55,15 +55,15 @@ final class SynapheiaInlayStairConnections {
                                        SynapheiaManifest.Rule rule, List<SpiralStairCtmGeometry.Vertex> vertices) {
         boolean upper = state.getBlock() instanceof ShallowStairsTopBlock;
         if ((!upper && !(state.getBlock() instanceof ShallowStairsBottomBlock)) || face == null
-                || state.get(StairsBlock.FACING).getOpposite() != face
+                || state.getValue(StairBlock.FACING).getOpposite() != face
                 || !SynapheiaMultifaceConnections.supportsInlayStair(state)) return false;
-        float boundary = face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+        float boundary = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
         for (var vertex : vertices) {
             float position = face.getAxis() == Direction.Axis.X ? vertex.x() : vertex.z();
             if (Math.abs(position - boundary) > EPS) return false;
         }
         int dy = upper ? 0 : -1;
-        return joinsShallowFlight(state, cache.get(face.getOffsetX(), dy, face.getOffsetZ()), face, dy, rule);
+        return joinsShallowFlight(state, cache.get(face.getStepX(), dy, face.getStepZ()), face, dy, rule);
     }
 
     static int mask(SynapheiaNeighbourCache cache, BlockState state, Direction face,
@@ -73,10 +73,10 @@ final class SynapheiaInlayStairConnections {
         // Some source-only callers deliberately query a whole face crossing cells.
         // Its established owner-local result is not an emitted texture-cell mask.
         if (cell == null) return legacyMask(cache, state, face, rule, source, slopes);
-        int cx = cell.offsetX(face), cy = cell.offsetY(face), cz = cell.offsetZ(face);
+        int cx = cell.getX(face), cy = cell.offsetY(face), cz = cell.getZ(face);
         Surface physical = withFace(source, face);
         Surface local = shifted(physical, -cx, -cy, -cz);
-        Identifier sourceId = Registries.BLOCK.getId(state.getBlock());
+        Identifier sourceId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         return SynapheiaSlopeConnections.mask(face, local, (dx, dy, dz, edge) -> {
             Edge physicalEdge = shifted(edge, cx, cy, cz);
             int tx = cx + dx, ty = cy + dy, tz = cz + dz;
@@ -157,11 +157,11 @@ final class SynapheiaInlayStairConnections {
     /** Both solids meet below a tread (above an underside), with a solid riser between them. */
     private static boolean riser(BlockState source, BlockState target, Direction face, Edge edge,
                                   float a, float b, int tx, int ty, int tz) {
-        boolean up = face == Direction.UP;
-        float common = up ? Math.min(a, b) - INSIDE : Math.max(a, b) + INSIDE;
+        boolean above = face == Direction.UP;
+        float common = above ? Math.min(a, b) - INSIDE : Math.max(a, b) + INSIDE;
         if (!solid(source, edge, common, 0, 0, 0, tx, tz, false)
                 || !solid(target, edge, common, tx, ty, tz, tx, tz, true)) return false;
-        boolean targetRiser = up ? b > a : b < a;
+        boolean targetRiser = above ? b > a : b < a;
         BlockState tall = targetRiser ? target : source;
         int ox = targetRiser ? tx : 0, oy = targetRiser ? ty : 0, oz = targetRiser ? tz : 0;
         var levels = new TreeSet<Float>();
@@ -196,11 +196,11 @@ final class SynapheiaInlayStairConnections {
                                    SynapheiaManifest.Rule rule, Edge edge,
                                    int ox, int oy, int oz, Direction face) {
         if (!rule.innerSeams()) return true;
-        float plane = face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+        float plane = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
         float owner = face.getAxis() == Direction.Axis.X ? ox : face.getAxis() == Direction.Axis.Y ? oy : oz;
         if (Math.abs(coordinate(edge.a(), face.getAxis()) - owner - plane) > .0006F
                 || Math.abs(coordinate(edge.b(), face.getAxis()) - owner - plane) > .0006F) return true;
-        int x = ox + face.getOffsetX(), y = oy + face.getOffsetY(), z = oz + face.getOffsetZ();
+        int x = ox + face.getStepX(), y = oy + face.getStepY(), z = oz + face.getStepZ();
         if (!inCache(x, y, z)) return false;
         BlockState cover = cache.get(x, y, z);
         if (!connects(rule, source, cover)) return true;
@@ -222,11 +222,11 @@ final class SynapheiaInlayStairConnections {
         float plane = coordinate(target.points[0], face.getAxis());
         for (Point p : target.points)
             if (Math.abs(coordinate(p, face.getAxis()) - plane) > EPS) return List.of(target);
-        int x = ox + face.getOffsetX(), z = oz + face.getOffsetZ();
+        int x = ox + face.getStepX(), z = oz + face.getStepZ();
         // Horizontal overhangs are absent from the authored stair family. For a
         // vertical face only the cell directly in front can contain a cover.
         if (face.getAxis() != Direction.Axis.Y) {
-            float boundary = face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+            float boundary = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
             if (Math.abs(plane - boundary) > .0006F) return List.of(target);
         }
         if (!inCache(x, 0, z)) return List.of();
@@ -235,7 +235,7 @@ final class SynapheiaInlayStairConnections {
             BlockState cover = cache.get(x, y, z);
             // An opaque neighbouring material can hide a matching target even
             // though it cannot itself continue this inlay's border.
-            if (!connects(rule, source, cover) && !cover.isOpaque()) continue;
+            if (!connects(rule, source, cover) && !cover.canOcclude()) continue;
             for (Surface part : surfaces(cover, slopes)) {
                 if (part.face != face.getOpposite()) continue;
                 boolean coplanar = true;
@@ -290,9 +290,9 @@ final class SynapheiaInlayStairConnections {
     private static List<Surface> surfaces(BlockState state,
             BiFunction<BlockState, ErydonSlopeModelClassifier.Family, List<Surface>> slopes) {
         if (SynapheiaMultifaceConnections.supports(state)) return SynapheiaMultifaceConnections.surfaces(state);
-        var family = ErydonSlopeModelClassifier.familyForId(Registries.BLOCK.getId(state.getBlock()));
+        var family = ErydonSlopeModelClassifier.familyForId(BuiltInRegistries.BLOCK.getKey(state.getBlock()));
         if (family != ErydonSlopeModelClassifier.Family.NONE) return slopes.apply(state, family);
-        if (!state.isFullCube(EmptyBlockView.INSTANCE, BlockPos.ORIGIN)) return List.of();
+        if (!state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) return List.of();
         return CUBE_FACES;
     }
 
@@ -303,7 +303,7 @@ final class SynapheiaInlayStairConnections {
     }
 
     private static boolean connects(SynapheiaManifest.Rule rule, Identifier source, BlockState target) {
-        return SynapheiaRepeatBakedModel.overlayBlocksConnect(rule, source, Registries.BLOCK.getId(target.getBlock()));
+        return SynapheiaRepeatBakedModel.overlayBlocksConnect(rule, source, BuiltInRegistries.BLOCK.getKey(target.getBlock()));
     }
 
     private static boolean differentTangentCell(Direction face, int cx, int cy, int cz, int tx, int ty, int tz) {

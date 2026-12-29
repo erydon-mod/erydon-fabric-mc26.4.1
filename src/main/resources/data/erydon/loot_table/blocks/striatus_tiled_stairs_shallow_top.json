@@ -9,11 +9,9 @@
           "name": "erydon:striatus_tiled_stairs_shallow_top"
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ]
 }

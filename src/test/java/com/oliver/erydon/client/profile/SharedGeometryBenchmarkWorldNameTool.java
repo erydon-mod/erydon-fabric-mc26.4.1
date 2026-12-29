@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.profile;
 
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 
 import java.io.InputStream;
@@ -37,11 +37,11 @@ public final class SharedGeometryBenchmarkWorldNameTool {
     }
 
     private static void rewriteLevelName(Path levelFile, String benchmarkName) throws Exception {
-        NbtCompound root;
+        CompoundTag root;
         try (InputStream input = Files.newInputStream(levelFile)) {
-            root = NbtIo.readCompressed(input, net.minecraft.nbt.NbtSizeTracker.ofUnlimitedBytes());
+            root = NbtIo.readCompressed(input, net.minecraft.nbt.NbtAccounter.unlimitedHeap());
         }
-        NbtCompound data = root.getCompound("Data");
+        CompoundTag data = root.getCompound("Data").orElseThrow();
         data.putString("LevelName", benchmarkName);
 
         Path temporaryFile = levelFile.resolveSibling(levelFile.getFileName() + ".tmp");
@@ -52,11 +52,11 @@ public final class SharedGeometryBenchmarkWorldNameTool {
     }
 
     private static void verifyLevelName(Path levelFile, String benchmarkName) throws Exception {
-        NbtCompound root;
+        CompoundTag root;
         try (InputStream input = Files.newInputStream(levelFile)) {
-            root = NbtIo.readCompressed(input, net.minecraft.nbt.NbtSizeTracker.ofUnlimitedBytes());
+            root = NbtIo.readCompressed(input, net.minecraft.nbt.NbtAccounter.unlimitedHeap());
         }
-        String actualName = root.getCompound("Data").getString("LevelName");
+        String actualName = root.getCompound("Data").orElseThrow().getString("LevelName").orElseThrow();
         if (!benchmarkName.equals(actualName)) {
             throw new IllegalStateException(
                     "Benchmark world name readback failed: expected '" + benchmarkName

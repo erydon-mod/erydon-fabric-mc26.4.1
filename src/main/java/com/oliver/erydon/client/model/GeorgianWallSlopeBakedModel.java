@@ -4,28 +4,23 @@ import com.oliver.erydon.block.GeorgianWallOblique;
 import com.oliver.erydon.block.GeorgianWallSlopeResolver;
 import com.oliver.erydon.block.GeorgianWallPierFooting;
 import com.oliver.erydon.block.GeorgianWallJunction;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.List;
 import java.util.function.Supplier;
 
-final class GeorgianWallSlopeBakedModel implements BakedModel, FabricBakedModel {
-    private final BakedModel wrapped;
+final class GeorgianWallSlopeBakedModel implements ErydonModel {
+    private final ErydonModel wrapped;
     private final GeorgianWallSlopeModelLoadingPlugin.PreparedModels models;
 
-    GeorgianWallSlopeBakedModel(BakedModel wrapped,
+    GeorgianWallSlopeBakedModel(ErydonModel wrapped,
                                 GeorgianWallSlopeModelLoadingPlugin.PreparedModels models) {
         this.wrapped = wrapped;
         this.models = models;
@@ -38,14 +33,14 @@ final class GeorgianWallSlopeBakedModel implements BakedModel, FabricBakedModel 
 
     @Override
     @SuppressWarnings("removal")
-    public void emitBlockQuads(BlockRenderView view,
+    public void emitBlockQuads(BlockAndTintGetter view,
                                BlockState state,
                                BlockPos pos,
-                               Supplier<Random> randomSupplier,
+                               Supplier<RandomSource> randomSupplier,
                                RenderContext context) {
         if (models.obliqueArms != null) {
             for (int bits = GeorgianWallOblique.visibleMask(view, pos, state); bits != 0; bits &= bits - 1) {
-                models.obliqueArms[Integer.numberOfTrailingZeros(bits)].emit(context, wrapped.getParticleSprite());
+                models.obliqueArms[Integer.numberOfTrailingZeros(bits)].emit(context, wrapped.getParticleIcon());
             }
         }
         GeorgianWallSlopeResolver.Mode mode = GeorgianWallSlopeResolver.resolve(view, state, pos);
@@ -55,20 +50,20 @@ final class GeorgianWallSlopeBakedModel implements BakedModel, FabricBakedModel 
             // Keep the active material and resource pack's particle sprite for every component.
             boolean pier = arms != 0 && GeorgianWallJunction.hasPier(state, mode);
             var footing = pier ? GeorgianWallPierFooting.at(view, pos, mode) : GeorgianWallPierFooting.FLAT;
-            if (emitResolved(mode, arms, joins.columns(), pier, footing, context, wrapped.getParticleSprite())) return;
+            if (emitResolved(mode, arms, joins.columns(), pier, footing, context, wrapped.getParticleIcon())) return;
         } else {
-            emitColumnEnds(GeorgianWallJunction.flatColumnEnds(view, pos, state), context, wrapped.getParticleSprite());
+            emitColumnEnds(GeorgianWallJunction.flatColumnEnds(view, pos, state), context, wrapped.getParticleIcon());
         }
         context.fallbackConsumer().accept(wrapped);
     }
 
     boolean emitResolved(GeorgianWallSlopeResolver.Mode mode, int arms, boolean pier,
-                         GeorgianWallPierFooting footing, RenderContext context, Sprite sprite) {
+                         GeorgianWallPierFooting footing, RenderContext context, TextureAtlasSprite sprite) {
         return emitResolved(mode, arms, 0, pier, footing, context, sprite);
     }
 
     boolean emitResolved(GeorgianWallSlopeResolver.Mode mode, int arms, int columns, boolean pier,
-                         GeorgianWallPierFooting footing, RenderContext context, Sprite sprite) {
+                         GeorgianWallPierFooting footing, RenderContext context, TextureAtlasSprite sprite) {
         boolean sharedLanding = mode.isJunction();
         GeorgianWallSlopeGeometry geometry = sharedLanding ? null : models.forMode(mode);
         if (!sharedLanding && geometry == null) return false;
@@ -86,7 +81,7 @@ final class GeorgianWallSlopeBakedModel implements BakedModel, FabricBakedModel 
         } else {
             if (!pier) models.post.emit(context, Direction.NORTH, sprite);
             if (sharedLanding) {
-                for (Direction outward : Direction.Type.HORIZONTAL) {
+                for (Direction outward : Direction.Plane.HORIZONTAL) {
                     GeorgianWallSlopeResolver.Mode flight = mode.flight(outward);
                     if (flight.isSlope()) emitEndpoint(flight, outward == flight.uphill(), arms & ~columns, context, sprite);
                 }
@@ -102,15 +97,15 @@ final class GeorgianWallSlopeBakedModel implements BakedModel, FabricBakedModel 
         return true;
     }
 
-    private void emitColumnEnds(int columns, RenderContext context, Sprite sprite) {
+    private void emitColumnEnds(int columns, RenderContext context, TextureAtlasSprite sprite) {
         if (models.columnEnd == null) return;
         for (int bits = columns; bits != 0; bits &= bits - 1) {
-            models.columnEnd.emit(context, Direction.fromHorizontal(Integer.numberOfTrailingZeros(bits)), sprite);
+            models.columnEnd.emit(context, Direction.from2DDataValue(Integer.numberOfTrailingZeros(bits)), sprite);
         }
     }
 
     private void emitEndpoint(GeorgianWallSlopeResolver.Mode mode, boolean rising, int arms,
-                              RenderContext context, Sprite sprite) {
+                              RenderContext context, TextureAtlasSprite sprite) {
         models.inclineArm(mode, rising).emit(context, mode.uphill(), sprite);
         if (GeorgianWallJunction.hasShallowLandingFiller(mode, arms)) {
             models.landingFiller.emit(context, mode.uphill(), sprite);
@@ -118,8 +113,8 @@ final class GeorgianWallSlopeBakedModel implements BakedModel, FabricBakedModel 
     }
 
     private static void emitLevelArms(int arms, GeorgianWallSlopeGeometry sideArm,
-                                      GeorgianWallSlopeGeometry diagonalArm, RenderContext context, Sprite sprite) {
-        for (Direction direction : Direction.Type.HORIZONTAL) {
+                                      GeorgianWallSlopeGeometry diagonalArm, RenderContext context, TextureAtlasSprite sprite) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
             if ((arms & GeorgianWallJunction.bit(direction)) != 0) {
                 sideArm.emit(context, direction, sprite);
             }
@@ -132,14 +127,14 @@ final class GeorgianWallSlopeBakedModel implements BakedModel, FabricBakedModel 
     @Override
     @SuppressWarnings("removal")
     public void emitItemQuads(ItemStack stack,
-                              Supplier<Random> randomSupplier,
+                              Supplier<RandomSource> randomSupplier,
                               RenderContext context) {
         context.fallbackConsumer().accept(wrapped);
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
-        return wrapped.getQuads(state, face, random);
+    public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
+        return wrapped.getQuads(state, face, getRandom);
     }
 
     @Override
@@ -148,32 +143,32 @@ final class GeorgianWallSlopeBakedModel implements BakedModel, FabricBakedModel 
     }
 
     @Override
-    public boolean hasDepth() {
-        return wrapped.hasDepth();
+    public boolean isGui3d() {
+        return wrapped.isGui3d();
     }
 
     @Override
-    public boolean isSideLit() {
-        return wrapped.isSideLit();
+    public boolean usesBlockLight() {
+        return wrapped.usesBlockLight();
     }
 
     @Override
-    public boolean isBuiltin() {
-        return wrapped.isBuiltin();
+    public boolean isCustomRenderer() {
+        return wrapped.isCustomRenderer();
     }
 
     @Override
-    public Sprite getParticleSprite() {
-        return wrapped.getParticleSprite();
+    public TextureAtlasSprite getParticleIcon() {
+        return wrapped.getParticleIcon();
     }
 
     @Override
-    public ModelTransformation getTransformation() {
-        return wrapped.getTransformation();
+    public ItemTransforms getTransform() {
+        return wrapped.getTransform();
     }
 
     @Override
-    public ModelOverrideList getOverrides() {
+    public ItemOverrides getOverrides() {
         return wrapped.getOverrides();
     }
 }

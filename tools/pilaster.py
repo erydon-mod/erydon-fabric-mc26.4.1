@@ -294,29 +294,26 @@ def bindings():
 
 CLIENT = """package com.oliver.erydon.client.model;
 
+import net.minecraft.core.Direction;
 import com.google.gson.*;
 import com.oliver.erydon.block.ColumnComponents;
 import com.oliver.erydon.client.pom.ColumnMeshNormalTransport;
 import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.mesh.*;
-import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.*;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.item.ItemStack;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.*;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
 
-public final class PilasterModel extends ForwardingBakedModel {
+public final class PilasterModel extends ForwardingModel {
     record Face(Direction dir,float nx,float ny,float nz,float[][] v) {
         void draw(QuadEmitter e) {
             for(int i=0;i<4;i++) {
@@ -326,37 +323,37 @@ public final class PilasterModel extends ForwardingBakedModel {
             // Component culling shapes aren't full-face masks for projecting ornaments.
             e.cullFace(null).nominalFace(dir).tag(ColumnMeshNormalTransport.tag(dir)).emit();
         }
-        BakedQuad bake(Sprite s) {
+        GeometryQuad bake(TextureAtlasSprite s) {
             int[] a=new int[32];
             for(int i=0;i<4;i++) {
                 float[] p=v[i%3]; int j=i*8;
                 for(int k=0;k<3;k++) a[j+k]=Float.floatToIntBits(p[k]);
                 a[j+3]=-1;
-                a[j+4]=Float.floatToIntBits(s.getFrameU(p[3]));
-                a[j+5]=Float.floatToIntBits(s.getFrameV(p[4]));
+                a[j+4]=Float.floatToIntBits(s.getU(p[3]));
+                a[j+5]=Float.floatToIntBits(s.getV(p[4]));
                 a[j+7]=(Math.round(nx*127)&255)|((Math.round(ny*127)&255)<<8)|((Math.round(nz*127)&255)<<16);
             }
-            return new BakedQuad(a,-1,dir,s,true);
+            return new GeometryQuad(a,-1,dir,s,true);
         }
     }
     record Pose(List<Face> faces,Mesh mesh) {}
     private final Map<String,Pose[]> roles;
-    private final Map<Pose,List<BakedQuad>> preview=Collections.synchronizedMap(new IdentityHashMap<>());
+    private final Map<Pose,List<GeometryQuad>> preview=Collections.synchronizedMap(new IdentityHashMap<>());
     private final RenderContext.QuadTransform texture;
-    PilasterModel(BakedModel seed,Map<String,Pose[]> roles) {
+    PilasterModel(ErydonModel seed,Map<String,Pose[]> roles) {
         wrapped=seed; this.roles=roles;
-        texture=q->{q.spriteBake(seed.getParticleSprite(),MutableQuadView.BAKE_NORMALIZED);return true;};
+        texture=q->{q.materialBake(new net.minecraft.client.resources.model.sprite.Material.Baked(seed.getParticleIcon(), false),MutableQuadView.BAKE_NORMALIZED);return true;};
     }
     static Pose pose(JsonArray src,int turns) {
         var pts=src.get(0).getAsJsonArray();
-        var renderer=RendererAccess.INSTANCE.getRenderer();
-        var builder=renderer==null?null:renderer.meshBuilder();
+        var renderer=Renderer.get();
+        var builder=renderer==null?null:renderer.mutableMesh();
         List<Face> faces=new ArrayList<>();
         for(var el:src.get(1).getAsJsonArray()) {
             var a=el.getAsJsonArray();
             float nx=a.get(0).getAsFloat(),ny=a.get(1).getAsFloat(),nz=a.get(2).getAsFloat();
-            Direction dir=Direction.getFacing(nx,ny,nz);
-            for(int k=0;k<turns;k++){float old=nx;nx=-nz;nz=old;if(dir.getAxis()!=Direction.Axis.Y)dir=dir.rotateYClockwise();}
+            Direction dir=Direction.getApproximateNearest(nx,ny,nz);
+            for(int k=0;k<turns;k++){float old=nx;nx=-nz;nz=old;if(dir.getAxis()!=Direction.Axis.Y)dir=dir.getClockWise();}
             float[][] v=new float[3][5];
             for(int i=0;i<3;i++) {
                 var pt=pts.get(a.get(i+3).getAsInt()).getAsJsonArray();
@@ -372,37 +369,37 @@ public final class PilasterModel extends ForwardingBakedModel {
             }
             var face=new Face(dir,nx,ny,nz,v);
             faces.add(face);
-            if(builder!=null)face.draw(builder.getEmitter());
+            if(builder!=null)face.draw(builder.emitter());
         }
-        return new Pose(List.copyOf(faces),builder==null?null:builder.build());
+        return new Pose(List.copyOf(faces),builder==null?null:builder.immutableCopy());
     }
     public static void register() {
-        Identifier phase=Identifier.of("erydon","pilaster_geometry");
+        Identifier phase=Identifier.fromNamespaceAndPath("erydon","pilaster_geometry");
         PreparableModelLoadingPlugin.<JsonObject>register((rm,ex)->CompletableFuture.supplyAsync(()->{
-            var id=Identifier.of("erydon","meshes/pilaster.json");
-            try(var r=rm.getResource(id).orElseThrow().getReader()){return JsonParser.parseReader(r).getAsJsonObject();}
+            var id=Identifier.fromNamespaceAndPath("erydon","meshes/pilaster.json");
+            try(var r=rm.resourceManager().getResource(id).orElseThrow().openAsReader()){return JsonParser.parseReader(r).getAsJsonObject();}
             catch(java.io.IOException e){throw new IllegalStateException(id.toString(),e);}
         },ex),(data,ctx)->{
             Map<String,Pose[]> roles=new HashMap<>();
             data.entrySet().forEach(entry->{
                 Pose[] p=new Pose[4]; Direction f=Direction.NORTH;
-                for(int k=0;k<4;k++,f=f.rotateYClockwise())p[f.getHorizontal()]=pose(entry.getValue().getAsJsonArray(),k);
+                for(int k=0;k<4;k++,f=f.getClockWise())p[f.get2DDataValue()]=pose(entry.getValue().getAsJsonArray(),k);
                 roles.put(entry.getKey(),p);
             });
             var cache=new DynamicBakedModelCache();
-            var event=ctx.modifyModelAfterBake();
+            var event=ctx.modifyBlockModelAfterBake();
             event.addPhaseOrdering(phase,SynapheiaModelLoadingPlugin.CTM_PHASE);
             event.register(phase, (model, c) -> {
-                ModelIdentifier id = c.topLevelId();
+                BlockModelId id = BlockModelId.of(c.state());
                 return id != null && "erydon".equals(id.id().getNamespace())
                         && ColumnComponents.pilaster(id.id().getPath())
-                        ? cache.wrap(id, model, m -> new PilasterModel(m, roles)) : model;
+                        ? cache.wrap(id, ErydonModel.of(model), m -> new PilasterModel(m, roles)) : model;
             });
         });
     }
     private Pose pose(BlockState s){
         return roles.get(s==null?"base":ColumnComponents.pilasterSuffix(s))
-                [(s==null?Direction.NORTH:s.get(Properties.HORIZONTAL_FACING)).getHorizontal()];
+                [(s==null?Direction.NORTH:s.getValue(BlockStateProperties.HORIZONTAL_FACING)).get2DDataValue()];
     }
     @Override public boolean isVanillaAdapter(){return false;}
     private void emit(RenderContext ctx,Pose p){
@@ -410,10 +407,10 @@ public final class PilasterModel extends ForwardingBakedModel {
         try{if(p.mesh!=null)p.mesh.outputTo(ctx.getEmitter());else for(Face f:p.faces)f.draw(ctx.getEmitter());}
         finally{ctx.popTransform();}
     }
-    @Override public void emitBlockQuads(BlockRenderView w,BlockState s,BlockPos p,Supplier<Random> r,RenderContext c){emit(c,pose(s));}
-    @Override public void emitItemQuads(ItemStack s,Supplier<Random> r,RenderContext c){emit(c,pose(null));}
-    @Override public List<BakedQuad> getQuads(BlockState s,Direction f,Random r){
-        return f!=null?List.of():preview.computeIfAbsent(pose(s),p->p.faces.stream().map(q->q.bake(getParticleSprite())).toList());
+    @Override public void emitBlockQuads(BlockAndTintGetter w,BlockState s,BlockPos p,Supplier<RandomSource> r,RenderContext c){emit(c,pose(s));}
+    @Override public void emitItemQuads(ItemStack s,Supplier<RandomSource> r,RenderContext c){emit(c,pose(null));}
+    @Override public List<GeometryQuad> getQuads(BlockState s,Direction f,RandomSource r){
+        return f!=null?List.of():preview.computeIfAbsent(pose(s),p->p.faces.stream().map(q->q.bake(getParticleIcon())).toList());
     }
 }
 """
@@ -422,28 +419,28 @@ public final class PilasterModel extends ForwardingBakedModel {
 def code():
     create(J/"client/model/PilasterModel.java",CLIENT)
     anchor="    public static String largeSuffix("
-    edit("block/ColumnComponents.java","6cf38c0588045457d96218849e47e6f008daec87b8ce83c07a901ea1443c7cb8",[
+    edit("block/ColumnComponents.java","3d3665f8548eca32aafee798683677674bf36684ea94cf6c7af235b1d5d743c2",[
         (anchor,'''    public static boolean pilaster(String path) { return path.endsWith("_column_circular_pilaster"); }
     public static String pilasterSuffix(BlockState s) {
         return suffix(s) + (orientation(s) == ColumnBlock.Orientation.DIAGONAL ? "_45" : "");
     }
 '''+anchor)])
     a="    static boolean isColumnBlock(String path) {\n"
-    edit("client/model/ErydonModelFamilyIndex.java","50a5ad28d461f07fd8783c0f3e272ab069bfb753ecb1f6b11c87a8573fa59951",[
+    edit("client/model/ErydonModelFamilyIndex.java","876b279b05c2cf51d15d9da62417135545e382a606170fc697415718886d78ee",[
         (a,a+"        if (com.oliver.erydon.block.ColumnComponents.pilaster(path)) return false;\n")])
     a="        SynapheiaModelLoadingPlugin.register();"
-    edit("ErydonClient.java","be9fc9292c1adb658ef7e55f5cb1a6d1ad7156ef78854016da220004138a40c4",[
+    edit("ErydonClient.java","2990d43949638b06978858f687b71dcb7b4ea0f3c8b5dbf71389fa342ae0f2b5",[
         (a,"        com.oliver.erydon.client.model.PilasterModel.register();\n"+a)])
     a='id.getPath().endsWith("_column_circular_double") ||'
-    edit("client/model/SynapheiaRepeatBakedModel.java","3c395aac5fb7e89f6bb8c909fc5bd673ba5068a1c2d1fd0d05248151e3776da7",[
-        (a,a+" com.oliver.erydon.block.ColumnComponents.pilaster(id.id().getPath()) ||")])
+    edit("client/model/SynapheiaRepeatBakedModel.java","703556d2e1a2b90c8261349bf64e93db1c949142dd86270c3063070156f35027",[
+        (a,a+" com.oliver.erydon.block.ColumnComponents.pilaster(id.getPath()) ||")])
     a="        int key = (family.ordinal() * FORM_COUNT"
     b='        String path = "assets/erydon/interaction_shapes/columns_surrounds.json";'
-    edit("block/ArchitecturalInteractionShapes.java","3bff9b0f077b411240b330538dee32244f15799d1265ddb08f4cb2b747ba773c",[
-        (a,'''        if (state.contains(net.minecraft.state.property.Properties.HORIZONTAL_FACING)
-                && pilaster(net.minecraft.registry.Registries.BLOCK.getId(state.getBlock()).getPath())) {
-            var f = state.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING);
-            int slot = (2 * form.ordinal() + (diagonal ? 1 : 0)) * 4 + f.getHorizontal();
+    edit("block/ArchitecturalInteractionShapes.java","a0d5912c2a2b3424edd35f7bef044d5d9929281f474e540b1ec8ddf17e32db1a",[
+        (a,'''        if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING)
+                && pilaster(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath())) {
+            var f = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING);
+            int slot = (2 * form.ordinal() + (diagonal ? 1 : 0)) * 4 + f.get2DDataValue();
             var ready = Pilasters.cache.get(slot);
             return ready != null ? ready : prepare(Pilasters.cache, slot, () -> AlcoveVoxelShapes.fromBoxes(
                     Pilasters.data.get(pilasterSuffix(state)).stream().map(box -> rotateFromNorth(box, f)).toList(), true));

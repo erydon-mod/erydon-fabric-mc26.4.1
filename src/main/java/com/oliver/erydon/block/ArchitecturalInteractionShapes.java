@@ -2,10 +2,10 @@ package com.oliver.erydon.block;
 
 import com.google.gson.JsonParser;
 import static com.oliver.erydon.block.ColumnComponents.*;
-import net.minecraft.block.BlockState;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -33,26 +33,26 @@ final class ArchitecturalInteractionShapes {
     private ArchitecturalInteractionShapes() { }
 
     static VoxelShape arch(BlockState state) {
-        var arrangement = state.get(ArchRomanesqueBlock.ARRANGEMENT);
-        var facing = state.get(ArchRomanesqueBlock.FACING);
-        boolean reflected = state.get(ArchRomanesqueBlock.REFLECTED);
+        var arrangement = state.getValue(ArchRomanesqueBlock.ARRANGEMENT);
+        var facing = state.getValue(ArchRomanesqueBlock.FACING);
+        boolean reflected = state.getValue(ArchRomanesqueBlock.REFLECTED);
         boolean gothic = state.getBlock() instanceof ArchGothicBlock;
-        int key = ((arrangement.ordinal() * 2 + (gothic ? 1 : 0)) * 4 + facing.getHorizontal()) * 2 + (reflected ? 1 : 0);
+        int key = ((arrangement.ordinal() * 2 + (gothic ? 1 : 0)) * 4 + facing.get2DDataValue()) * 2 + (reflected ? 1 : 0);
         VoxelShape result = ARCH.get(key);
         if (result != null) return result;
         return prepare(ARCH, key, () -> {
             String folder = gothic ? "arch_gothic" : "arch_modern";
             List<double[]> north = new ArrayList<>();
             if (arrangement.corner() != ArchRomanesqueBlock.Corner.NONE)
-                addArch(north, folder, "corner_" + arrangement.corner().asString(), !arrangement.cornerFlip());
+                addArch(north, folder, "corner_" + arrangement.corner().getSerializedName(), !arrangement.cornerFlip());
             if (arrangement.sideL() != ArchRomanesqueBlock.Side.NONE)
-                addArch(north, folder, "side_" + arrangement.sideL().asString(), true);
+                addArch(north, folder, "side_" + arrangement.sideL().getSerializedName(), true);
             if (arrangement.sideR() != ArchRomanesqueBlock.Side.NONE)
-                addArch(north, folder, "side_" + arrangement.sideR().asString(), false);
+                addArch(north, folder, "side_" + arrangement.sideR().getSerializedName(), false);
             if (!gothic && arrangement.upperL() != ArchRomanesqueBlock.Upper.NONE)
-                addArch(north, folder, "side_" + arrangement.upperL().asString() + "_upper", true);
+                addArch(north, folder, "side_" + arrangement.upperL().getSerializedName() + "_upper", true);
             if (!gothic && arrangement.upperR() != ArchRomanesqueBlock.Upper.NONE)
-                addArch(north, folder, "side_" + arrangement.upperR().asString() + "_upper", false);
+                addArch(north, folder, "side_" + arrangement.upperR().getSerializedName() + "_upper", false);
             if (arrangement.hasTopLarge()) addArch(north, folder, "top_large", false);
             List<double[]> rotated = new ArrayList<>(north.size());
             for (double[] b : north) {
@@ -73,10 +73,10 @@ final class ArchitecturalInteractionShapes {
     static VoxelShape column(BlockState state, Family family) {
         Form form = form(state, family);
         boolean diagonal = ColumnBlock.isDiagonal(state);
-        if (state.contains(net.minecraft.state.property.Properties.HORIZONTAL_FACING)
-                && pilaster(net.minecraft.registry.Registries.BLOCK.getId(state.getBlock()).getPath())) {
-            var f = state.get(net.minecraft.state.property.Properties.HORIZONTAL_FACING);
-            int slot = (2 * form.ordinal() + (diagonal ? 1 : 0)) * 4 + f.getHorizontal();
+        if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING)
+                && pilaster(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath())) {
+            var f = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING);
+            int slot = (2 * form.ordinal() + (diagonal ? 1 : 0)) * 4 + f.get2DDataValue();
             var ready = Pilasters.cache.get(slot);
             return ready != null ? ready : prepare(Pilasters.cache, slot, () -> AlcoveVoxelShapes.fromBoxes(
                     Pilasters.data.get(pilasterSuffix(state)).stream().map(box -> rotateFromNorth(box, f)).toList(), true));
@@ -90,12 +90,12 @@ final class ArchitecturalInteractionShapes {
 
     static VoxelShape largeColumn(BlockState state) {
         Form form = largeForm(state);
-        int layer = switch (state.get(DoubleCircularColumnBlock.SECTION)) {
+        int layer = switch (state.getValue(DoubleCircularColumnBlock.SECTION)) {
             case BASE_LOWER, CAPITAL_LOWER -> 0;
             case BASE_UPPER, CAPITAL_UPPER -> 1;
             case SHAFT -> 2;
         };
-        int x = state.get(DoubleCircularColumnBlock.X), z = state.get(DoubleCircularColumnBlock.Z);
+        int x = state.getValue(DoubleCircularColumnBlock.X), z = state.getValue(DoubleCircularColumnBlock.Z);
         int key = (form.ordinal() * 3 + layer) * 4 + 2 * x + z;
         VoxelShape result = LARGE.get(key);
         if (result != null) return result;
@@ -119,10 +119,10 @@ final class ArchitecturalInteractionShapes {
     }
 
     static VoxelShape surround(BlockState state, SurroundStyle style) {
-        SurroundBlock.Section section = state.get(SurroundBlock.SECTION);
-        if (section.isEmpty()) return VoxelShapes.empty();
-        Direction facing = state.get(SurroundBlock.FACING);
-        int key = (style.ordinal() + 3 * section.ordinal()) * 4 + facing.getHorizontal();
+        SurroundBlock.Section section = state.getValue(SurroundBlock.SECTION);
+        if (section.isEmpty()) return Shapes.empty();
+        Direction facing = state.getValue(SurroundBlock.FACING);
+        int key = (style.ordinal() + 3 * section.ordinal()) * 4 + facing.get2DDataValue();
         VoxelShape result = SURROUND.get(key);
         if (result != null) return result;
         return prepare(SURROUND, key, () -> {
@@ -135,7 +135,7 @@ final class ArchitecturalInteractionShapes {
 
     private static void addSurround(List<double[]> result, String folder, SurroundBlock.PieceType piece, Direction facing) {
         if (piece == SurroundBlock.PieceType.NONE) return;
-        for (double[] b : boxes(folder, piece.asString())) result.add(rotateFromNorth(b, facing));
+        for (double[] b : boxes(folder, piece.getSerializedName())) result.add(rotateFromNorth(b, facing));
     }
 
     private static double[] rotateFromNorth(double[] b, Direction facing) {
@@ -149,13 +149,13 @@ final class ArchitecturalInteractionShapes {
     }
 
     static VoxelShape alcove(BlockState state, AlcoveBlock.GeometryProfile profile) {
-        var part = state.get(AlcoveBlock.PART);
-        var span = state.get(AlcoveBlock.SPAN);
-        var facing = state.get(AlcoveBlock.FACING);
+        var part = state.getValue(AlcoveBlock.PART);
+        var span = state.getValue(AlcoveBlock.SPAN);
+        var facing = state.getValue(AlcoveBlock.FACING);
         boolean crown = part == AlcoveBlock.AlcovePart.SINGLE || part == AlcoveBlock.AlcovePart.TOP;
         boolean georgian = profile == AlcoveBlock.GeometryProfile.GEORGIAN;
         int row = crown ? 0 : georgian ? part.ordinal() : 1;
-        int key = ((profile.ordinal() * 4 + row) * 6 + span.ordinal()) * 4 + facing.getHorizontal();
+        int key = ((profile.ordinal() * 4 + row) * 6 + span.ordinal()) * 4 + facing.get2DDataValue();
         VoxelShape result = ALCOVE.get(key);
         if (result != null) return result;
         return prepare(ALCOVE, key, () -> {
@@ -169,7 +169,7 @@ final class ArchitecturalInteractionShapes {
             south.add(new double[]{0, 0, 0, 1, 1, .125});
             if (!georgian || !crown) south.addAll(boxes(folder, alcoveSuffix(span, false)));
             if (crown) south.addAll(boxes(folder, alcoveSuffix(span, true)));
-            if (georgian) for (var b : GeorgianAlcoveInteractionShapes.details(part, span).getBoundingBoxes()) {
+            if (georgian) for (var b : GeorgianAlcoveInteractionShapes.details(part, span).toAabbs()) {
                 south.add(new double[]{b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ});
             }
             List<double[]> rotated = new ArrayList<>(south.size());

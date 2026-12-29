@@ -20,7 +20,7 @@ class SliceTransformTest {
     void verticalMirrorsReflectActualCornersAtEveryThickness() throws IOException {
         String source = Files.readString(JAVA.resolve("block/VerticalSliceBlock.java"));
         for (String mirror : new String[]{"LEFT_RIGHT", "FRONT_BACK"}) {
-            var branch = Pattern.compile("case " + mirror + " -> state.with\\(FACING, switch \\(facing\\) \\{(.*?)\\}\\);",
+            var branch = Pattern.compile("case " + mirror + " -> state.setValue\\(FACING, switch \\(facing\\) \\{(.*?)\\}\\);",
                     Pattern.DOTALL).matcher(source);
             assertTrue(branch.find(), "Missing corner mapping: " + mirror);
             int[] mapping = new int[4];
@@ -45,7 +45,7 @@ class SliceTransformTest {
     void yawRotationsMatchModelsForBothSliceFamilies() throws IOException {
         for (boolean vertical : new boolean[]{false, true}) {
             String source = source(vertical);
-            assertTrue(method(source, "rotate").contains("return state.with(FACING, rotation.rotate(state.get(FACING)));"));
+            assertTrue(method(source, "rotate").contains("return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));"));
             for (int facing = 0; facing < 4; facing++) {
                 for (int layers = 1; layers <= 8; layers++) {
                     for (boolean top : new boolean[]{false, true}) {
@@ -62,7 +62,7 @@ class SliceTransformTest {
 
     @Test
     void horizontalMirrorsKeepHeightAndReflectTheOccupiedEdge() throws IOException {
-        assertTrue(method(source(false), "mirror").contains("return state.rotate(mirror.getRotation(state.get(FACING)));"));
+        assertTrue(method(source(false), "mirror").contains("return state.rotate(mirror.getRotation(state.getValue(FACING)));"));
         for (int axis : new int[]{0, 2}) {
             for (int facing = 0; facing < 4; facing++) {
                 int mirroredFacing = axis == 0 ? (4 - facing) % 4 : (2 - facing + 4) % 4;
@@ -101,7 +101,7 @@ class SliceTransformTest {
         for (boolean vertical : new boolean[]{false, true}) {
             for (String name : new String[]{"rotate", "mirror"}) {
                 String body = method(source(vertical), name);
-                var writes = Pattern.compile("\\.with\\(([^,]+),").matcher(body);
+                var writes = Pattern.compile("\\.setValue\\(([^,]+),").matcher(body);
                 while (writes.find()) assertEquals("FACING", writes.group(1));
                 assertFalse(body.contains("world"));
                 assertFalse(body.contains("new "));

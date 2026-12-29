@@ -1,11 +1,10 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.util.TriState;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,7 +16,7 @@ final class DoubleColumnSlice {
     private DoubleColumnSlice() {}
 
     static boolean transform(MutableQuadView quad, int layer, int partX, int partZ,
-                             boolean shaft, int pass, int[] passCount, Sprite sprite) {
+                             boolean shaft, int pass, int[] passCount, TextureAtlasSprite sprite) {
         Direction face = quad.lightFace();
         List<Vertex> vertices = new ArrayList<>(4);
         for (int i = 0; i < 4; i++) vertices.add(new Vertex(
@@ -39,15 +38,13 @@ final class DoubleColumnSlice {
         }
         projectUv(quad, sprite, face);
         // Dense flutes otherwise pick up AO from the invisible 2x2 support cells.
-        var renderer = RendererAccess.INSTANCE.getRenderer();
-        if (renderer != null) quad.material(renderer.materialFinder().copyFrom(quad.material())
-                .ambientOcclusion(TriState.FALSE).find());
+        quad.ambientOcclusion(TriState.FALSE);
         quad.cullFace(null);
         return true;
     }
 
-    static List<BakedQuad> bake(BakedQuad quad, int layer, int partX, int partZ, boolean shaft) {
-        int[] source = quad.getVertexData();
+    static List<GeometryQuad> bake(GeometryQuad quad, int layer, int partX, int partZ, boolean shaft) {
+        int[] source = quad.getVertices();
         List<Vertex> vertices = new ArrayList<>(4);
         for (int i = 0; i < 4; i++) {
             int at = i * 8;
@@ -62,13 +59,13 @@ final class DoubleColumnSlice {
         }
         vertices = clipToCell(vertices, layer, partX, partZ, shaft);
         if (vertices.size() < 3) return List.of();
-        List<BakedQuad> result = new ArrayList<>((vertices.size() - 1) / 2);
+        List<GeometryQuad> result = new ArrayList<>((vertices.size() - 1) / 2);
         for (int pass = 0; pass < (vertices.size() - 1) / 2; pass++)
             result.add(bakeFragment(quad, fragment(vertices, pass), layer, partX, partZ, shaft));
         return result;
     }
 
-    private static BakedQuad bakeFragment(BakedQuad quad, List<Vertex> vertices,
+    private static GeometryQuad bakeFragment(GeometryQuad quad, List<Vertex> vertices,
                                           int layer, int partX, int partZ, boolean shaft) {
         int[] result = new int[32];
         for (int i = 0; i < 4; i++) {
@@ -86,12 +83,12 @@ final class DoubleColumnSlice {
                             | ((Math.round(vertex.ny * 127) & 255) << 8)
                             | ((Math.round(vertex.nz * 127) & 255) << 16) : 0;
         }
-        projectUv(result, quad.getSprite(), quad.getFace());
-        return new BakedQuad(result, quad.getColorIndex(), quad.getFace(), quad.getSprite(), quad.hasShade());
+        projectUv(result, quad.getSprite(), quad.direction());
+        return new GeometryQuad(result, quad.getTintIndex(), quad.direction(), quad.getSprite(), quad.isShade());
     }
 
     /** Project simple planar faces onto their actual one-block footprint. */
-    private static void projectUv(MutableQuadView quad, Sprite sprite, Direction face) {
+    private static void projectUv(MutableQuadView quad, TextureAtlasSprite sprite, Direction face) {
         if (sprite == null || face == null) return;
         float[] u = new float[4], v = new float[4];
         for (int i = 0; i < 4; i++) {
@@ -99,10 +96,10 @@ final class DoubleColumnSlice {
         }
         if (!planar(face, quad.x(0), quad.y(0), quad.z(0),
                 i -> quad.x(i), i -> quad.y(i), i -> quad.z(i))) return;
-        for (int i = 0; i < 4; i++) quad.uv(i, sprite.getFrameU((u[i]) / 16.0F), sprite.getFrameV((v[i]) / 16.0F));
+        for (int i = 0; i < 4; i++) quad.uv(i, sprite.getU((u[i]) / 16.0F), sprite.getV((v[i]) / 16.0F));
     }
 
-    private static void projectUv(int[] data, Sprite sprite, Direction face) {
+    private static void projectUv(int[] data, TextureAtlasSprite sprite, Direction face) {
         if (sprite == null || face == null) return;
         float[] x = new float[4], y = new float[4], z = new float[4];
         float[] u = new float[4], v = new float[4];
@@ -115,8 +112,8 @@ final class DoubleColumnSlice {
         }
         if (!planar(face, x[0], y[0], z[0], i -> x[i], i -> y[i], i -> z[i])) return;
         for (int i = 0; i < 4; i++) {
-            data[i * 8 + 4] = Float.floatToRawIntBits(sprite.getFrameU((u[i]) / 16.0F));
-            data[i * 8 + 5] = Float.floatToRawIntBits(sprite.getFrameV((v[i]) / 16.0F));
+            data[i * 8 + 4] = Float.floatToRawIntBits(sprite.getU((u[i]) / 16.0F));
+            data[i * 8 + 5] = Float.floatToRawIntBits(sprite.getV((v[i]) / 16.0F));
         }
     }
 

@@ -8,13 +8,13 @@ import com.oliver.erydon.block.DiagonalWallBlock;
 import com.oliver.erydon.block.SurroundBlock;
 import com.oliver.erydon.block.WindowArchBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
 import org.jetbrains.annotations.Nullable;
 
 /** The manual controls external editors may copy. Position and dimension are always supplied by the edit. */
@@ -47,7 +47,7 @@ public final class AuthoredBlockSettings {
 
     @FunctionalInterface
     public interface ClientLookup {
-        int get(BlockView world, BlockPos pos);
+        int get(BlockGetter world, BlockPos pos);
     }
 
     private static ClientLookup clientLookup = (world, pos) -> 0;
@@ -60,7 +60,7 @@ public final class AuthoredBlockSettings {
         windowLookup = lookup;
     }
 
-    public static int windowLayout(BlockView world, BlockPos pos) {
+    public static int windowLayout(BlockGetter world, BlockPos pos) {
         return windowLookup.get(world, pos);
     }
 
@@ -106,65 +106,65 @@ public final class AuthoredBlockSettings {
     }
 
     /** Zero is an absent entry. Including the family prevents stale chunk updates applying to another block. */
-    public static int packed(ServerWorld world, BlockPos pos) {
+    public static int packed(ServerLevel world, BlockPos pos) {
         Family family = family(world.getBlockState(pos).getBlock());
         if (family == null) return 0;
         int value = read(ClusterManualLockState.get(world), pos, family);
         return value == 0 ? 0 : (family.wireId << 8) | value;
     }
 
-    public static @Nullable NbtCompound capture(BlockView world, BlockPos pos, BlockState state) {
+    public static @Nullable CompoundTag capture(BlockGetter world, BlockPos pos, BlockState state) {
         Family family = family(state.getBlock());
         if (family == null) return null;
         int value;
-        if (world instanceof ServerWorld server) {
+        if (world instanceof ServerLevel server) {
             value = read(ClusterManualLockState.get(server), pos, family);
         } else {
             int packed = clientLookup.get(world, pos);
             value = (packed >>> 8) == family.wireId ? packed & 255 : 0;
         }
-        NbtCompound tag = new NbtCompound();
+        CompoundTag tag = new CompoundTag();
         tag.putString("family", family.scope);
         tag.putByte("value", (byte)(value & (family == Family.WINDOW_FRENCH ? 1 : 15)));
         if (family == Family.WINDOW_FRENCH && (value >>> 1) != 0) {
             tag.putByte("layout", (byte)(value >>> 1));
-            tag.putString("display_hinge", state.get(WindowFrenchGeorgianBlock.HINGE).asString());
+            tag.putString("display_hinge", state.getValue(WindowFrenchGeorgianBlock.HINGE).getSerializedName());
         }
         if (family == Family.ALCOVE && value >>> 4 != 0) {
             tag.putByte("span", (byte)(value >>> 4));
-            tag.putByte("display_span", (byte)state.get(AlcoveBlock.SPAN).storedValue());
+            tag.putByte("display_span", (byte)state.getValue(AlcoveBlock.SPAN).storedValue());
         }
         return tag;
     }
 
     /** Null clears the old family's controls on removal. A malformed or mismatched payload changes nothing. */
-    public static void apply(ServerWorld world, BlockPos pos, BlockState state, @Nullable NbtCompound tag) {
+    public static void apply(ServerLevel world, BlockPos pos, BlockState state, @Nullable CompoundTag tag) {
         Family family = family(state.getBlock());
         if (family == null) return;
         int value = 0;
         int layout = 0;
         AlcoveSpan span = null;
         if (tag != null) {
-            if (!family.scope.equals(tag.getString("family")) || !tag.contains("value", NbtElement.BYTE_TYPE)) return;
-            value = tag.getByte("value");
+            if (!family.scope.equals(tag.getStringOr("family", "")) || !(tag.get("value") instanceof net.minecraft.nbt.ByteTag)) return;
+            value = tag.getByteOr("value", (byte) 0);
             if (value < 0 || value > family.maximum) return;
             if (tag.contains("layout")) {
-                if (family != Family.WINDOW_FRENCH || value != 1 || !tag.contains("layout", NbtElement.BYTE_TYPE)) return;
-                layout = tag.getByte("layout");
+                if (family != Family.WINDOW_FRENCH || value != 1 || !(tag.get("layout") instanceof net.minecraft.nbt.ByteTag)) return;
+                layout = tag.getByteOr("layout", (byte) 0);
                 if (layout < 1 || layout > 16) return;
-                String hinge = tag.getString("display_hinge");
+                String hinge = tag.getStringOr("display_hinge", "");
                 if (!hinge.equals("left") && !hinge.equals("right")) return;
-                if (!hinge.equals(state.get(WindowFrenchGeorgianBlock.HINGE).asString())) {
+                if (!hinge.equals(state.getValue(WindowFrenchGeorgianBlock.HINGE).getSerializedName())) {
                     layout = WindowFrenchGeorgianBlock.mirroredLayoutCode(layout);
                 }
             }
             if (tag.contains("span")) {
-                if (family != Family.ALCOVE || !tag.contains("span", NbtElement.BYTE_TYPE)
-                        || !tag.contains("display_span", NbtElement.BYTE_TYPE)) return;
-                span = AlcoveSpan.fromStoredValue(tag.getByte("span"));
-                AlcoveSpan display = AlcoveSpan.fromStoredValue(tag.getByte("display_span"));
+                if (family != Family.ALCOVE || !(tag.get("span") instanceof net.minecraft.nbt.ByteTag)
+                        || !(tag.get("display_span") instanceof net.minecraft.nbt.ByteTag)) return;
+                span = AlcoveSpan.fromStoredValue(tag.getByteOr("span", (byte) 0));
+                AlcoveSpan display = AlcoveSpan.fromStoredValue(tag.getByteOr("display_span", (byte) 0));
                 if (span == null || display == null) return;
-                AlcoveSpan destination = state.get(AlcoveBlock.SPAN);
+                AlcoveSpan destination = state.getValue(AlcoveBlock.SPAN);
                 if (display != destination && display.mirrored() == destination) span = span.mirrored();
             }
         }

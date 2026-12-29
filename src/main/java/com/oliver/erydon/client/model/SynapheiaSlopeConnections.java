@@ -1,12 +1,11 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.SlopeVerticalLayerBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -66,15 +65,15 @@ final class SynapheiaSlopeConnections {
     }
 
     static boolean faceVisibilityInCache(int dx, int dy, int dz, Direction face) {
-        return Math.abs(dx + face.getOffsetX()) <= 1 && Math.abs(dy + face.getOffsetY()) <= 1
-                && Math.abs(dz + face.getOffsetZ()) <= 1;
+        return Math.abs(dx + face.getStepX()) <= 1 && Math.abs(dy + face.getStepY()) <= 1
+                && Math.abs(dz + face.getStepZ()) <= 1;
     }
 
     private static Surface[] createCubeFaces() {
         Surface[] faces = new Surface[Direction.values().length];
         for (Direction face : Direction.values()) {
             Point[] points = new Point[4];
-            float boundary = face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+            float boundary = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
             for (int i = 0; i < 4; i++) {
                 float a = i == 1 || i == 2 ? 1 : 0;
                 float b = i >= 2 ? 1 : 0;
@@ -104,24 +103,24 @@ final class SynapheiaSlopeConnections {
         }
         int facing = enumIndex(state, "facing");
         // Direction enum has vertical entries; the horizontal index is compact and stable.
-        Property<?> facingProperty = state.getBlock().getStateManager().getProperty("facing");
-        if (facingProperty != null && state.get(facingProperty) instanceof Direction direction)
-            facing = direction.getHorizontal();
+        Property<?> facingProperty = state.getBlock().getStateDefinition().getProperty("facing");
+        if (facingProperty != null && state.getValue(facingProperty) instanceof Direction direction)
+            facing = direction.get2DDataValue();
         int index = ((((family.ordinal() * 4 + facing) * 5 + enumIndex(state, "shape")) * 2
                 + enumIndex(state, "half")) * 2 + enumIndex(state, "hand"));
         List<Surface> cached = SHAPES.get(index);
         if (cached != null) return cached;
-        var model = MinecraftClient.getInstance().getBlockRenderManager().getModel(state);
+        var model = ErydonModel.of(Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state));
         List<Surface> result = new ArrayList<>();
-        Random random = Random.create(0);
+        RandomSource getRandom = RandomSource.create(0);
         // Slopes expose their smooth unculled Axiom quads, including their hypotenuses.
-        for (BakedQuad quad : model.getQuads(state, null, random)) {
-            int[] data = quad.getVertexData();
+        for (GeometryQuad quad : model.getQuads(state, null, getRandom)) {
+            int[] data = quad.getVertices();
             int stride = data.length / 4;
             Point[] points = new Point[4];
             for (int i = 0; i < 4; i++) points[i] = new Point(Float.intBitsToFloat(data[i * stride]),
                     Float.intBitsToFloat(data[i * stride + 1]), Float.intBitsToFloat(data[i * stride + 2]));
-            Surface surface = new Surface(quad.getFace(),points);
+            Surface surface = new Surface(quad.direction(),points);
             result.add(surface);
         }
         // Side faces are emitted as strips. Reassemble their outline before choosing
@@ -178,8 +177,8 @@ final class SynapheiaSlopeConnections {
     }
 
     private static int enumIndex(BlockState state, String name) {
-        Property<?> property = state.getBlock().getStateManager().getProperty(name);
-        return property != null && state.get(property) instanceof Enum<?> value ? value.ordinal() : 0;
+        Property<?> property = state.getBlock().getStateDefinition().getProperty(name);
+        return property != null && state.getValue(property) instanceof Enum<?> value ? value.ordinal() : 0;
     }
 
     static int mask(Direction face, Surface source, Lookup lookup) {
@@ -326,8 +325,8 @@ final class SynapheiaSlopeConnections {
 
         Point normal(Direction hint) {
             if (hint == null) return geometricNormal;
-            float dot = geometricNormal.x * hint.getOffsetX() + geometricNormal.y * hint.getOffsetY()
-                    + geometricNormal.z * hint.getOffsetZ();
+            float dot = geometricNormal.x * hint.getStepX() + geometricNormal.y * hint.getStepY()
+                    + geometricNormal.z * hint.getStepZ();
             return dot < 0 ? reversedNormal : geometricNormal;
         }
 
@@ -339,7 +338,7 @@ final class SynapheiaSlopeConnections {
         }
 
         boolean onBoundary(Direction face) {
-            float boundary=face.getDirection()==Direction.AxisDirection.POSITIVE ? 1 : 0;
+            float boundary=face.getAxisDirection()==Direction.AxisDirection.POSITIVE ? 1 : 0;
             for(Point p:points) {
                 float value=switch(face.getAxis()) { case X -> p.x; case Y -> p.y; case Z -> p.z; };
                 if (Math.abs(value-boundary)>.0006F) return false;

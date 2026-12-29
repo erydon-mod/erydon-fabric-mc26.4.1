@@ -1,11 +1,8 @@
 package com.oliver.erydon.client.pom.ordinary;
 
-import net.caffeinemc.mods.sodium.client.gl.device.MultiDrawBatch;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
-import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.system.Pointer;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -77,26 +74,21 @@ class OrdinaryTerrainRouteTest {
         var plan = new TerrainDrawPlan();
         int[] starts = {1, 4};
         assertTrue(plan.addRanges(80, 36, 0, 2, i -> starts[i], i -> 1));
-        var actual = new MultiDrawBatch(plan.size());
-        try {
-            plan.copyTo(actual, 0, plan.size());
-            assertEquals(5, actual.size);
-            int consumed = 0;
-            for (int i = 0; i < actual.size; i++) {
-                int base = MemoryUtil.memGetInt(actual.pBaseVertex + i * 4L);
-                int count = MemoryUtil.memGetInt(actual.pElementCount + i * 4L);
-                assertEquals(0, MemoryUtil.memGetAddress(actual.pElementPointer + (long) i * Pointer.POINTER_SIZE));
-                assertEquals(80 + 4 * consumed, base);
-                assertEquals(i % 2 == 1, plan.ordinaryAt(i));
-                consumed += count / 6;
-            }
-            assertEquals(6, consumed);
-            assertFalse(plan.addRanges(80, 36, 48, 2, i -> starts[i], i -> 1));
-            assertFalse(plan.addRanges(80, 36, 0, 2, i -> starts[1 - i], i -> 1));
-            assertEquals(5, plan.size());
-        } finally {
-            actual.delete();
+        assertEquals(5, plan.size());
+        int consumed = 0;
+        for (int i = 0; i < plan.size(); i++) {
+            assertEquals(0, plan.pointerAt(i));
+            assertEquals(80 + 4 * consumed, plan.baseAt(i));
+            assertEquals(i % 2 == 1, plan.ordinaryAt(i));
+            assertEquals(0, plan.countAt(i) % 6);
+            consumed += plan.countAt(i) / 6;
         }
+        assertEquals(6, consumed);
+        assertEquals(2, plan.ordinaryRuns());
+        assertEquals(12, plan.partialIndices());
+        assertFalse(plan.addRanges(80, 36, 48, 2, i -> starts[i], i -> 1));
+        assertFalse(plan.addRanges(80, 36, 0, 2, i -> starts[1 - i], i -> 1));
+        assertEquals(5, plan.size());
     }
 
     @Test

@@ -1,11 +1,11 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.SlabBlock;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.Direction;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -60,35 +60,35 @@ public final class StoneLightOcclusion {
         Geometry geometry = STONE_GEOMETRY.get(state.getBlock());
         if (geometry == null) return 0;
         return switch (geometry) {
-            case SLAB -> switch (state.get(SlabBlock.TYPE)) {
+            case SLAB -> switch (state.getValue(SlabBlock.TYPE)) {
                 case BOTTOM -> DOWN;
                 case TOP -> UP;
                 case DOUBLE -> ALL_FACES;
             };
-            case LAYER -> state.get(LayerBlock.LAYERS) == 8 ? ALL_FACES : state.get(LayerBlock.TOP) ? UP : DOWN;
-            case VERTICAL_LAYER -> state.get(LayerVerticalBlock.LAYERS) == 8 ? ALL_FACES
-                    : bit(state.get(LayerVerticalBlock.FACING));
+            case LAYER -> state.getValue(LayerBlock.LAYERS) == 8 ? ALL_FACES : state.getValue(LayerBlock.TOP) ? UP : DOWN;
+            case VERTICAL_LAYER -> state.getValue(LayerVerticalBlock.LAYERS) == 8 ? ALL_FACES
+                    : bit(state.getValue(LayerVerticalBlock.FACING));
             case MULTIFACE -> LayerMultifaceBlock.lightBlockedFaces(state);
-            case SLICE_OR_POST -> state.get(Properties.LAYERS) == 8 ? ALL_FACES : 0;
+            case SLICE_OR_POST -> state.getValue(BlockStateProperties.LAYERS) == 8 ? ALL_FACES : 0;
             // Coffered panels and shallow stair treads cover the horizontal footprint.
             case TOP_PLANE -> UP;
             case BOTTOM_PLANE -> DOWN;
-            case ALCOVE -> bit(state.get(AlcoveBlock.FACING).getOpposite());
-            case EKTABRON -> EktabronShapes.lightBlockedFaces(state.get(EktabronBlock.PART), state.get(EktabronBlock.SECTION));
+            case ALCOVE -> bit(state.getValue(AlcoveBlock.FACING).getOpposite());
+            case EKTABRON -> EktabronShapes.lightBlockedFaces(state.getValue(EktabronBlock.PART), state.getValue(EktabronBlock.SECTION));
             case SLOPE -> standardSlope(state);
             case SHALLOW_SLOPE -> shallowSlope(state, (ShallowSlopeBlock) state.getBlock());
             case STEEP_SLOPE -> steepSlope(state, (SlopeSteepBlock) state.getBlock());
-            case VERTICAL_SLOPE -> verticalSlopeFaces(state.get(SlopeVerticalBlock.FACING), NORTH | WEST);
+            case VERTICAL_SLOPE -> verticalSlopeFaces(state.getValue(SlopeVerticalBlock.FACING), NORTH | WEST);
             case VERTICAL_SHALLOW_BROAD -> verticalShallowBroad(state);
-            case VERTICAL_SHALLOW_NARROW -> verticalSlopeFaces(state.get(SlopeVerticalShallowNarrowBlock.FACING), WEST);
+            case VERTICAL_SHALLOW_NARROW -> verticalSlopeFaces(state.getValue(SlopeVerticalShallowNarrowBlock.FACING), WEST);
             case VERTICAL_WEDGES -> verticalWedges(state);
         };
     }
 
     private static int standardSlope(BlockState state) {
-        Direction facing = state.get(SlopeBlock.FACING);
-        BlockHalf half = state.get(SlopeBlock.HALF);
-        var shape = state.get(SlopeBlock.SHAPE);
+        Direction facing = state.getValue(SlopeBlock.FACING);
+        Half half = state.getValue(SlopeBlock.HALF);
+        var shape = state.getValue(SlopeBlock.SHAPE);
         int nativeFaces = switch (shape) {
             case STRAIGHT -> DOWN | WEST;
             case INNER_LEFT, INNER_RIGHT -> DOWN | WEST | SOUTH;
@@ -98,9 +98,9 @@ public final class StoneLightOcclusion {
     }
 
     private static int shallowSlope(BlockState state, ShallowSlopeBlock block) {
-        Direction facing = state.get(ShallowSlopeBlock.FACING);
-        BlockHalf half = state.get(ShallowSlopeBlock.HALF);
-        var shape = state.get(ShallowSlopeBlock.SHAPE);
+        Direction facing = state.getValue(ShallowSlopeBlock.FACING);
+        Half half = state.getValue(ShallowSlopeBlock.HALF);
+        var shape = state.getValue(ShallowSlopeBlock.SHAPE);
         int nativeFaces = DOWN;
         if (block.variant() == ShallowSlopeBlock.Variant.UPPER) {
             nativeFaces |= switch (shape) {
@@ -113,9 +113,9 @@ public final class StoneLightOcclusion {
     }
 
     private static int steepSlope(BlockState state, SlopeSteepBlock block) {
-        Direction facing = state.get(SlopeSteepBlock.FACING);
-        BlockHalf half = state.get(SlopeSteepBlock.HALF);
-        var shape = state.get(SlopeSteepBlock.SHAPE);
+        Direction facing = state.getValue(SlopeSteepBlock.FACING);
+        Half half = state.getValue(SlopeSteepBlock.HALF);
+        var shape = state.getValue(SlopeSteepBlock.SHAPE);
         // The lower steep form has a partial footprint. Its full-height risers still seal a join.
         int nativeFaces = block.variant() == SlopeSteepBlock.Variant.UPPER ? DOWN : 0;
         nativeFaces |= switch (shape) {
@@ -127,21 +127,21 @@ public final class StoneLightOcclusion {
     }
 
     private static int verticalShallowBroad(BlockState state) {
-        int northOrSouth = state.get(SlopeVerticalShallowBroadBlock.HAND) == SlopeVerticalShallowBroadBlock.Handedness.LEFT
+        int northOrSouth = state.getValue(SlopeVerticalShallowBroadBlock.HAND) == SlopeVerticalShallowBroadBlock.Handedness.LEFT
                 ? SOUTH : NORTH;
-        return verticalSlopeFaces(state.get(SlopeVerticalShallowBroadBlock.FACING), northOrSouth | WEST);
+        return verticalSlopeFaces(state.getValue(SlopeVerticalShallowBroadBlock.FACING), northOrSouth | WEST);
     }
 
     private static int verticalWedges(BlockState state) {
-        int first = state.get(SlopeVerticalLayerBlock.FIRST_LAYERS);
-        int second = state.get(SlopeVerticalLayerBlock.SECOND_LAYERS);
+        int first = state.getValue(SlopeVerticalLayerBlock.FIRST_LAYERS);
+        int second = state.getValue(SlopeVerticalLayerBlock.SECOND_LAYERS);
         if (first == 8 && second == 8) return ALL_FACES;
         int mask = first > 0 && second > 0 ? DOWN : 0;
-        Direction corner = state.get(SlopeVerticalLayerBlock.DIAGONAL).first();
-        if (first == 8) mask |= bit(corner) | bit(corner.rotateYCounterclockwise());
+        Direction corner = state.getValue(SlopeVerticalLayerBlock.DIAGONAL).first();
+        if (first == 8) mask |= bit(corner) | bit(corner.getCounterClockWise());
         if (second == 8) {
             Direction opposite = corner.getOpposite();
-            mask |= bit(opposite) | bit(opposite.rotateYCounterclockwise());
+            mask |= bit(opposite) | bit(opposite.getCounterClockWise());
         }
         return mask;
     }
@@ -159,7 +159,7 @@ public final class StoneLightOcclusion {
     }
 
     private static int verticalSlopeFaces(Direction facing, int nativeFaces) {
-        return rotateSlopeFaces(nativeFaces, BlockHalf.BOTTOM, switch (facing) {
+        return rotateSlopeFaces(nativeFaces, Half.BOTTOM, switch (facing) {
             case EAST -> 90;
             case SOUTH -> 180;
             case WEST -> 270;
@@ -167,24 +167,24 @@ public final class StoneLightOcclusion {
         });
     }
 
-    private static int rotateSlopeFaces(int nativeFaces, BlockHalf half, int yaw) {
-        int result = (nativeFaces & DOWN) == 0 ? 0 : half == BlockHalf.TOP ? UP : DOWN;
+    private static int rotateSlopeFaces(int nativeFaces, Half half, int yaw) {
+        int result = (nativeFaces & DOWN) == 0 ? 0 : half == Half.TOP ? UP : DOWN;
         int turns = Math.floorMod(yaw / 90, 4);
         if ((nativeFaces & WEST) != 0) result |= bit(rotateY(Direction.WEST, turns));
         if ((nativeFaces & SOUTH) != 0) {
-            result |= bit(rotateY(half == BlockHalf.TOP ? Direction.NORTH : Direction.SOUTH, turns));
+            result |= bit(rotateY(half == Half.TOP ? Direction.NORTH : Direction.SOUTH, turns));
         }
         if ((nativeFaces & NORTH) != 0) {
-            result |= bit(rotateY(half == BlockHalf.TOP ? Direction.SOUTH : Direction.NORTH, turns));
+            result |= bit(rotateY(half == Half.TOP ? Direction.SOUTH : Direction.NORTH, turns));
         }
         return result;
     }
 
     private static Direction rotateY(Direction face, int turns) {
         return switch (turns) {
-            case 1 -> face.rotateYClockwise();
+            case 1 -> face.getClockWise();
             case 2 -> face.getOpposite();
-            case 3 -> face.rotateYCounterclockwise();
+            case 3 -> face.getCounterClockWise();
             default -> face;
         };
     }

@@ -2,25 +2,28 @@ package com.oliver.erydon.mixin.client;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.oliver.erydon.client.model.HorizontalUvLock;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.block.dispatch.ModelState;
+import net.minecraft.client.resources.model.ModelBaker;
+import net.minecraft.client.resources.model.ModelDebugName;
+import net.minecraft.client.resources.model.cuboid.UnbakedCuboidGeometry;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.resources.model.sprite.TextureSlots;
+import net.minecraft.resources.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
-// 1.21 no longer passes the model ID into BakedQuadFactory. Intercept both
-// the culled and unculled quad paths while the JSON model is still available.
-@Mixin(JsonUnbakedModel.class)
-public abstract class BakedQuadFactoryMixin {
-    @Shadow public String id;
+import java.util.List;
 
+@Mixin(UnbakedCuboidGeometry.class)
+abstract class BakedQuadFactoryMixin {
     @ModifyExpressionValue(
-            method = "bake(Lnet/minecraft/client/render/model/Baker;Lnet/minecraft/client/render/model/json/JsonUnbakedModel;Ljava/util/function/Function;Lnet/minecraft/client/render/model/ModelBakeSettings;Z)Lnet/minecraft/client/render/model/BakedModel;",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/model/json/JsonUnbakedModel;createQuad(Lnet/minecraft/client/render/model/json/ModelElement;Lnet/minecraft/client/render/model/json/ModelElementFace;Lnet/minecraft/client/texture/Sprite;Lnet/minecraft/util/math/Direction;Lnet/minecraft/client/render/model/ModelBakeSettings;)Lnet/minecraft/client/render/model/BakedQuad;"),
-            require = 2)
-    private BakedQuad erydon$projectFlatHorizontalUvs(BakedQuad quad) {
-        return id != null && id.startsWith("erydon:") && HorizontalUvLock.shouldProjectAtBake(Identifier.tryParse(id))
-                ? HorizontalUvLock.projectFlatHorizontal(quad) : quad;
+            method = "bake(Ljava/util/List;Lnet/minecraft/client/resources/model/sprite/TextureSlots;Lnet/minecraft/client/resources/model/ModelBaker;Lnet/minecraft/client/renderer/block/dispatch/ModelState;Lnet/minecraft/client/resources/model/ModelDebugName;)Lnet/minecraft/client/resources/model/geometry/QuadCollection;",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/model/cuboid/FaceBakery;bakeQuad(Lnet/minecraft/client/resources/model/ModelBaker;Lorg/joml/Vector3fc;Lorg/joml/Vector3fc;Lnet/minecraft/client/resources/model/cuboid/CuboidFace;Lnet/minecraft/client/resources/model/sprite/Material$Baked;Lnet/minecraft/core/Direction;Lnet/minecraft/client/renderer/block/dispatch/ModelState;Lnet/minecraft/client/resources/model/cuboid/CuboidRotation;Lnet/minecraft/core/Direction;I)Lnet/minecraft/client/resources/model/geometry/BakedQuad;"))
+    private static BakedQuad erydon$projectFlatHorizontalUvs(BakedQuad quad, List<?> elements, TextureSlots slots,
+                                                              ModelBaker baker, ModelState transform, ModelDebugName model) {
+        if (!quad.direction().getAxis().isVertical()) return quad;
+        String name = model.debugName();
+        return name.startsWith("erydon:") && HorizontalUvLock.shouldProjectAtBake(Identifier.tryParse(name))
+                ? HorizontalUvLock.projectBakedHorizontal(quad) : quad;
     }
 }

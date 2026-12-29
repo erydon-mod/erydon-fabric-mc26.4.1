@@ -4,44 +4,44 @@ import com.oliver.erydon.block.CorniceAssemblyBlock;
 import com.oliver.erydon.block.CorniceAssembly;
 import com.oliver.erydon.block.CorniceBlock;
 import com.oliver.erydon.block.CoverBlock;
-import net.minecraft.block.Block;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemUsageContext;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 /** A ceiling skin may share its existing cell with moulding. */
 public final class CoverItem extends ErydonBlockItem {
-    public CoverItem(Block block, Settings settings) { super(block, settings); }
+    public CoverItem(Block block, Properties properties) { super(block, properties); }
 
-    @Override public ActionResult useOnBlock(ItemUsageContext context) {
-        var clicked = context.getWorld().getBlockState(context.getBlockPos());
+    @Override public InteractionResult useOn(UseOnContext context) {
+        var clicked = context.getLevel().getBlockState(context.getClickedPos());
         // The moulding can hide the ceiling from the ray. Clicking it still skins
         // the ceiling immediately above, without moving either occupied cell.
         if (clicked.getBlock() instanceof CorniceBlock || clicked.getBlock() instanceof CorniceAssemblyBlock) {
-            var placement = new CorniceItem.Placement(context, new CorniceItem.Target(context.getBlockPos(), Direction.DOWN));
-            var part = ((CoverBlock) getBlock()).getPlacementState(placement);
-            if (part != null && part.canPlaceAt(context.getWorld(), context.getBlockPos())
-                    && CorniceAssembly.canAdd(context.getWorld(), context.getBlockPos(), part)) {
+            var placement = new CorniceItem.Placement(context, new CorniceItem.Target(context.getClickedPos(), Direction.DOWN));
+            var part = ((CoverBlock) getBlock()).getStateForPlacement(placement);
+            if (part != null && part.canSurvive(context.getLevel(), context.getClickedPos())
+                    && CorniceAssembly.canAdd(context.getLevel(), context.getClickedPos(), part)) {
                 return CorniceAssemblyPlacement.add(placement, part);
             }
         }
-        BlockPos adjacent = context.getBlockPos().offset(context.getSide());
-        if (CorniceAssemblyPlacement.sharedHost(context.getWorld().getBlockState(adjacent))) {
-            return place(new CorniceItem.Placement(context, new CorniceItem.Target(adjacent, context.getSide())));
+        BlockPos adjacent = context.getClickedPos().relative(context.getClickedFace());
+        if (CorniceAssemblyPlacement.sharedHost(context.getLevel().getBlockState(adjacent))) {
+            return place(new CorniceItem.Placement(context, new CorniceItem.Target(adjacent, context.getClickedFace())));
         }
-        return super.useOnBlock(context);
+        return super.useOn(context);
     }
 
-    @Override public ActionResult place(ItemPlacementContext context) {
-        if (CorniceAssemblyPlacement.sharedHost(context.getWorld().getBlockState(context.getBlockPos()))) {
-            return CorniceAssemblyPlacement.add(context, ((CoverBlock) getBlock()).getPlacementState(context));
+    @Override public InteractionResult place(BlockPlaceContext context) {
+        if (CorniceAssemblyPlacement.sharedHost(context.getLevel().getBlockState(context.getClickedPos()))) {
+            return CorniceAssemblyPlacement.add(context, ((CoverBlock) getBlock()).getStateForPlacement(context));
         }
         return super.place(context);
     }
 
-    @Override public ItemPlacementContext getPlacementContext(ItemPlacementContext context) {
-        return context instanceof CorniceItem.Placement ? context : super.getPlacementContext(context);
+    @Override public BlockPlaceContext updatePlacementContext(BlockPlaceContext context) {
+        return context instanceof CorniceItem.Placement ? context : super.updatePlacementContext(context);
     }
 }

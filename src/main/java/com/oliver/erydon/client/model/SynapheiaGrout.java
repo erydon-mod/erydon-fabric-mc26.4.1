@@ -1,12 +1,12 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.client.model.SpiralStairCtmGeometry.Vertex;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Direction.Axis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Direction.Axis;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,15 +40,15 @@ public enum SynapheiaGrout {
     }
 
     private Identifier spriteId(int resolution) {
-        return Identifier.of("minecraft", "optifine/ctm/tiled_grout/" + resolution + "/"
+        return Identifier.fromNamespaceAndPath("minecraft", "optifine/ctm/tiled_grout/" + resolution + "/"
                 + name().toLowerCase(Locale.ROOT));
     }
 
-    Sprite sprite(int stockWidth) {
+    TextureAtlasSprite sprite(int stockWidth) {
         int tier = stockWidth >= 64 ? 2 : stockWidth >= 32 ? 1 : 0;
         Identifier id = MASK_IDS.get(ordinal() * 3 + tier);
-        Sprite sprite = MinecraftClient.getInstance().getSpriteAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE).apply(id);
-        if (!id.equals(sprite.getContents().getId())) {
+        TextureAtlasSprite sprite = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS).getSprite(id);
+        if (!id.equals(sprite.contents().name())) {
             throw new IllegalStateException("Synapheia grout sprite is missing from the block atlas: " + id);
         }
         return sprite;
@@ -179,8 +179,8 @@ public enum SynapheiaGrout {
             boolean inside = (position >= edge) == keepAfter;
             if (inside != previousInside) {
                 float ratio = (edge - previousPosition) / (position - previousPosition);
-                Vertex intersection = Vertex.interpolate(previous, current, ratio);
-                addVertex(result, intersection);
+                Vertex intersect = Vertex.interpolate(previous, current, ratio);
+                addVertex(result, intersect);
             }
             if (inside) addVertex(result, current);
             previous = current;

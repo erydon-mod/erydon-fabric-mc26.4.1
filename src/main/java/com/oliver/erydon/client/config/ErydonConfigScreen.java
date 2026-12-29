@@ -1,9 +1,9 @@
 package com.oliver.erydon.client.config;
 
 import com.oliver.erydon.client.ErydonConfigNetworkingClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 public final class ErydonConfigScreen extends ErydonConfigUi.PanelScreen {
     private static final int BUTTON_HEIGHT = 20;
@@ -16,7 +16,7 @@ public final class ErydonConfigScreen extends ErydonConfigUi.PanelScreen {
     private final Screen parent;
 
     public ErydonConfigScreen(Screen parent) {
-        super(Text.translatable("screen.erydon.config.title"));
+        super(Component.translatable("screen.erydon.config.title"));
         this.parent = parent;
         ErydonConfigNetworkingClient.requestServerSettings();
     }
@@ -32,42 +32,42 @@ public final class ErydonConfigScreen extends ErydonConfigUi.PanelScreen {
         int exploreStartY = panelTop + EXPLORE_BUTTON_OFFSET_Y;
 
         // Registration order follows the visual row order for predictable keyboard navigation.
-        addMenuButton(startX, settingsStartY, buttonWidth, 0, 0, Text.translatable("button.erydon.tooltips"), 64, 84, ErydonTooltipConfigScreen::new);
-        addMenuButton(startX, settingsStartY, buttonWidth, 1, 0, Text.translatable("button.erydon.recalc_command"), 16, 42, ErydonRecalcCommandConfigScreen::new);
-        addMenuButton(startX, settingsStartY, buttonWidth, 0, 1, Text.translatable("button.erydon.light_blocks"), 226, 36, ErydonLightBlocksConfigScreen::new);
-        addMenuButton(startX, settingsStartY, buttonWidth, 1, 1, Text.translatable("button.erydon.high_polish"), 64, 84, ErydonHighPolishConfigScreen::new);
-        addMenuButton(startX, settingsStartY, buttonWidth, 0, 2, Text.translatable("button.erydon.family_preferences"), 104, 216, ErydonFamilyConfigScreen::new);
-        addMenuButton(startX, settingsStartY, buttonWidth, 1, 2, Text.translatable("screen.erydon_family.pack.button"), 226, 36, ErydonCollectionStatusScreen::new);
-        addMenuButton(startX, exploreStartY, buttonWidth, 0, 0, Text.translatable("button.erydon.texture_gallery"), 188, 306, ErydonTextureGalleryScreen::new);
-        addMenuButton(startX, exploreStartY, buttonWidth, 1, 0, Text.translatable("button.erydon.inspiration"), 274, 122, ErydonInspirationConfigScreen::new);
-        addMenuButton(startX, exploreStartY, buttonWidth, 0, 1, Text.translatable("button.erydon.help"), 104, 216, ErydonHelpConfigScreen::new);
-        addDrawableChild(new ErydonConfigUi.Button(
+        addMenuButton(startX, settingsStartY, buttonWidth, 0, 0, Component.translatable("button.erydon.tooltips"), 64, 84, ErydonTooltipConfigScreen::new);
+        addMenuButton(startX, settingsStartY, buttonWidth, 1, 0, Component.translatable("button.erydon.recalc_command"), 16, 42, ErydonRecalcCommandConfigScreen::new);
+        addMenuButton(startX, settingsStartY, buttonWidth, 0, 1, Component.translatable("button.erydon.light_blocks"), 226, 36, ErydonLightBlocksConfigScreen::new);
+        addMenuButton(startX, settingsStartY, buttonWidth, 1, 1, Component.translatable("button.erydon.high_polish"), 64, 84, ErydonHighPolishConfigScreen::new);
+        addMenuButton(startX, settingsStartY, buttonWidth, 0, 2, Component.translatable("button.erydon.family_preferences"), 104, 216, ErydonFamilyConfigScreen::new);
+        addMenuButton(startX, settingsStartY, buttonWidth, 1, 2, Component.translatable("screen.erydon_family.pack.button"), 226, 36, ErydonCollectionStatusScreen::new);
+        addMenuButton(startX, exploreStartY, buttonWidth, 0, 0, Component.translatable("button.erydon.texture_gallery"), 188, 306, ErydonTextureGalleryScreen::new);
+        addMenuButton(startX, exploreStartY, buttonWidth, 1, 0, Component.translatable("button.erydon.inspiration"), 274, 122, ErydonInspirationConfigScreen::new);
+        addMenuButton(startX, exploreStartY, buttonWidth, 0, 1, Component.translatable("button.erydon.help"), 104, 216, ErydonHelpConfigScreen::new);
+        addRenderableWidget(new ErydonConfigUi.Button(
                 startX + buttonWidth + BUTTON_GAP_X,
                 exploreStartY + BUTTON_HEIGHT + BUTTON_GAP_Y,
                 buttonWidth,
                 BUTTON_HEIGHT,
-                Text.translatable("gui.back"),
+                Component.translatable("gui.back"),
                 34,
                 262,
-                button -> close()
+                button -> onClose()
         ).withStyle(ErydonConfigUi.Button.Style.QUIET));
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
         ErydonConfigUi.drawBlackBackground(context, width, height);
         drawPanel(context);
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context);
     }
 
     @Override
-    public void close() {
-        if (client != null) {
-            client.setScreen(parent);
+    public void onClose() {
+        if (minecraft != null) {
+            minecraft.gui.setScreen(parent);
         }
     }
 
-    private void drawPanel(DrawContext context) {
+    private void drawPanel(GuiGraphicsExtractor context) {
         int left = ErydonConfigUi.panelLeft(width);
         int top = ErydonConfigUi.panelTop(height, ErydonConfigUi.FORM_PANEL_HEIGHT);
         int panelWidth = ErydonConfigUi.panelWidth(width);
@@ -77,7 +77,7 @@ public final class ErydonConfigScreen extends ErydonConfigUi.PanelScreen {
         int groupHeight = BUTTON_HEIGHT * 2 + BUTTON_GAP_Y;
         ErydonConfigUi.drawVerticalSectionTitle(
                 context,
-                Text.translatable("section.erydon.config.settings"),
+                Component.translatable("section.erydon.config.settings"),
                 gridLeft - 14,
                 top + SETTINGS_BUTTON_OFFSET_Y + (groupHeight + BUTTON_HEIGHT + BUTTON_GAP_Y) / 2,
                 groupHeight + BUTTON_HEIGHT + BUTTON_GAP_Y,
@@ -85,7 +85,7 @@ public final class ErydonConfigScreen extends ErydonConfigUi.PanelScreen {
         );
         ErydonConfigUi.drawVerticalSectionTitle(
                 context,
-                Text.translatable("section.erydon.config.explore"),
+                Component.translatable("section.erydon.config.explore"),
                 gridLeft - 14,
                 top + EXPLORE_BUTTON_OFFSET_Y + groupHeight / 2,
                 groupHeight,
@@ -93,8 +93,8 @@ public final class ErydonConfigScreen extends ErydonConfigUi.PanelScreen {
         );
     }
 
-    private void addMenuButton(int startX, int startY, int buttonWidth, int column, int row, Text text, int textureX, int textureY, ScreenFactory screenFactory) {
-        addDrawableChild(new ErydonConfigUi.Button(
+    private void addMenuButton(int startX, int startY, int buttonWidth, int column, int row, Component text, int textureX, int textureY, ScreenFactory screenFactory) {
+        addRenderableWidget(new ErydonConfigUi.Button(
                 startX + column * (buttonWidth + BUTTON_GAP_X),
                 startY + row * (BUTTON_HEIGHT + BUTTON_GAP_Y),
                 buttonWidth,
@@ -103,8 +103,8 @@ public final class ErydonConfigScreen extends ErydonConfigUi.PanelScreen {
                 textureX,
                 textureY,
                 button -> {
-                    if (client != null) {
-                        client.setScreen(screenFactory.create(this));
+                    if (minecraft != null) {
+                        minecraft.gui.setScreen(screenFactory.create(this));
                     }
                 }
         ));

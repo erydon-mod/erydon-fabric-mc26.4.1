@@ -6,14 +6,13 @@ import com.oliver.erydon.block.EktabronProfile.Contour;
 import com.oliver.erydon.block.EktabronProfile.Point;
 import static com.oliver.erydon.block.EktabronProfile.LIP_HEIGHT;
 import com.oliver.erydon.client.pom.ColumnMeshNormalTransport;
-import net.fabricmc.fabric.api.renderer.v1.Renderer;
-import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MeshBuilder;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableMesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.util.TriState;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -25,7 +24,7 @@ final class EktabronMeshGeometry {
     private static final double AREA_EPSILON = 1.e-22;
     private static final double SMOOTH_DOT = Math.cos(Math.toRadians(40));
     static final int ROLE_COUNT = 4;
-    private static final Direction[] HORIZONTAL = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
+    private static final Direction[] BY_2D_DATA = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
 
     enum Role {
         SINGLE(true, true), BOTTOM(true, false), MIDDLE(false, false), TOP(false, true);
@@ -69,7 +68,7 @@ final class EktabronMeshGeometry {
     }
 
     static int key(int part, Role role) { return part * ROLE_COUNT + role.ordinal(); }
-    static Direction horizontal(int index) { return HORIZONTAL[index]; }
+    static Direction horizontal(int index) { return BY_2D_DATA[index]; }
     Faces faces(int part, Role role) { return faces[key(part, role)]; }
 
     /** Runs at model loading, never from terrain emission. Topology is shared across materials. */
@@ -91,8 +90,8 @@ final class EktabronMeshGeometry {
         return result;
     }
 
-    static List<BakedQuad> baked(List<Face> faces, Sprite sprite) {
-        List<BakedQuad> result = new ArrayList<>(faces.size());
+    static List<GeometryQuad> baked(List<Face> faces, TextureAtlasSprite sprite) {
+        List<GeometryQuad> result = new ArrayList<>(faces.size());
         for (Face face : faces) {
             int[] data = new int[32];
             for (int vertex = 0; vertex < 4; vertex++) {
@@ -102,21 +101,21 @@ final class EktabronMeshGeometry {
                 data[at + 1] = Float.floatToRawIntBits((float) v.y);
                 data[at + 2] = Float.floatToRawIntBits((float) v.z);
                 data[at + 3] = -1;
-                data[at + 4] = Float.floatToRawIntBits(sprite.getFrameU(u(face.projection, v)));
-                data[at + 5] = Float.floatToRawIntBits(sprite.getFrameV(v(face.projection, v)));
+                data[at + 4] = Float.floatToRawIntBits(sprite.getU(u(face.projection, v)));
+                data[at + 5] = Float.floatToRawIntBits(sprite.getV(v(face.projection, v)));
                 data[at + 7] = (Math.round((float) v.nx * 127) & 255)
                         | (Math.round((float) v.ny * 127) & 255) << 8
                         | (Math.round((float) v.nz * 127) & 255) << 16;
             }
-            result.add(new BakedQuad(data, -1, face.projection, sprite, true));
+            result.add(new GeometryQuad(data, -1, face.projection, sprite, true));
         }
         return List.copyOf(result);
     }
 
     private static Mesh mesh(Renderer renderer, List<Face> faces) {
-        MeshBuilder builder = renderer.meshBuilder();
-        QuadEmitter emitter = builder.getEmitter();
-        var material = renderer.materialFinder().ambientOcclusion(TriState.FALSE).find();
+        MutableMesh builder = renderer.mutableMesh();
+        QuadEmitter emitter = builder.emitter();
+        var material = new MaterialFinder().ambientOcclusion(TriState.FALSE).find();
         for (Face face : faces) {
             for (int vertex = 0; vertex < 4; vertex++) {
                 // A-B-C-A keeps both native triangle orientations non-degenerate.
@@ -127,10 +126,10 @@ final class EktabronMeshGeometry {
                 emitter.color(vertex, -1);
                 emitter.lightmap(vertex, 0);
             }
-            emitter.nominalFace(face.lighting).cullFace(face.cullFace).material(material)
+            material.apply(emitter.nominalFace(face.lighting).cullFace(face.cullFace))
                     .tag(ColumnMeshNormalTransport.tag(face.projection)).emit();
         }
-        return builder.build();
+        return builder.immutableCopy();
     }
 
     private static Faces build(EktabronLayout.Part part, Role role, Contour contour) {
@@ -149,7 +148,7 @@ final class EktabronMeshGeometry {
             cap(shell, contour.outer(), 1, part, true);
         }
         List<List<Face>> cuts = new ArrayList<>(4);
-        for (Direction face : HORIZONTAL) {
+        for (Direction face : BY_2D_DATA) {
             List<Face> cut = new ArrayList<>();
             cut(cut, contour.body(), bottom, top, part, face);
             if (role.bottom) cut(cut, contour.outer(), 0, LIP_HEIGHT, part, face);
@@ -178,7 +177,7 @@ final class EktabronMeshGeometry {
                     vertex(b, y1, n1), vertex(b, y0, n1));
             // The texture plane comes from the unchanged contour segment,
             // not its variable vertical extent or a clipped light-face tie.
-            Direction projection = Direction.getFacing((float) normals[i][0], 0, (float) normals[i][2]);
+            Direction projection = Direction.getApproximateNearest((float) normals[i][0], 0, (float) normals[i][2]);
             addClipped(output, vertices, part, projection, null);
         }
     }
@@ -189,23 +188,23 @@ final class EktabronMeshGeometry {
     }
 
     private static void ledge(List<Face> output, List<Point> innerOrOuter, List<Point> outerOrInner,
-                              double y, EktabronLayout.Part part, boolean up) {
-        double[] normal = {0, up ? 1 : -1, 0};
+                              double y, EktabronLayout.Part part, boolean above) {
+        double[] normal = {0, above ? 1 : -1, 0};
         for (int i = 0; i < innerOrOuter.size(); i++) {
             int next = (i + 1) % innerOrOuter.size();
             List<Vertex> vertices = List.of(vertex(innerOrOuter.get(i), y, normal),
                     vertex(outerOrInner.get(i), y, normal), vertex(outerOrInner.get(next), y, normal),
                     vertex(innerOrOuter.get(next), y, normal));
-            addClipped(output, vertices, part, up ? Direction.UP : Direction.DOWN, null);
+            addClipped(output, vertices, part, above ? Direction.UP : Direction.DOWN, null);
         }
     }
 
-    private static void cap(List<Face> output, List<Point> contour, double y, EktabronLayout.Part part, boolean up) {
+    private static void cap(List<Face> output, List<Point> contour, double y, EktabronLayout.Part part, boolean above) {
         List<Vertex> vertices = new ArrayList<>(contour.size());
-        double[] normal = {0, up ? 1 : -1, 0};
-        if (up) for (int i = contour.size() - 1; i >= 0; i--) vertices.add(vertex(contour.get(i), y, normal));
+        double[] normal = {0, above ? 1 : -1, 0};
+        if (above) for (int i = contour.size() - 1; i >= 0; i--) vertices.add(vertex(contour.get(i), y, normal));
         else for (Point point : contour) vertices.add(vertex(point, y, normal));
-        Direction direction = up ? Direction.UP : Direction.DOWN;
+        Direction direction = above ? Direction.UP : Direction.DOWN;
         addClipped(output, vertices, part, direction, direction);
     }
 
@@ -227,7 +226,7 @@ final class EktabronMeshGeometry {
         }
         intersections.sort(Comparator.naturalOrder());
         double min = xPlane ? part.z() : part.x();
-        double[] normal = {direction.getOffsetX(), 0, direction.getOffsetZ()};
+        double[] normal = {direction.getStepX(), 0, direction.getStepZ()};
         for (int i = 0; i + 1 < intersections.size(); i += 2) {
             double a = Math.max(min, intersections.get(i)), b = Math.min(min + 1, intersections.get(i + 1));
             if (b - a <= EPSILON) continue;
@@ -336,7 +335,7 @@ final class EktabronMeshGeometry {
             double z = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
             if (x * x + y * y + z * z > AREA_EPSILON) {
                 double[] n = unit(x, y, z);
-                return Direction.getFacing((float) n[0], (float) n[1], (float) n[2]);
+                return Direction.getApproximateNearest((float) n[0], (float) n[1], (float) n[2]);
             }
         }
         throw new IllegalArgumentException("Ektabron face has no area");

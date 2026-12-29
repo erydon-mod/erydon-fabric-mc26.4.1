@@ -3,9 +3,8 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.ArchGothicBlock;
 import com.oliver.erydon.block.ArchRomanesqueBlock;
 import com.oliver.erydon.block.WideArchLayout;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,24 +15,24 @@ final class WideArchQuads {
     private WideArchQuads() { }
 
     /** The provider returns the complete assembled component, including every source face bucket. */
-    static List<BakedQuad> create(BlockState state, Function<BlockState, List<BakedQuad>> source) {
-        var target = state.get(ArchRomanesqueBlock.ARRANGEMENT);
-        int width = state.get(ArchRomanesqueBlock.WIDTH);
-        Direction facing = state.get(ArchRomanesqueBlock.FACING);
+    static List<GeometryQuad> create(BlockState state, Function<BlockState, List<GeometryQuad>> source) {
+        var target = state.getValue(ArchRomanesqueBlock.ARRANGEMENT);
+        int width = state.getValue(ArchRomanesqueBlock.WIDTH);
+        Direction facing = state.getValue(ArchRomanesqueBlock.FACING);
         // Gothic crown caps sit slightly above y=1, at intentionally different
         // heights. This is the cluster's exterior edge, not a cell seam: clipping
         // here deletes the entire UP faces. Keep their authored offsets; lower
         // crown rows and body cells still clip against the cell above them.
         boolean exteriorGothicTop = state.getBlock() instanceof ArchGothicBlock
                 && target.wideRows() > 0 && target.wideRow() == 0;
-        List<BakedQuad> result = new ArrayList<>();
+        List<GeometryQuad> result = new ArrayList<>();
         for (var component : WideArchLayout.components(target)) {
-            BlockState child = state.with(ArchRomanesqueBlock.ARRANGEMENT, component.arrangement())
-                    .with(ArchRomanesqueBlock.WIDTH, 3).with(ArchRomanesqueBlock.FACING, Direction.NORTH);
-            for (BakedQuad quad : source.apply(child)) {
+            BlockState child = state.setValue(ArchRomanesqueBlock.ARRANGEMENT, component.arrangement())
+                    .setValue(ArchRomanesqueBlock.WIDTH, 3).setValue(ArchRomanesqueBlock.FACING, Direction.NORTH);
+            for (GeometryQuad quad : source.apply(child)) {
                 List<Vertex> polygon = new ArrayList<>();
                 for (int i = 0; i < 4; i++) {
-                    int[] data = quad.getVertexData();
+                    int[] data = quad.getVertices();
                     int start = i * 8;
                     polygon.add(new Vertex(
                             (float) WideArchLayout.x(Float.intBitsToFloat(data[start]), component, target, width),
@@ -80,7 +79,7 @@ final class WideArchQuads {
         return greater ? v.coordinate(axis) >= boundary : v.coordinate(axis) <= boundary;
     }
 
-    private static void add(List<BakedQuad> output, BakedQuad source, Direction facing,
+    private static void add(List<GeometryQuad> output, GeometryQuad source, Direction facing,
                             Vertex a, Vertex b, Vertex c, Vertex d) {
         // Clipping can leave a line exactly on the neighbouring cell's boundary.
         double area = area(a, b, c) + area(a, c, d);
@@ -109,13 +108,13 @@ final class WideArchQuads {
             data[start + 6] = v.light;
             data[start + 7] = normal;
         }
-        Direction face = source.getFace();
-        for (int i = 0; i < turns; i++) if (face != null && face.getAxis() != Direction.Axis.Y) face = face.rotateYClockwise();
+        Direction face = source.direction();
+        for (int i = 0; i < turns; i++) if (face != null && face.getAxis() != Direction.Axis.Y) face = face.getClockWise();
         projectCellUvs(data, source, face);
-        output.add(new BakedQuad(data, source.getColorIndex(), face, source.getSprite(), source.hasShade()));
+        output.add(new GeometryQuad(data, source.getTintIndex(), face, source.getSprite(), source.isShade()));
     }
 
-    private static void projectCellUvs(int[] data, BakedQuad source, Direction face) {
+    private static void projectCellUvs(int[] data, GeometryQuad source, Direction face) {
         if (source.getSprite() == null || face == null) return;
         float[] uv = new float[8];
         for (int vertex = 0; vertex < 4; vertex++) {
@@ -131,8 +130,8 @@ final class WideArchQuads {
             uv[vertex * 2 + 1] = v;
         }
         for (int vertex = 0; vertex < 4; vertex++) {
-            data[vertex * 8 + 4] = Float.floatToRawIntBits(source.getSprite().getFrameU(uv[vertex * 2]));
-            data[vertex * 8 + 5] = Float.floatToRawIntBits(source.getSprite().getFrameV(uv[vertex * 2 + 1]));
+            data[vertex * 8 + 4] = Float.floatToRawIntBits(source.getSprite().getU(uv[vertex * 2]));
+            data[vertex * 8 + 5] = Float.floatToRawIntBits(source.getSprite().getV(uv[vertex * 2 + 1]));
         }
     }
 

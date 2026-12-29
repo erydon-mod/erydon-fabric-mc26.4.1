@@ -2,9 +2,6 @@ package com.oliver.erydon.client.pom.ordinary;
 
 import java.util.Arrays;
 import java.util.function.IntUnaryOperator;
-import net.caffeinemc.mods.sodium.client.gl.device.MultiDrawBatch;
-import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.system.Pointer;
 
 final class TerrainDrawPlan {
     private int[] bases = new int[128], counts = new int[128];
@@ -16,6 +13,9 @@ final class TerrainDrawPlan {
     int size() { return size; }
     int ordinaryRuns() { return ordinaryRuns; }
     long partialIndices() { return partialIndices; }
+    int baseAt(int position) { return bases[position]; }
+    int countAt(int position) { return counts[position]; }
+    long pointerAt(int position) { return pointers[position]; }
     boolean ordinaryAt(int position) { return kinds[position]; }
 
     void clear() {
@@ -67,17 +67,4 @@ final class TerrainDrawPlan {
         if (cursor < quads) add(base + 4*cursor, 6*(quads-cursor), pointer, false, true);
         return true;
     }
-
-    void copyTo(MultiDrawBatch output, int start, int end) {
-        int entries = end-start;
-        if (entries > output.capacity()) throw new IllegalArgumentException("Native split batch is too small");
-        for (int i = 0; i < entries; i++) {
-            int src = start + i;
-            MemoryUtil.memPutInt(output.pBaseVertex + (long) i*4, bases[src]);
-            MemoryUtil.memPutInt(output.pElementCount + (long) i*4, counts[src]);
-            MemoryUtil.memPutAddress(output.pElementPointer + (long) i*Pointer.POINTER_SIZE, pointers[src]);
-        }
-        output.size = entries;
-    }
-
 }

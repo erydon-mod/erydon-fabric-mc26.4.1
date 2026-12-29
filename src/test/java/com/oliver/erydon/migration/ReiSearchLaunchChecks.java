@@ -1,14 +1,15 @@
 package com.oliver.erydon.migration;
 
+import com.oliver.erydon.FixtureProperties;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.block.CopingDesign;
 import com.oliver.erydon.item.ErydonBlockCategories;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.lang.reflect.Proxy;
 import java.io.InputStreamReader;
@@ -17,7 +18,21 @@ import java.nio.charset.StandardCharsets;
 /** Exercises REI's actual mixed-in search cache without its GUI or renderer. */
 public final class ReiSearchLaunchChecks {
     private ReiSearchLaunchChecks() { }
-    public static void run() throws Exception {
+    public static com.google.gson.JsonObject registerFixtures() throws Exception {
+        try (var stream = ReiSearchLaunchChecks.class.getResourceAsStream("/assets/erydon/lang/en_us.json")) {
+            var language = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+            for (var name : language.keySet()) {
+                if (!name.startsWith("block.erydon.")) continue;
+                var id = Identifier.fromNamespaceAndPath("erydon", name.substring("block.erydon.".length()));
+                if (!BuiltInRegistries.ITEM.containsKey(id)) Registry.register(BuiltInRegistries.ITEM, id, new Item(FixtureProperties.item(id)));
+            }
+            var foreign = Identifier.fromNamespaceAndPath("rei_search_fixture", "decorative_block_stairs");
+            Registry.register(BuiltInRegistries.ITEM, foreign, new Item(FixtureProperties.item(foreign)));
+            return language;
+        }
+    }
+
+    public static void run(com.google.gson.JsonObject language) throws Exception {
         // REI's search class creates a tooltip context before calling cacheData.
         // Supply that GUI-only dependency without starting a graphics client.
         Class<?> contextType=Class.forName("me.shedaniel.rei.api.client.gui.widgets.TooltipContext");
@@ -33,9 +48,6 @@ public final class ReiSearchLaunchChecks {
         Class<?> textType=Class.forName("me.shedaniel.rei.impl.client.search.argument.type.TextArgumentType");
         Object search=textType.getConstructor().newInstance();
         var cache=textType.getMethod("cacheData",entryType);
-        var language=JsonParser.parseReader(new InputStreamReader(
-                ReiSearchLaunchChecks.class.getResourceAsStream("/assets/erydon/lang/en_us.json"),
-                StandardCharsets.UTF_8)).getAsJsonObject();
         int full=0,copings=0,standard=0,checked=0,georgianArches=0,tiled=0,ektabrons=0,pilasters=0;
         int gothicWindows=0,standardGothicWindows=0;
         int slopeLayers=0,standardSlopeLayers=0,tiledSlopeLayers=0;
@@ -43,12 +55,11 @@ public final class ReiSearchLaunchChecks {
         for(var name:language.entrySet()) {
             if(!name.getKey().startsWith("block.erydon.")) continue;
             String path=name.getKey().substring("block.erydon.".length());
-            Identifier id=Identifier.of("erydon",path);
-            if(!Registries.ITEM.containsId(id)) Registry.register(Registries.ITEM,id,new Item(new Item.Settings()));
-            ItemStack stack=Registries.ITEM.get(id).getDefaultStack();
+            Identifier id=Identifier.fromNamespaceAndPath("erydon",path);
+            ItemStack stack=BuiltInRegistries.ITEM.getValue(id).getDefaultInstance();
             Object entry=Proxy.newProxyInstance(entryType.getClassLoader(),new Class[]{entryType},(proxy,method,args) -> switch(method.getName()) {
                 case "getValue" -> stack;
-                case "asFormattedText" -> Text.literal(name.getValue().getAsString());
+                case "asFormattedText" -> Component.literal(name.getValue().getAsString());
                 case "getIdentifier" -> id;
                 case "hashCode" -> System.identityHashCode(proxy);
                 case "equals" -> proxy==args[0];

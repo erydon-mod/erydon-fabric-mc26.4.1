@@ -1,13 +1,13 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.enums.StairShape;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 
 /** North-facing shallow stair dimensions in sixteenths of a block, shared by mesh and voxels. */
 public final class ShallowStairProfile {
     private ShallowStairProfile() { }
 
     /** Distance uphill. At a corner the two planes meet on the diagonal. */
-    public static int run(StairShape shape, int x, int z) {
+    public static int run(StairsShape shape, int x, int z) {
         int forward = 16 - z;
         return switch (shape) {
             case STRAIGHT -> forward;

@@ -4,7 +4,7 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectArrayMap;
 import com.mojang.datafixers.util.Pair;
 import com.oliver.erydon.block.*;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import net.minecraft.state.property.Property;
+import net.minecraft.world.level.block.state.properties.Property;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** One immutable property map per tuple. Blocks and transition destinations stay owner-specific. */
 public final class ArchPropertyMaps {
+    private static final Map<Class<?>, ArchPropertyMaps> ARRAY_POOLS = new ConcurrentHashMap<>();
     private static final Map<Class<?>, ArchPropertyMaps> POOLS = new ConcurrentHashMap<>();
 
     // Only these exact classes have a fixed schema across finishes. The two arch
@@ -64,11 +65,37 @@ public final class ArchPropertyMaps {
     private final List<Object2IntOpenHashMap<Object>> indexes = new ArrayList<>();
     private final AtomicReferenceArray<Reference2ObjectArrayMap<Property<?>, Comparable<?>>> maps;
 
+    private final AtomicReferenceArray<Comparable<?>[]> arrays;
+
+    /** 26.4 stores immutable values in a dense array parallel to the definition's keys. */
+    public static Comparable<?>[] share(Object owner, Property<?>[] keys, Comparable<?>[] tuple) {
+        Class<?> family = family(owner.getClass());
+        if (family == null || keys.length != tuple.length) return tuple;
+        ArchPropertyMaps pool = ARRAY_POOLS.get(family);
+        if (pool == null) pool = ARRAY_POOLS.computeIfAbsent(family,
+                ignored -> new ArchPropertyMaps(List.of(keys), false, true));
+        if (pool.properties.size() != keys.length) return tuple;
+        int index = 0;
+        for (int i = 0; i < keys.length; i++) {
+            if (pool.properties.get(i) != keys[i]) return tuple;
+            int value = pool.valueIndex(i, tuple[i]);
+            if (value < 0) return tuple;
+            index += value * pool.strides[i];
+        }
+        var existing = pool.arrays.get(index);
+        if (existing == null) existing = pool.arrays.compareAndExchange(index, null, tuple);
+        return existing == null ? tuple : existing;
+    }
+
     private ArchPropertyMaps(Collection<Property<?>> schema, boolean pooled) {
+        this(schema, pooled, false);
+    }
+
+    private ArchPropertyMaps(Collection<Property<?>> schema, boolean pooled, boolean arrayPool) {
         properties = List.copyOf(schema);
         strides = new int[properties.size()];
         for (Property<?> property : properties) {
-            var choices = List.copyOf(property.getValues());
+            var choices = List.copyOf(property.getPossibleValues());
             values.add(choices);
             // Avoid scanning large domains (arches, Ektabron parts and ceiling layouts).
             Object2IntOpenHashMap<Object> lookup = null;
@@ -87,6 +114,7 @@ public final class ArchPropertyMaps {
             count = Math.multiplyExact(count, values.get(i).size());
         }
         size = count;
+        arrays = arrayPool ? new AtomicReferenceArray<>(size) : null;
         maps = pooled ? new AtomicReferenceArray<>(size) : null;
     }
 

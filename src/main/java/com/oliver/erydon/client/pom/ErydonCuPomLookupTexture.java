@@ -2,32 +2,30 @@ package com.oliver.erydon.client.pom;
 
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.client.model.SynapheiaGrout;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteAtlasTexture;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /** Owns the invalid placeholder and the post-atlas ERYDON repeat-CTM lookup texture. */
 public final class ErydonCuPomLookupTexture {
-    public static final Identifier TEXTURE_ID = Identifier.of(Erydon.MOD_ID, "ctm_pom_lookup");
+    public static final Identifier TEXTURE_ID = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "ctm_pom_lookup");
 
     public static void registerPlaceholder() {
         InlaySubstrateTransport.clearRecords();
-        install(createInvalidTexture());
+        LookupTexture.install(TEXTURE_ID, new byte[4], 1, 1);
     }
 
-    public static void rebuildAfterBlockAtlasUpload(SpriteAtlasTexture atlas) {
-        if (!SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE.equals(atlas.getId())) {
+    public static void rebuildAfterBlockAtlasUpload(TextureAtlas atlas) {
+        if (!TextureAtlas.LOCATION_BLOCKS.equals(atlas.location())) {
             return;
         }
         try {
             List<ErydonCuPomFamilyDiscovery.Family> activeFamilies =
-                    ErydonCuPomFamilyDiscovery.discover(MinecraftClient.getInstance().getResourceManager());
+                    ErydonCuPomFamilyDiscovery.discover(Minecraft.getInstance().getResourceManager());
             List<ErydonCuPomLookupPlan.SpriteFamily> stitchedFamilies = new ArrayList<>(activeFamilies.size());
             for (ErydonCuPomFamilyDiscovery.Family family : activeFamilies) {
                 stitchedFamilies.add(new ErydonCuPomLookupPlan.SpriteFamily(
@@ -38,7 +36,7 @@ public final class ErydonCuPomLookupTexture {
                     .toList();
             ErydonCuPomLookupLayout.Encoded encoded =
                     ErydonCuPomLookupPlan.buildFamilies(stitchedFamilies, groutBounds);
-            install(createTexture(encoded.rgba(), encoded.lookupWidth(), encoded.lookupHeight()));
+            LookupTexture.install(TEXTURE_ID, encoded.rgba(), encoded.lookupWidth(), encoded.lookupHeight());
             InlaySubstrateTransport.installRecords(activeFamilies);
             Erydon.LOGGER.info(
                     "[{}] CTM-POM lookup ready: families={}, phases={}, atlas={}x{}, runtimeBytes={}.",
@@ -58,7 +56,7 @@ public final class ErydonCuPomLookupTexture {
     }
 
     private static List<ErydonCuPomLookupPlan.SpritePhase> readPhases(
-            SpriteAtlasTexture atlas,
+            TextureAtlas atlas,
             ErydonCuPomFamilyDiscovery.Family family
     ) {
         List<ErydonCuPomLookupPlan.SpritePhase> phases =
@@ -70,15 +68,15 @@ public final class ErydonCuPomLookupTexture {
     }
 
     private static ErydonCuPomLookupPlan.SpritePhase readBounds(
-            SpriteAtlasTexture atlas, Identifier spriteId, String use) {
-        Sprite sprite = atlas.getSprite(spriteId);
-        if (sprite == null || !spriteId.equals(sprite.getContents().getId())) {
+            TextureAtlas atlas, Identifier spriteId, String use) {
+        TextureAtlasSprite sprite = atlas.getSprite(spriteId);
+        if (sprite == null || !spriteId.equals(sprite.contents().name())) {
             throw new IllegalArgumentException("Missing stitched sprite " + spriteId + " for " + use);
         }
-        int width = sprite.getContents().getWidth();
-        int height = sprite.getContents().getHeight();
-        int atlasWidth = inferAtlasDimension(width, sprite.getMaxU() - sprite.getMinU(), "width", spriteId);
-        int atlasHeight = inferAtlasDimension(height, sprite.getMaxV() - sprite.getMinV(), "height", spriteId);
+        int width = sprite.contents().width();
+        int height = sprite.contents().height();
+        int atlasWidth = inferAtlasDimension(width, sprite.getU1() - sprite.getU0(), "width", spriteId);
+        int atlasHeight = inferAtlasDimension(height, sprite.getV1() - sprite.getV0(), "height", spriteId);
         try {
             return new ErydonCuPomLookupPlan.SpritePhase(
                     atlasWidth, atlasHeight, sprite.getX(), sprite.getY(), width, height);
@@ -98,53 +96,5 @@ public final class ErydonCuPomLookupTexture {
             throw new IllegalArgumentException("Cannot resolve atlas " + axis + " for " + spriteId);
         }
         return rounded;
-    }
-
-    private static NativeImageBackedTexture createInvalidTexture() {
-        return createTexture(new byte[4], 1, 1);
-    }
-
-    private static NativeImageBackedTexture createTexture(byte[] rgba, int width, int height) {
-        if (width <= 0 || height <= 0 || rgba.length != width * height * 4) {
-            throw new IllegalArgumentException("Unexpected lookup byte count: " + rgba.length);
-        }
-        NativeImage image = new NativeImage(width, height, false);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int offset = (y * width + x) * 4;
-                int r = rgba[offset] & 0xFF;
-                int g = rgba[offset + 1] & 0xFF;
-                int b = rgba[offset + 2] & 0xFF;
-                int a = rgba[offset + 3] & 0xFF;
-                image.setColor(x, y, r | (g << 8) | (b << 16) | (a << 24));
-            }
-        }
-        NativeImageBackedTexture texture = new ClampedNearestTexture(image);
-        texture.setFilter(false, false);
-        return texture;
-    }
-
-    private static void install(NativeImageBackedTexture texture) {
-        MinecraftClient.getInstance().getTextureManager().registerTexture(TEXTURE_ID, texture);
-        // TextureManager closes and releases the previous texture registered at this identifier.
-    }
-
-    private static final class ClampedNearestTexture extends NativeImageBackedTexture {
-        private ClampedNearestTexture(NativeImage image) {
-            super(image);
-        }
-
-        @Override
-        public void upload() {
-            NativeImage image = getImage();
-            if (image == null) {
-                return;
-            }
-            bindTexture();
-            image.upload(0, 0, 0, 0, 0, image.getWidth(), image.getHeight(), false, true, false, false);
-        }
-    }
-
-    private ErydonCuPomLookupTexture() {
     }
 }

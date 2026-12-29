@@ -6,17 +6,15 @@ import com.google.gson.JsonParser;
 import com.oliver.erydon.block.ArchGothicBlock;
 import com.oliver.erydon.block.ArchRomanesqueBlock;
 import com.oliver.erydon.block.WideArchLayout;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
@@ -37,10 +35,14 @@ final class GothicWideArchTopLaunchChecks {
     private GothicWideArchTopLaunchChecks() { }
 
     static void run(ArchRomanesqueBlock gothic, ArchRomanesqueBlock strictClipControl,
-                    Sprite sprite, Method layout) throws Exception {
+                    TextureAtlasSprite sprite, Method layout) throws Exception {
         require(gothic.getClass() == ArchGothicBlock.class, "Wrong Gothic family under test");
         strictPomGhostBounds();
-        if (RendererAccess.INSTANCE.getRenderer() == null) RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
+        try {
+            Renderer.get();
+        } catch (UnsupportedOperationException missingRenderer) {
+            Renderer.register(IndigoRenderer.INSTANCE);
+        }
         Method materials = ArchRepeatCtmRenderer.class.getDeclaredMethod("ensureMaterials");
         materials.setAccessible(true);
         require((boolean) materials.invoke(null), "Missing test renderer materials");
@@ -48,7 +50,7 @@ final class GothicWideArchTopLaunchChecks {
                 BlockState.class, Supplier.class, QuadEmitter.class);
         build.setAccessible(true);
 
-        Map<Identifier, BakedModel> children = new HashMap<>();
+        Map<Identifier, ErydonModel> children = new HashMap<>();
         String blockPath = "aganite_arch_gothic";
         for (String suffix : ArchRomanesqueBakedModel.modelSuffixes(blockPath)) {
             children.put(ArchRomanesqueBakedModel.modelId(blockPath, suffix), rawComponent(suffix, sprite));
@@ -65,7 +67,7 @@ final class GothicWideArchTopLaunchChecks {
         // An independently closed copy of the original element volumes is the
         // roof oracle. It detects absent upward-sloped end faces as well as UP
         // faces, without assuming that the authored partial face list is closed.
-        Map<Identifier, BakedModel> closed = new HashMap<>(children);
+        Map<Identifier, ErydonModel> closed = new HashMap<>(children);
         for (String suffix : List.of("corner_medium", "side_large", "top_large")) {
             JsonObject document = rawDocument(suffix);
             document.addProperty("erydon_split_world_uv", true);
@@ -86,23 +88,23 @@ final class GothicWideArchTopLaunchChecks {
 
         int crowns = 0, unchangedInternalCells = 0, retainedCaps = 0;
         for (int width = 4; width <= 6; width++) for (int height = 1; height <= 6; height++)
-            for (Direction facing : Direction.Type.HORIZONTAL) for (boolean reflected : new boolean[]{false, true}) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) for (boolean reflected : new boolean[]{false, true}) {
                 Arrangement[] reference = height == 1
                         ? new Arrangement[]{Arrangement.TRIPLE_SINGLE_L, Arrangement.TOP_LARGE, Arrangement.TRIPLE_SINGLE_R}
                         : new Arrangement[]{Arrangement.TRIPLE_TOP_L, Arrangement.TOP_LARGE, Arrangement.TRIPLE_TOP_R};
                 double expectedArea = 0;
                 float authoredTop = 1;
-                List<List<BakedQuad>> referenceCells = new ArrayList<>();
+                List<List<GeometryQuad>> referenceCells = new ArrayList<>();
                 List<List<float[][]>> solidRoofs = new ArrayList<>();
                 for (Arrangement arrangement : reference) {
-                    BlockState sourceState = gothic.getDefaultState().with(WIDTH, 3).with(FACING, Direction.NORTH)
-                            .with(REFLECTED, reflected).with(ARRANGEMENT, arrangement);
-                    List<BakedQuad> sourceCaps = assembled.getQuads(sourceState, null, Random.create(0))
+                    BlockState sourceState = gothic.defaultBlockState().setValue(WIDTH, 3).setValue(FACING, Direction.NORTH)
+                            .setValue(REFLECTED, reflected).setValue(ARRANGEMENT, arrangement);
+                    List<GeometryQuad> sourceCaps = assembled.getQuads(sourceState, null, RandomSource.create(0))
                             .stream().filter(GothicWideArchTopLaunchChecks::crown).toList();
                     referenceCells.add(sourceCaps);
-                    if (height == 1) solidRoofs.add(solidOracle.getQuads(sourceState, null, Random.create(0))
+                    if (height == 1) solidRoofs.add(solidOracle.getQuads(sourceState, null, RandomSource.create(0))
                             .stream().map(GothicWideArchTopLaunchChecks::points).toList());
-                    for (BakedQuad quad : sourceCaps) {
+                    for (GeometryQuad quad : sourceCaps) {
                         expectedArea += area(quad) * width / 3.0;
                         authoredTop = Math.max(authoredTop, coordinate(quad, 0, 1));
                     }
@@ -110,55 +112,55 @@ final class GothicWideArchTopLaunchChecks {
                 require(authoredTop > 1, "Actual Gothic raw sources no longer reproduce the outset-cap case");
                 double actualArea = 0, strictArea = 0;
                 float actualTop = 1;
-                List<List<BakedQuad>> topCells = new ArrayList<>();
+                List<List<GeometryQuad>> topCells = new ArrayList<>();
                 List<List<float[][]>> renderedRoofs = new ArrayList<>();
                 for (int row = 0; row < height; row++) for (int x = 0; x < width; x++) {
                     Arrangement arrangement = (Arrangement) layout.invoke(gothic, width, height, x, row, StyleSet.BASE);
-                    BlockState state = gothic.getDefaultState().with(WIDTH, width).with(FACING, facing)
-                            .with(REFLECTED, reflected).with(ARRANGEMENT, arrangement);
+                    BlockState state = gothic.defaultBlockState().setValue(WIDTH, width).setValue(FACING, facing)
+                            .setValue(REFLECTED, reflected).setValue(ARRANGEMENT, arrangement);
                     if (!arrangement.isWide()) continue;
-                    List<BakedQuad> actual = assembled.getQuads(state, null, Random.create(0));
-                    for (BakedQuad quad : actual) for (int vertex = 0; vertex < 4; vertex++) {
+                    List<GeometryQuad> actual = assembled.getQuads(state, null, RandomSource.create(0));
+                    for (GeometryQuad quad : actual) for (int vertex = 0; vertex < 4; vertex++) {
                         float ownedAxis = coordinate(quad, vertex, facing.getAxis() == Direction.Axis.X ? 2 : 0);
                         require(ownedAxis >= 0 && ownedAxis <= 1 && coordinate(quad, vertex, 1) >= 0,
                                 "Computed wide-arch intersection left its exact owner boundary: " + state);
                     }
-                    BlockState control = strictClipControl.getDefaultState().with(WIDTH, width).with(FACING, facing)
-                            .with(REFLECTED, reflected).with(ARRANGEMENT, arrangement);
+                    BlockState control = strictClipControl.defaultBlockState().setValue(WIDTH, width).setValue(FACING, facing)
+                            .setValue(REFLECTED, reflected).setValue(ARRANGEMENT, arrangement);
                     // The other family retains strict clipping. Feed it the exact same Gothic
                     // components to reproduce the missing caps without duplicating the clipper.
-                    List<BakedQuad> strict = WideArchQuads.create(control, child -> assembled.getQuads(
-                            gothic.getDefaultState().with(WIDTH, 3).with(FACING, Direction.NORTH)
-                                    .with(REFLECTED, reflected).with(ARRANGEMENT, child.get(ARRANGEMENT)),
-                            null, Random.create(0)));
+                    List<GeometryQuad> strict = WideArchQuads.create(control, child -> assembled.getQuads(
+                            gothic.defaultBlockState().setValue(WIDTH, 3).setValue(FACING, Direction.NORTH)
+                                    .setValue(REFLECTED, reflected).setValue(ARRANGEMENT, child.getValue(ARRANGEMENT)),
+                            null, RandomSource.create(0)));
                     if (row != 0) {
                         sameMesh(strict, actual);
                         unchangedInternalCells++;
                         continue;
                     }
-                    List<BakedQuad> caps = actual.stream().filter(GothicWideArchTopLaunchChecks::crown).toList();
+                    List<GeometryQuad> caps = actual.stream().filter(GothicWideArchTopLaunchChecks::crown).toList();
                     topCells.add(caps);
-                    for (BakedQuad quad : caps) {
+                    for (GeometryQuad quad : caps) {
                         require(outwardTop(quad), "Gothic cap has inward or degenerate winding");
                         actualArea += area(quad);
                         actualTop = Math.max(actualTop, coordinate(quad, 0, 1));
                         for (int vertex = 0; vertex < 4; vertex++) {
                             float px = coordinate(quad, vertex, 0), pz = coordinate(quad, vertex, 2);
-                            require(Math.abs(coordinate(quad, vertex, 4) - sprite.getFrameU(px)) < 1e-6
-                                            && Math.abs(coordinate(quad, vertex, 5) - sprite.getFrameV(pz)) < 1e-6,
+                            require(Math.abs(coordinate(quad, vertex, 4) - sprite.getU(px)) < 1e-6
+                                            && Math.abs(coordinate(quad, vertex, 5) - sprite.getV(pz)) < 1e-6,
                                     "Gothic top changed world-cell UV phase or left its sprite: " + state + " cell=" + x
                                             + " vertex=" + vertex + " position=" + px + "," + coordinate(quad, vertex, 1) + "," + pz
                                             + " actualUV=" + coordinate(quad, vertex, 4) + "," + coordinate(quad, vertex, 5)
-                                            + " expectedUV=" + sprite.getFrameU(px) + "," + sprite.getFrameV(pz)
-                                            + " sprite=" + sprite.getMinU() + "," + sprite.getMaxU() + "," + sprite.getMinV() + "," + sprite.getMaxV()
-                                            + " vertices=" + Arrays.toString(quad.getVertexData()));
+                                            + " expectedUV=" + sprite.getU(px) + "," + sprite.getV(pz)
+                                            + " sprite=" + sprite.getU0() + "," + sprite.getU1() + "," + sprite.getV0() + "," + sprite.getV1()
+                                            + " vertices=" + Arrays.toString(quad.getVertices()));
                         }
                     }
-                    for (BakedQuad quad : strict) if (crown(quad)) strictArea += area(quad);
+                    for (GeometryQuad quad : strict) if (crown(quad)) strictArea += area(quad);
                     retainedCaps += caps.size();
                     downstream(build, caps, state, sprite);
                     if (height == 1) {
-                        List<BakedQuad> roof = actual.stream().filter(quad -> upwardArea(points(quad)) > 1e-10).toList();
+                        List<GeometryQuad> roof = actual.stream().filter(quad -> upwardArea(points(quad)) > 1e-10).toList();
                         renderedRoofs.add(downstreamRoof(build, roof, state, sprite));
                     }
                 }
@@ -172,10 +174,10 @@ final class GothicWideArchTopLaunchChecks {
                 for (int x = 0; x < width; x++) for (float px : new float[]{0.25F, 0.5F, 0.75F})
                     for (float pz : new float[]{0.25F, 0.5F, 0.75F}) {
                         boolean covered = false;
-                        for (BakedQuad quad : topCells.get(x)) if (covers(quad, px, pz, facing)) covered = true;
+                        for (GeometryQuad quad : topCells.get(x)) if (covers(quad, px, pz, facing)) covered = true;
                         boolean sourceCovered = false;
                         float sourceX = (float) ((x + px) * 3.0 / width);
-                        for (int cell = 0; cell < 3; cell++) for (BakedQuad quad : referenceCells.get(cell)) {
+                        for (int cell = 0; cell < 3; cell++) for (GeometryQuad quad : referenceCells.get(cell)) {
                             if (covers(quad, sourceX - cell, pz, Direction.NORTH)) sourceCovered = true;
                         }
                         require(covered == sourceCovered, "Gothic top coverage differs from actual raw crown at "
@@ -211,27 +213,27 @@ final class GothicWideArchTopLaunchChecks {
         }
     }
 
-    private static BakedModel rawComponent(String suffix, Sprite sprite) throws Exception {
+    private static ErydonModel rawComponent(String suffix, TextureAtlasSprite sprite) throws Exception {
         return rawComponent(suffix, rawDocument(suffix), sprite);
     }
 
-    private static BakedModel rawComponent(String suffix, JsonElement json, Sprite sprite) throws Exception {
+    private static ErydonModel rawComponent(String suffix, JsonElement json, TextureAtlasSprite sprite) throws Exception {
         Class<?> dataClass = Class.forName(ErydonRawModelLoadingPlugin.class.getName() + "$RawModelData");
         Class<?> bakedClass = Class.forName(ErydonRawModelLoadingPlugin.class.getName() + "$RawBakedModel");
         Class<?> purposeClass = Class.forName(ErydonRawModelLoadingPlugin.class.getName() + "$BakePurpose");
         Method parse = dataClass.getDeclaredMethod("parse", String.class, Identifier.class, JsonElement.class);
-        Method bake = bakedClass.getDeclaredMethod("bake", dataClass, Sprite.class, Sprite.class, Map.class,
+        Method bake = bakedClass.getDeclaredMethod("bake", dataClass, TextureAtlasSprite.class, TextureAtlasSprite.class, Map.class,
                 Identifier.class, String.class, purposeClass);
         parse.setAccessible(true);
         bake.setAccessible(true);
-        Identifier id = Identifier.of("erydon", "authoring_models/block/arch/gothic/arch_gothic_" + suffix + ".json");
+        Identifier id = Identifier.fromNamespaceAndPath("erydon", "authoring_models/block/arch/gothic/arch_gothic_" + suffix + ".json");
         Object data = parse.invoke(null, "arch_gothic/" + suffix, id, json);
         Object baseline = Arrays.stream(purposeClass.getEnumConstants())
                 .filter(value -> ((Enum<?>) value).name().equals("BASELINE")).findFirst().orElseThrow();
-        return (BakedModel) bake.invoke(null, data, sprite, sprite, Map.of(), id, "gothic-top-regression", baseline);
+        return (ErydonModel) bake.invoke(null, data, sprite, sprite, Map.of(), id, "gothic-top-regression", baseline);
     }
 
-    private static void originalTopFaces(BakedModel current, Sprite sprite) throws Exception {
+    private static void originalTopFaces(ErydonModel current, TextureAtlasSprite sprite) throws Exception {
         JsonObject original = rawDocument("top_large");
         original.remove("erydon_split_world_uv");
         for (int index : new int[]{0, 1, 3, 4}) {
@@ -240,14 +242,14 @@ final class GothicWideArchTopLaunchChecks {
         }
         original.getAsJsonArray("elements").get(2).getAsJsonObject().getAsJsonObject("faces").remove("east");
         original.getAsJsonArray("elements").get(5).getAsJsonObject().getAsJsonObject("faces").remove("west");
-        BakedModel before = rawComponent("top_large", original, sprite);
+        ErydonModel before = rawComponent("top_large", original, sprite);
         Map<String, Integer> available = new HashMap<>();
         for (Direction face : new Direction[]{null, Direction.UP, Direction.DOWN, Direction.NORTH,
                 Direction.SOUTH, Direction.EAST, Direction.WEST}) {
-            for (BakedQuad quad : current.getQuads(null, face, Random.create(0)))
-                available.merge(face + Arrays.toString(quad.getVertexData()) + quad.getFace(), 1, Integer::sum);
-            for (BakedQuad quad : before.getQuads(null, face, Random.create(0))) {
-                String key = face + Arrays.toString(quad.getVertexData()) + quad.getFace();
+            for (GeometryQuad quad : current.getQuads(null, face, RandomSource.create(0)))
+                available.merge(face + Arrays.toString(quad.getVertices()) + quad.direction(), 1, Integer::sum);
+            for (GeometryQuad quad : before.getQuads(null, face, RandomSource.create(0))) {
+                String key = face + Arrays.toString(quad.getVertices()) + quad.direction();
                 int count = available.getOrDefault(key, 0);
                 require(count > 0, "World-cell splitting changed an existing Gothic face/UV/cull bucket");
                 available.put(key, count - 1);
@@ -255,18 +257,18 @@ final class GothicWideArchTopLaunchChecks {
         }
     }
 
-    private static void downstream(Method build, List<BakedQuad> caps, BlockState state, Sprite sprite) throws Exception {
-        BakedModel top = (BakedModel) Proxy.newProxyInstance(GothicWideArchTopLaunchChecks.class.getClassLoader(),
-                new Class<?>[]{BakedModel.class, ArchQuadSources.Complete.class}, (proxy, method, args) -> {
+    private static void downstream(Method build, List<GeometryQuad> caps, BlockState state, TextureAtlasSprite sprite) throws Exception {
+        ErydonModel top = (ErydonModel) Proxy.newProxyInstance(GothicWideArchTopLaunchChecks.class.getClassLoader(),
+                new Class<?>[]{ErydonModel.class, ArchQuadSources.Complete.class}, (proxy, method, args) -> {
                     if (args != null && args.length == 3 && method.getReturnType() == List.class)
                         return args[1] == null ? caps : List.of();
-                    if (method.getReturnType() == Sprite.class) return sprite;
+                    if (method.getReturnType() == TextureAtlasSprite.class) return sprite;
                     if (method.getReturnType() == boolean.class) return true;
                     throw new AssertionError("Unexpected crown model query " + method);
                 });
         var renderer = new ArchRepeatCtmRenderer(top, "aganite", ArchRepeatCtmRenderer.Family.GOTHIC);
-        List<?> templates = (List<?>) build.invoke(renderer, state, (Supplier<Random>) () -> Random.create(0),
-                IndigoRenderer.INSTANCE.meshBuilder().getEmitter());
+        List<?> templates = (List<?>) build.invoke(renderer, state, (Supplier<RandomSource>) () -> RandomSource.create(0),
+                IndigoRenderer.INSTANCE.mutableMesh().emitter());
         double before = caps.stream().mapToDouble(GothicWideArchTopLaunchChecks::area).sum(), after = 0;
         for (Object template : templates) {
             require(field(template, "lightFace") == Direction.UP && (int) field(template, "offsetY") == 0,
@@ -287,19 +289,19 @@ final class GothicWideArchTopLaunchChecks {
                 "Repeat/POM splitting lost Gothic top area: " + state + " " + before + " != " + after);
     }
 
-    private static List<float[][]> downstreamRoof(Method build, List<BakedQuad> roof,
-                                                   BlockState state, Sprite sprite) throws Exception {
-        BakedModel source = (BakedModel) Proxy.newProxyInstance(GothicWideArchTopLaunchChecks.class.getClassLoader(),
-                new Class<?>[]{BakedModel.class, ArchQuadSources.Complete.class}, (proxy, method, args) -> {
+    private static List<float[][]> downstreamRoof(Method build, List<GeometryQuad> roof,
+                                                   BlockState state, TextureAtlasSprite sprite) throws Exception {
+        ErydonModel source = (ErydonModel) Proxy.newProxyInstance(GothicWideArchTopLaunchChecks.class.getClassLoader(),
+                new Class<?>[]{ErydonModel.class, ArchQuadSources.Complete.class}, (proxy, method, args) -> {
                     if (args != null && args.length == 3 && method.getReturnType() == List.class)
                         return args[1] == null ? roof : List.of();
-                    if (method.getReturnType() == Sprite.class) return sprite;
+                    if (method.getReturnType() == TextureAtlasSprite.class) return sprite;
                     if (method.getReturnType() == boolean.class) return true;
                     throw new AssertionError("Unexpected solid-roof query " + method);
                 });
         var renderer = new ArchRepeatCtmRenderer(source, "aganite", ArchRepeatCtmRenderer.Family.GOTHIC);
-        List<?> templates = (List<?>) build.invoke(renderer, state, (Supplier<Random>) () -> Random.create(0),
-                IndigoRenderer.INSTANCE.meshBuilder().getEmitter());
+        List<?> templates = (List<?>) build.invoke(renderer, state, (Supplier<RandomSource>) () -> RandomSource.create(0),
+                IndigoRenderer.INSTANCE.mutableMesh().emitter());
         List<float[][]> result = new ArrayList<>();
         double before = roof.stream().mapToDouble(GothicWideArchTopLaunchChecks::area).sum(), after = 0;
         for (Object template : templates) {
@@ -347,7 +349,7 @@ final class GothicWideArchTopLaunchChecks {
         return highest;
     }
 
-    private static float[][] points(BakedQuad quad) {
+    private static float[][] points(GeometryQuad quad) {
         float[][] points = new float[4][3];
         for (int i = 0; i < 4; i++) for (int axis = 0; axis < 3; axis++) points[i][axis] = coordinate(quad, i, axis);
         return points;
@@ -387,13 +389,13 @@ final class GothicWideArchTopLaunchChecks {
         return method.invoke(value);
     }
 
-    private static boolean crown(BakedQuad quad) {
-        if (quad.getFace() != Direction.UP) return false;
+    private static boolean crown(GeometryQuad quad) {
+        if (quad.direction() != Direction.UP) return false;
         for (int i = 0; i < 4; i++) if (coordinate(quad, i, 1) < 1) return false;
         return true;
     }
 
-    private static boolean covers(BakedQuad quad, float x, float z, Direction facing) {
+    private static boolean covers(GeometryQuad quad, float x, float z, Direction facing) {
         float[][] points = new float[4][2];
         for (int i = 0; i < 4; i++) {
             float px = coordinate(quad, i, 0), pz = coordinate(quad, i, 2);
@@ -415,17 +417,17 @@ final class GothicWideArchTopLaunchChecks {
         return (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]);
     }
 
-    private static float coordinate(BakedQuad quad, int vertex, int axis) {
-        return Float.intBitsToFloat(quad.getVertexData()[vertex * 8 + axis]);
+    private static float coordinate(GeometryQuad quad, int vertex, int axis) {
+        return Float.intBitsToFloat(quad.getVertices()[vertex * 8 + axis]);
     }
 
-    private static double area(BakedQuad quad) {
+    private static double area(GeometryQuad quad) {
         float[][] points = new float[4][3];
         for (int i = 0; i < 4; i++) for (int axis = 0; axis < 3; axis++) points[i][axis] = coordinate(quad, i, axis);
         return triangle(points[0], points[1], points[2]) + triangle(points[0], points[2], points[3]);
     }
 
-    private static boolean outwardTop(BakedQuad quad) {
+    private static boolean outwardTop(GeometryQuad quad) {
         float[][] points = new float[4][2];
         for (int i = 0; i < 4; i++) points[i] = new float[]{coordinate(quad, i, 0), coordinate(quad, i, 2)};
         float first = -cross(points[0], points[1], points[2][0], points[2][1]);
@@ -440,12 +442,12 @@ final class GothicWideArchTopLaunchChecks {
         return Math.sqrt(x * x + y * y + z * z) / 2;
     }
 
-    private static void sameMesh(List<BakedQuad> expected, List<BakedQuad> actual) {
+    private static void sameMesh(List<GeometryQuad> expected, List<GeometryQuad> actual) {
         require(expected.size() == actual.size(), "Internal row acquired/lost faces");
         for (int i = 0; i < expected.size(); i++) {
-            BakedQuad a = expected.get(i), b = actual.get(i);
-            require(Arrays.equals(a.getVertexData(), b.getVertexData()) && a.getFace() == b.getFace()
-                            && a.getColorIndex() == b.getColorIndex() && a.getSprite() == b.getSprite() && a.hasShade() == b.hasShade(),
+            GeometryQuad a = expected.get(i), b = actual.get(i);
+            require(Arrays.equals(a.getVertices(), b.getVertices()) && a.direction() == b.direction()
+                            && a.getTintIndex() == b.getTintIndex() && a.getSprite() == b.getSprite() && a.isShade() == b.isShade(),
                     "Internal seam geometry, UVs or metadata changed");
         }
     }

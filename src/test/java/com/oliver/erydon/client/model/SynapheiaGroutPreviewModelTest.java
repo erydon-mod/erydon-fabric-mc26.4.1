@@ -1,13 +1,12 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.server.packs.resources.ResourceMetadata;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -22,24 +21,24 @@ class SynapheiaGroutPreviewModelTest {
         for (int width : new int[]{16, 32, 64}) {
             try (var stoneContents = contents("preview_stone", width);
                  var groutContents = contents("preview_grout", width)) {
-                Identifier atlas = Identifier.of("erydon", "preview_atlas");
-                Sprite stone = new Sprite(atlas, stoneContents, 512, 512, 64, 128) { };
-                Sprite grout = new Sprite(atlas, groutContents, 512, 512, 256, 320) { };
-                List<BakedQuad> quads = new ArrayList<>();
+                Identifier atlas = Identifier.fromNamespaceAndPath("erydon", "preview_atlas");
+                TextureAtlasSprite stone = new TextureAtlasSprite(atlas, stoneContents, 512, 512, 64, 128, 0) { };
+                TextureAtlasSprite grout = new TextureAtlasSprite(atlas, groutContents, 512, 512, 256, 320, 0) { };
+                List<GeometryQuad> quads = new ArrayList<>();
                 SynapheiaGroutPreviewModel.appendGrout(slope(stone), grout, quads);
                 assertEquals(3, quads.size());
                 double totalArea = 0;
                 double jointArea = 0;
-                for (BakedQuad quad : quads) {
-                    assertEquals(Direction.UP, quad.getFace());
-                    assertEquals(2, quad.getColorIndex());
-                    assertFalse(quad.hasShade());
+                for (GeometryQuad quad : quads) {
+                    assertEquals(Direction.UP, quad.direction());
+                    assertEquals(2, quad.getTintIndex());
+                    assertFalse(quad.isShade());
                     for (int vertex = 0; vertex < 4; vertex++) {
                         float x = value(quad, vertex, 0), z = value(quad, vertex, 2);
                         assertEquals(x / 2, value(quad, vertex, 1), 0.000001);
-                        assertEquals(quad.getSprite().getFrameU(z), value(quad, vertex, 4), 0.000001);
-                        assertEquals(quad.getSprite().getFrameV((1 - x)), value(quad, vertex, 5), 0.000001);
-                        assertEquals(0x00F000F0, quad.getVertexData()[vertex * 8 + 6]);
+                        assertEquals(quad.getSprite().getU(z), value(quad, vertex, 4), 0.000001);
+                        assertEquals(quad.getSprite().getV((1 - x)), value(quad, vertex, 5), 0.000001);
+                        assertEquals(0x00F000F0, quad.getVertices()[vertex * 8 + 6]);
                     }
                     double area = areaOnHorizontalPlane(quad);
                     totalArea += area;
@@ -53,32 +52,32 @@ class SynapheiaGroutPreviewModelTest {
     }
 
     private static SpriteContents contents(String path, int width) {
-        return new SpriteContents(Identifier.of("erydon", path), new SpriteDimensions(width, width),
-                new NativeImage(width, width, false), ResourceMetadata.NONE);
+        return new SpriteContents(Identifier.fromNamespaceAndPath("erydon", path), new FrameSize(width, width),
+                new NativeImage(width, width, false));
     }
 
-    private static BakedQuad slope(Sprite sprite) {
+    private static GeometryQuad slope(TextureAtlasSprite sprite) {
         int[] data = new int[32];
         float[][] points = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
         for (int i = 0; i < points.length; i++) {
             float x = points[i][0], z = points[i][1];
-            int offset = i * 8;
-            data[offset] = Float.floatToIntBits(x);
-            data[offset + 1] = Float.floatToIntBits(x / 2);
-            data[offset + 2] = Float.floatToIntBits(z);
-            data[offset + 3] = -1;
-            data[offset + 4] = Float.floatToIntBits(sprite.getFrameU(z));
-            data[offset + 5] = Float.floatToIntBits(sprite.getFrameV((1 - x)));
-            data[offset + 6] = 0x00F000F0;
+            int move = i * 8;
+            data[move] = Float.floatToIntBits(x);
+            data[move + 1] = Float.floatToIntBits(x / 2);
+            data[move + 2] = Float.floatToIntBits(z);
+            data[move + 3] = -1;
+            data[move + 4] = Float.floatToIntBits(sprite.getU(z));
+            data[move + 5] = Float.floatToIntBits(sprite.getV((1 - x)));
+            data[move + 6] = 0x00F000F0;
         }
-        return new BakedQuad(data, 2, Direction.UP, sprite, false);
+        return new GeometryQuad(data, 2, Direction.UP, sprite, false);
     }
 
-    private static float value(BakedQuad quad, int vertex, int component) {
-        return Float.intBitsToFloat(quad.getVertexData()[vertex * 8 + component]);
+    private static float value(GeometryQuad quad, int vertex, int component) {
+        return Float.intBitsToFloat(quad.getVertices()[vertex * 8 + component]);
     }
 
-    private static double areaOnHorizontalPlane(BakedQuad quad) {
+    private static double areaOnHorizontalPlane(GeometryQuad quad) {
         double twiceArea = 0;
         for (int i = 0; i < 4; i++) {
             int next = (i + 1) % 4;

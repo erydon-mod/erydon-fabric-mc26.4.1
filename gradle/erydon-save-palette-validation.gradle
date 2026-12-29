@@ -20,7 +20,7 @@
             systemProperty 'fabric.development', 'true'
             systemProperty 'fabric.addMods', mod.absolutePath
             systemProperty 'erydon.perf.save_palette_cap', enabled.toString()
-            args '--gameDir', root.absolutePath, '--version', '1.21.1', '--accessToken', '0'
+            args '--gameDir', root.absolutePath, '--version', '26.4.1', '--accessToken', '0'
         }
     }
 }

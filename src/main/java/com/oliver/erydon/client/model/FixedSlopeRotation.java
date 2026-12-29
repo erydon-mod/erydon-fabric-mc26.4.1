@@ -1,16 +1,15 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import net.minecraft.core.Direction;
 import org.joml.Matrix4f;
 
 /** Immutable scalar form of the eight rotations supported by ERYDON slopes. */
 final class FixedSlopeRotation implements RenderContext.QuadTransform {
-    private static final FixedSlopeRotation[] VALUES = createValues();
+    private static final FixedSlopeRotation[] BY_3D_DATA = createValues();
 
-    private final ModelRotation rotation;
+    private final com.mojang.math.OctahedralGroup rotation;
     private final float m00;
     private final float m01;
     private final float m02;
@@ -25,8 +24,8 @@ final class FixedSlopeRotation implements RenderContext.QuadTransform {
     private final float m32;
 
     private FixedSlopeRotation(int xDegrees, int yDegrees) {
-        rotation = ModelRotation.get(xDegrees, yDegrees);
-        Matrix4f matrix = rotation.getRotation().getMatrix();
+        rotation = com.mojang.math.Quadrant.fromXYAngles(com.mojang.math.Quadrant.parseJson(xDegrees), com.mojang.math.Quadrant.parseJson(yDegrees));
+        Matrix4f matrix = BlockModelRotation.get(rotation).transformation().getMatrixCopy();
         m00 = matrix.m00();
         m01 = matrix.m01();
         m02 = matrix.m02();
@@ -47,11 +46,11 @@ final class FixedSlopeRotation implements RenderContext.QuadTransform {
         if ((x != 0 && x != 180) || y % 90 != 0) {
             throw new IllegalArgumentException("Unsupported slope rotation x=" + xDegrees + ", y=" + yDegrees);
         }
-        return VALUES[(x == 180 ? 4 : 0) + y / 90];
+        return BY_3D_DATA[(x == 180 ? 4 : 0) + y / 90];
     }
 
     Direction mapFace(Direction face) {
-        return face == null ? null : rotation.getDirectionTransformation().map(face);
+        return face == null ? null : rotation.rotate(face);
     }
 
     float positionX(float x, float y, float z) {
@@ -96,10 +95,10 @@ final class FixedSlopeRotation implements RenderContext.QuadTransform {
     }
 
     void packPosition(int[] data, int vertex, float x, float y, float z) {
-        int offset = vertex * 8;
-        data[offset] = Float.floatToRawIntBits(positionX(x, y, z));
-        data[offset + 1] = Float.floatToRawIntBits(positionY(x, y, z));
-        data[offset + 2] = Float.floatToRawIntBits(positionZ(x, y, z));
+        int move = vertex * 8;
+        data[move] = Float.floatToRawIntBits(positionX(x, y, z));
+        data[move + 1] = Float.floatToRawIntBits(positionY(x, y, z));
+        data[move + 2] = Float.floatToRawIntBits(positionZ(x, y, z));
     }
 
     @Override

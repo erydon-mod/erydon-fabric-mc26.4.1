@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.pom;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 /** World-projected UV gradients paired with the exact signed-byte shader normal. */
 final class ColumnMeshTangentFrame {

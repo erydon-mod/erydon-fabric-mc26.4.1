@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import static org.junit.jupiter.api.Assertions.*;
@@ -77,9 +77,9 @@ class HighPolishOverlayTest {
                 SynapheiaRepeatBakedModel.offsetPolishedOverlay(quad, face, enabled);
                 float d = enabled ? 1F / 1024F : 0;
                 for (int i = 0; i < 4; i++) {
-                    assertEquals(original[i][0] + face.getOffsetX() * d, positions[i][0]);
-                    assertEquals(original[i][1] + face.getOffsetY() * d, positions[i][1]);
-                    assertEquals(original[i][2] + face.getOffsetZ() * d, positions[i][2]);
+                    assertEquals(original[i][0] + face.getStepX() * d, positions[i][0]);
+                    assertEquals(original[i][1] + face.getStepY() * d, positions[i][1]);
+                    assertEquals(original[i][2] + face.getStepZ() * d, positions[i][2]);
                 }
             }
         }

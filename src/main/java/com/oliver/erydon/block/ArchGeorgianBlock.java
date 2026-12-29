@@ -1,18 +1,18 @@
 package com.oliver.erydon.block;
 
 import com.google.gson.JsonParser;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -24,10 +24,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Georgian pilasters repeat below a one- or two-row authored crown. */
 public final class ArchGeorgianBlock extends ArchRomanesqueBlock {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends ArchGeorgianBlock> getCodec() {
-        return createCodec(ArchGeorgianBlock::new);
-    }
 
     private record ShapeKey(Arrangement arrangement, int width, Direction facing) { }
     private static final Map<ShapeKey, VoxelShape> SHAPES = new ConcurrentHashMap<>();
@@ -35,17 +31,17 @@ public final class ArchGeorgianBlock extends ArchRomanesqueBlock {
         static final Map<String, List<double[]>> BOXES = loadBoxes();
     }
 
-    public ArchGeorgianBlock(Settings settings) { super(settings); }
+    public ArchGeorgianBlock(Properties properties) { super(properties); }
 
     @Override protected boolean supportsColumnStyle() { return false; }
 
     @Override protected Direction getClusterRightDirection(Direction facing) {
-        return facing.rotateYCounterclockwise();
+        return facing.getCounterClockWise();
     }
 
-    @Override public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos,
-                                      PlayerEntity player, Hand hand, BlockHitResult hit) {
-        return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+    @Override public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
+                                      Player player, InteractionHand hand, BlockHitResult hit) {
+        return InteractionResult.TRY_WITH_EMPTY_HAND;
     }
 
     @Override protected Arrangement computeArrangement(int width, int height, int x, int y, StyleSet style) {
@@ -67,19 +63,19 @@ public final class ArchGeorgianBlock extends ArchRomanesqueBlock {
         return Arrangement.valueOf(prefix + "COLUMN_" + (base ? "BASE_" : "SHAFT_") + (x == 0 ? "L" : "R"));
     }
 
-    @Override public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        var key = new ShapeKey(state.get(ARRANGEMENT), state.get(WIDTH), state.get(FACING));
+    @Override public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        var key = new ShapeKey(state.getValue(ARRANGEMENT), state.getValue(WIDTH), state.getValue(FACING));
         return SHAPES.computeIfAbsent(key, ArchGeorgianBlock::shape);
     }
 
-    @Override public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    @Override public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         var shape = getCollisionShape(state, world, pos, context);
-        return shape.isEmpty() ? VoxelShapes.fullCube() : shape;
+        return shape.isEmpty() ? Shapes.block() : shape;
     }
 
     @Override protected boolean isVoidState(BlockState state) {
-        return getCollisionShape(state, net.minecraft.world.EmptyBlockView.INSTANCE,
-                BlockPos.ORIGIN, ShapeContext.absent()).isEmpty();
+        return getCollisionShape(state, net.minecraft.world.level.EmptyBlockGetter.INSTANCE,
+                BlockPos.ZERO, CollisionContext.empty()).isEmpty();
     }
 
     private static VoxelShape shape(ShapeKey key) {

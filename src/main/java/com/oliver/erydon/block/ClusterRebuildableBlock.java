@@ -1,7 +1,7 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 
 import java.util.Set;
 
@@ -10,7 +10,7 @@ import java.util.Set;
  */
 public interface ClusterRebuildableBlock {
 
-    ClusterRecalcResult recalcCluster(World world, BlockPos seed);
+    ClusterRecalcResult recalcCluster(Level world, BlockPos seed);
 
     enum RecalcStatus {
         NONE,

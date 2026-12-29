@@ -2,9 +2,8 @@ package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -25,7 +24,7 @@ final class PlanarMeshFace {
         if (!(normal.lengthSquared() > 1e-20f) || !normal.isFinite())
             throw new IllegalArgumentException("Degenerate mesh face");
         normal.normalize();
-        direction = Direction.getFacing(normal.x, normal.y, normal.z);
+        direction = Direction.getApproximateNearest(normal.x, normal.y, normal.z);
         int packed = (Math.round(normal.x * 127) & 255) | (Math.round(normal.y * 127) & 255) << 8
                 | (Math.round(normal.z * 127) & 255) << 16;
         for (int i = 0; i < 4; i++) {
@@ -60,13 +59,13 @@ final class PlanarMeshFace {
 
     Direction direction() { return direction; }
 
-    BakedQuad bake(Sprite sprite) {
+    GeometryQuad bake(TextureAtlasSprite sprite) {
         int[] bound = data.clone();
         for (int i = 0; i < 32; i += 8) {
-            bound[i + 4] = Float.floatToRawIntBits(sprite.getFrameU(Float.intBitsToFloat(data[i + 4])));
-            bound[i + 5] = Float.floatToRawIntBits(sprite.getFrameV(Float.intBitsToFloat(data[i + 5])));
+            bound[i + 4] = Float.floatToRawIntBits(sprite.getU(Float.intBitsToFloat(data[i + 4])));
+            bound[i + 5] = Float.floatToRawIntBits(sprite.getV(Float.intBitsToFloat(data[i + 5])));
         }
-        return new BakedQuad(bound, -1, direction, sprite, true);
+        return new GeometryQuad(bound, -1, direction, sprite, true);
     }
 
     static boolean matches(JsonObject entry, byte[] source) {

@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -19,8 +19,8 @@ class SynapheiaSlopeConnectionsTest {
 
     private static int bit(Direction face, int x, int y, int z) {
         for (int i = 0; i < 4; i++) {
-            var offset = SynapheiaRepeatBakedModel.tangentOffset(face, i);
-            if (offset.x() == x && offset.y() == y && offset.z() == z) return 1 << (2 * i);
+            var move = SynapheiaRepeatBakedModel.tangentOffset(face, i);
+            if (move.x() == x && move.y() == y && move.z() == z) return 1 << (2 * i);
         }
         throw new AssertionError("No projected edge");
     }
@@ -113,8 +113,8 @@ class SynapheiaSlopeConnectionsTest {
         for (Direction face : Direction.values()) {
             Surface flat = cubeFace(face);
             for (int i = 0; i < 4; i++) {
-                var offset = SynapheiaRepeatBakedModel.tangentOffset(face, i);
-                String neighbour = offset.x() + "," + offset.y() + "," + offset.z();
+                var move = SynapheiaRepeatBakedModel.tangentOffset(face, i);
+                String neighbour = move.x() + "," + move.y() + "," + move.z();
                 assertEquals(1 << (2 * i), maskFor(flat, face, Map.of(neighbour, flat)));
                 assertEquals(0, maskFor(flat, face, Map.of(neighbour, cubeFace(face.getOpposite()))));
             }
@@ -210,13 +210,13 @@ class SynapheiaSlopeConnectionsTest {
     }
 
     private static int threeJoinedEdges(Direction face, Direction side) {
-        return bit(face, side.getOffsetX(), 0, side.getOffsetZ()) | bit(face, 0, 1, 0) | bit(face, 0, -1, 0)
+        return bit(face, side.getStepX(), 0, side.getStepZ()) | bit(face, 0, 1, 0) | bit(face, 0, -1, 0)
                 | cornerBit(face, side, Direction.UP) | cornerBit(face, side, Direction.DOWN);
     }
 
     private static int cornerBit(Direction face, Direction first, Direction second) {
-        int edges = bit(face, first.getOffsetX(), first.getOffsetY(), first.getOffsetZ())
-                | bit(face, second.getOffsetX(), second.getOffsetY(), second.getOffsetZ());
+        int edges = bit(face, first.getStepX(), first.getStepY(), first.getStepZ())
+                | bit(face, second.getStepX(), second.getStepY(), second.getStepZ());
         for (int i = 0; i < 4; i++) {
             int pair = (1 << (2 * i)) | (1 << (2 * ((i + 1) & 3)));
             if (pair == edges) return 1 << (2 * i + 1);
@@ -321,8 +321,8 @@ class SynapheiaSlopeConnectionsTest {
         assertTrue(duplicated.normal(Direction.UP).y() > 0);
         for (Direction face : Direction.values()) {
             Point normal = cubeFace(face).normal(face);
-            assertTrue(normal.x() * face.getOffsetX() + normal.y() * face.getOffsetY()
-                    + normal.z() * face.getOffsetZ() > 0, "Cube and hull winding must use their projection hint");
+            assertTrue(normal.x() * face.getStepX() + normal.y() * face.getStepY()
+                    + normal.z() * face.getStepZ() > 0, "Cube and hull winding must use their projection hint");
         }
     }
 
@@ -356,10 +356,10 @@ class SynapheiaSlopeConnectionsTest {
                                    int x, int y, int z, int edgeX, int edgeY, int edgeZ,
                                    int turns, boolean inverted) {
         Direction cubeDirectionMapped = mapped(cubeDirection, turns, inverted);
-        int[] offset = mappedOffset(x, y, z, turns, inverted);
+        int[] move = mappedOffset(x, y, z, turns, inverted);
         assertEquals(projectedBit(projection, edgeX, edgeY, edgeZ, turns, inverted),
-                cubeMask(slope, projection, cubeDirectionMapped, offset));
-        int[] reverse = new int[]{-offset[0], -offset[1], -offset[2]};
+                cubeMask(slope, projection, cubeDirectionMapped, move));
+        int[] reverse = new int[]{-move[0], -move[1], -move[2]};
         Surface cube = cubeFace(cubeDirectionMapped);
         // The cube's shared edge is determined by its own plane, independently of ramp UV projection.
         int expected = 0;
@@ -372,13 +372,13 @@ class SynapheiaSlopeConnectionsTest {
         assertEquals(expected, joinedMask(cube, cubeDirectionMapped, slope, reverse));
     }
 
-    private static int cubeMask(Surface slope, Direction projection, Direction cubeDirection, int[] offset) {
-        return mask(projection, slope, (x, y, z, edge) -> x == offset[0] && y == offset[1] && z == offset[2]
+    private static int cubeMask(Surface slope, Direction projection, Direction cubeDirection, int[] move) {
+        return mask(projection, slope, (x, y, z, edge) -> x == move[0] && y == move[1] && z == move[2]
                 && (cubeJoinFaces(projection, slope, edge, x, y, z) & (1 << cubeDirection.ordinal())) != 0);
     }
 
-    private static int joinedMask(Surface source, Direction projection, Surface target, int[] offset) {
-        return mask(projection, source, (x, y, z, edge) -> x == offset[0] && y == offset[1] && z == offset[2]
+    private static int joinedMask(Surface source, Direction projection, Surface target, int[] move) {
+        return mask(projection, source, (x, y, z, edge) -> x == move[0] && y == move[1] && z == move[2]
                 && surfacesJoin(projection, source, target, edge, x, y, z));
     }
 
@@ -388,8 +388,8 @@ class SynapheiaSlopeConnectionsTest {
     }
 
     private static Direction mapped(Direction direction, int turns, boolean inverted) {
-        int[] vector = mappedOffset(direction.getOffsetX(), direction.getOffsetY(), direction.getOffsetZ(), turns, inverted);
-        return Direction.fromVector(vector[0], vector[1], vector[2]);
+        int[] vector = mappedOffset(direction.getStepX(), direction.getStepY(), direction.getStepZ(), turns, inverted);
+        return Direction.getApproximateNearest(vector[0], vector[1], vector[2]);
     }
 
     private static int[] mappedOffset(int x, int y, int z, int turns, boolean inverted) {

@@ -9,34 +9,34 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 
 import java.util.Collection;
 import java.util.List;
 
 public final class AuthoredSettingsNetworking {
-    public static final CustomPayload.Id<Update> UPDATE =
-            new CustomPayload.Id<>(Identifier.of("erydon", "authored_block_settings"));
+    public static final CustomPacketPayload.Type<Update> UPDATE =
+            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("erydon", "authored_block_settings"));
     public static final int MAX_ENTRIES = 4096;
 
     private AuthoredSettingsNetworking() {}
 
-    public record Update(Identifier dimension, long[] positions, int[] values) implements CustomPayload {
-        static final PacketCodec<PacketByteBuf, Update> CODEC = PacketCodec.of(Update::write, Update::read);
+    public record Update(Identifier dimension, long[] positions, int[] values) implements CustomPacketPayload {
+        static final StreamCodec<FriendlyByteBuf, Update> CODEC = StreamCodec.ofMember(Update::write, Update::read);
 
         @Override
-        public Id<Update> getId() {
+        public Type<Update> type() {
             return UPDATE;
         }
 
-        private void write(PacketByteBuf buf) {
+        private void write(FriendlyByteBuf buf) {
             buf.writeIdentifier(dimension);
             buf.writeVarInt(positions.length);
             for (int i = 0; i < positions.length; i++) {
@@ -45,7 +45,7 @@ public final class AuthoredSettingsNetworking {
             }
         }
 
-        private static Update read(PacketByteBuf buf) {
+        private static Update read(FriendlyByteBuf buf) {
             Identifier dimension = buf.readIdentifier();
             int count = buf.readVarInt();
             if (count < 0 || count > MAX_ENTRIES || buf.readableBytes() != count * (Long.BYTES + Short.BYTES)) {
@@ -63,24 +63,24 @@ public final class AuthoredSettingsNetworking {
     }
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(UPDATE, Update.CODEC);
-        ServerTickEvents.END_WORLD_TICK.register(world -> {
+        PayloadTypeRegistry.clientboundPlay().register(UPDATE, Update.CODEC);
+        ServerTickEvents.END_LEVEL_TICK.register(world -> {
             var changes = ClusterManualLockState.get(world).changedByChunk();
             for (Long2ObjectMap.Entry<LongSet> entry : changes.long2ObjectEntrySet()) {
-                send(world, entry.getValue(), PlayerLookup.tracking(world, new ChunkPos(entry.getLongKey())));
+                send(world, entry.getValue(), PlayerLookup.tracking(world, ChunkPos.unpack(entry.getLongKey())));
             }
             changes.clear();
         });
     }
 
-    public static void onChunkSent(ServerPlayerEntity player, ChunkPos chunk) {
-        ServerWorld world = player.getServerWorld();
-        send(world, ClusterManualLockState.get(world).authoredInChunk(chunk.toLong()), List.of(player));
+    public static void onChunkSent(ServerPlayer player, ChunkPos chunk) {
+        ServerLevel world = player.level();
+        send(world, ClusterManualLockState.get(world).authoredInChunk(chunk.pack()), List.of(player));
     }
 
-    private static void send(ServerWorld world, LongSet positions, Collection<ServerPlayerEntity> players) {
+    private static void send(ServerLevel world, LongSet positions, Collection<ServerPlayer> players) {
         if (positions.isEmpty() || players.isEmpty()) return;
-        List<ServerPlayerEntity> receivers = players.stream()
+        List<ServerPlayer> receivers = players.stream()
                 .filter(player -> ServerPlayNetworking.canSend(player, UPDATE)).toList();
         if (receivers.isEmpty()) return;
         LongIterator it = positions.iterator();
@@ -91,9 +91,9 @@ public final class AuthoredSettingsNetworking {
             int[] values = new int[count];
             for (int i = 0; i < count; i++) {
                 batch[i] = it.nextLong();
-                values[i] = AuthoredBlockSettings.packed(world, BlockPos.fromLong(batch[i])) & 0xffff;
+                values[i] = AuthoredBlockSettings.packed(world, BlockPos.of(batch[i])) & 0xffff;
             }
-            Update update = new Update(world.getRegistryKey().getValue(), batch, values);
+            Update update = new Update(world.dimension().identifier(), batch, values);
             receivers.forEach(player -> ServerPlayNetworking.send(player, update));
             remaining -= count;
         }

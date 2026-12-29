@@ -71,7 +71,7 @@ final class ResultStore {
     CaptureRequest readRequest(Path output) throws IOException {
         Path input = output.resolve("request.json");
         if (Files.size(input) > 4096) throw new IOException("Request exceeds 4096 bytes");
-        return CaptureRequest.parse(Files.readString(input), output.getFileName() + ".json");
+        return CaptureRequest.parse(Files.readGreedy(input), output.getFileName() + ".json");
     }
 
     static void atomicJson(Path path, Object value) throws IOException {

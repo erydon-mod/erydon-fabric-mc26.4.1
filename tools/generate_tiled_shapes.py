@@ -63,30 +63,30 @@ def generate_loot(path, form):
 
     def set_count(prop, value, count, *, add=False):
         return {
-            "function": "minecraft:set_count",
+            "type": "minecraft:set_count",
             "count": count,
             **({"add": True} if add else {}),
-            "conditions": [{
-                "condition": "minecraft:block_state_property",
-                "block": block_id,
-                "properties": {prop: str(value)},
-            }],
+            "condition": {
+                "type": "minecraft:match_block",
+                "blocks": block_id,
+                "state": {prop: str(value)},
+            },
         }
 
     if form == "slab":
-        entry["functions"] = [set_count("type", "double", 2)]
+        entry["modifier"] = set_count("type", "double", 2)
     elif form == "layer_multiface":
         # Players place each face once and spend one item per additional shared depth step.
-        entry["functions"] = [set_count("layers", layers, layers - 1) for layers in range(1, 9)]
-        entry["functions"].extend(
+        entry["modifier"] = [set_count("layers", layers, layers - 1) for layers in range(1, 9)]
+        entry["modifier"].extend(
             set_count(face, "true", 1, add=True) for face in ("north", "south", "west", "east", "up", "down")
         )
     elif form in STACKED_FORMS:
-        entry["functions"] = [set_count("layers", layers, layers) for layers in range(2, 9)]
+        entry["modifier"] = [set_count("layers", layers, layers) for layers in range(2, 9)]
 
     return json_bytes({
         "type": "minecraft:block",
-        "pools": [{"rolls": 1, "entries": [entry], "conditions": [{"condition": "minecraft:survives_explosion"}]}],
+        "pools": [{"rolls": 1, "entries": [entry], "condition": {"type": "minecraft:survives_explosion"}}],
     })
 
 

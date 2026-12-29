@@ -2,9 +2,9 @@ package com.oliver.erydon.client.migration;
 
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.item.ErydonBlockCategories;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 
 import java.util.List;
 import java.util.Locale;
@@ -15,7 +15,7 @@ public final class IdAliasSearchVocabulary {
     }
 
     public static List<String> terms(ItemStack stack) {
-        Identifier canonicalId = Registries.ITEM.getId(stack.getItem());
+        Identifier canonicalId = BuiltInRegistries.ITEM.getKey(stack.getItem());
         return terms(canonicalId);
     }
 

@@ -1,6 +1,6 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,7 +23,7 @@ class DiaphanesJoinTest {
     // Rasterize the boundary in world axes, one bit per eighth-block square.
     private static long footprint(Direction side, Direction anchor, int depth) {
         long cells = 0;
-        int edge = side.getDirection() == Direction.AxisDirection.POSITIVE ? 7 : 0;
+        int edge = side.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 7 : 0;
         for (int i = 0; i < 64; i++) {
             int x = side.getAxis() == Direction.Axis.X ? edge : i % 8;
             int y = side.getAxis() == Direction.Axis.Y ? edge : i / 8;

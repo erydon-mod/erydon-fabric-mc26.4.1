@@ -3,8 +3,8 @@ package com.oliver.erydon.client.pom;
 import com.oliver.erydon.client.model.SynapheiaRepeatSelection;
 import com.oliver.erydon.client.model.SynapheiaRuleResources;
 import com.oliver.erydon.mixin.client.ActiveResourceManagerAccessor;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.Collections;

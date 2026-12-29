@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 /**
  * Projects slope vertices onto the same world-facing texture planes used by

@@ -3,9 +3,9 @@ package com.oliver.erydon.client;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.HighPolishSettings;
-import net.minecraft.registry.Registries;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.resources.Identifier;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -39,27 +39,27 @@ public final class StoneFinishLabelsLaunchChecks {
                 "es_es", List.of("Apomazado", "Pulido", "Ganosis"),
                 "fr_fr", List.of("Finition adoucie", "Finition polie", "Ganosis"),
                 "ja_jp", List.of("つや消し研磨", "研磨", "ガノーシス"));
-        for (var settings : snapshots) {
-            var pack = HighPolishLabelsPack.append(ResourceType.CLIENT_RESOURCES, List.of(), settings).get(0);
+        for (var properties : snapshots) {
+            var pack = HighPolishLabelsPack.append(PackType.CLIENT_RESOURCES, List.of(), properties).get(0);
             for (var language : words.entrySet()) {
                 JsonObject labels, original;
-                try (var input = pack.open(ResourceType.CLIENT_RESOURCES,
-                        Identifier.of("erydon", "lang/" + language.getKey() + ".json")).get();
+                try (var input = pack.getResource(PackType.CLIENT_RESOURCES,
+                        Identifier.fromNamespaceAndPath("erydon", "lang/" + language.getKey() + ".json")).get();
                      var source = StoneFinishLabelsLaunchChecks.class.getResourceAsStream(
                              "/assets/erydon/lang/" + language.getKey() + ".json")) {
                     labels = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
                     original = JsonParser.parseReader(new InputStreamReader(source, StandardCharsets.UTF_8)).getAsJsonObject();
                 }
-                for (var block : Registries.BLOCK) {
-                    Identifier id = Registries.BLOCK.getId(block);
+                for (var block : BuiltInRegistries.BLOCK) {
+                    Identifier id = BuiltInRegistries.BLOCK.getKey(block);
                     if (!id.getNamespace().equals("erydon")) continue;
-                    String key = block.getTranslationKey();
+                    String key = block.getDescriptionId();
                     if (!PolishedStoneMaterials.includes("erydon", id.getPath())) {
                         require(!labels.has(key), "A fixed finish/glass name was changed: " + id); excluded++; continue;
                     }
                     require(original.has(key), "Registered stone has no authored name: " + id);
                     require(labels.has(key), "Registered eligible stone has no active finish label: " + id);
-                    String expected = language.getValue().get(PolishedStoneMaterials.level(settings, id.getPath()).ordinal());
+                    String expected = language.getValue().get(PolishedStoneMaterials.level(properties, id.getPath()).ordinal());
                     String actual = labels.get(key).getAsString();
                     require(actual.endsWith(" (" + expected + ")"), "Wrong active finish: " + id + " " + actual);
                     String name = original.get(key).getAsString();

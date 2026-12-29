@@ -1,10 +1,9 @@
 package com.oliver.erydon.client.pom;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.minecraft.core.Direction;
 import org.lwjgl.system.MemoryUtil;
-import org.joml.Vector2f;
-import org.joml.Vector4f;
+import org.joml.Vector3f;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
@@ -21,11 +20,11 @@ public final class ColumnMeshNormalTransport {
 
     public static int tag() { return TAG; }
     /** Keeps the source texture plane stable when geometric light-face ties change after clipping. */
-    public static int tag(Direction face) { return TAG | (face.getId() + 1); }
+    public static int tag(Direction face) { return TAG | (face.get3DDataValue() + 1); }
     public static boolean isColumn(int tag) { return (tag & ~7) == TAG && (tag & 7) <= 6; }
     public static Direction projectionFace(int tag) {
         int face = tag & 7;
-        return isColumn(tag) && face != 0 ? Direction.byId(face - 1) : null;
+        return isColumn(tag) && face != 0 ? Direction.from3DDataValue(face - 1) : null;
     }
     public static boolean hasScope() { Stack stack = CURRENT.get(); return stack != null && stack.depth != 0; }
 
@@ -91,9 +90,9 @@ public final class ColumnMeshNormalTransport {
         long start = result - 4L * stride;
         for (int vertex = 0; vertex < 4; vertex++) {
             long address = start + vertex * (long) stride + normalOffset;
-            int tangent = frame.tangentsReady ? IrisEncoding.tangent(frame, vertex)
-                    : MemoryUtil.memGetInt(address) & 0xffff0000;
-            MemoryUtil.memPutInt(address, tangent | frame.normals[vertex]);
+            int packed = frame.tangentsReady ? IrisEncoding.encode(frame, vertex)
+                    : (MemoryUtil.memGetInt(address) & 0xff000000) | frame.normals[vertex];
+            MemoryUtil.memPutInt(address, packed);
         }
         if (LOGGED.compareAndSet(false, true)) LoggerFactory.getLogger("Erydon/ColumnNormals")
                 .info("Iris large-column normal bridge active; preserving tagged Fabric corner normals; projection tangent frames active={}", frame.tangentsReady);
@@ -111,7 +110,8 @@ public final class ColumnMeshNormalTransport {
         if (!Float.isFinite(length) || Math.abs(x) > 1.0001f || Math.abs(y) > 1.0001f || Math.abs(z) > 1.0001f
                 || length < .95f || length > 1.05f) return false;
         frame.packed[destination] = pack(x, y, z);
-        frame.normals[destination] = IrisEncoding.normal(frame, x, y, z);
+        frame.normals[destination] = IrisEncoding.normal(x, y, z);
+        frame.directions[destination].set(x, y, z);
         return true;
     }
 
@@ -128,8 +128,9 @@ public final class ColumnMeshNormalTransport {
     private static final class Frame {
         private final int[] packed = new int[4];
         private final int[] normals = new int[4];
-        private final Vector2f encoded = new Vector2f();
-        private final Vector4f tangent = new Vector4f();
+        private final Vector3f[] directions = {new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
+        private final Vector3f tangent = new Vector3f();
+        private final Vector3f u = new Vector3f(), v = new Vector3f(), scratch = new Vector3f();
         private final int[] tangents = new int[4];
         private boolean tangentsReady;
         private Object vertices;
@@ -138,17 +139,16 @@ public final class ColumnMeshNormalTransport {
 
     /** Use the encoder's own octahedral codec. Keep optional classes out of untagged draws. */
     private static final class IrisEncoding {
-        static int normal(Frame frame, float x, float y, float z) {
-            net.irisshaders.iris.vertices.NormalHelper.octahedronEncode(frame.encoded, x, y, z);
-            return net.irisshaders.iris.vertices.NormI8.pack(frame.encoded.x, frame.encoded.y, 0, 0);
+        static int normal(float x, float y, float z) {
+            return net.irisshaders.iris.vertices.NormalHelper.encodeNormal(x, y, z);
         }
 
-        static int tangent(Frame frame, int index) {
+        static int encode(Frame frame, int index) {
+            // Iris 1.12 stores the normal in 24 bits, followed by the tangent diamond byte.
             int value = frame.tangents[index];
-            frame.tangent.set((byte) value / 127f, (byte) (value >>> 8) / 127f,
-                    (byte) (value >>> 16) / 127f, (byte) (value >>> 24) / 127f);
-            net.irisshaders.iris.vertices.NormalHelper.tangentEncode(frame.encoded, frame.tangent);
-            return net.irisshaders.iris.vertices.NormI8.pack(0, 0, frame.encoded.x, frame.encoded.y);
+            frame.tangent.set((byte) value / 127f, (byte) (value >>> 8) / 127f, (byte) (value >>> 16) / 127f);
+            return net.irisshaders.iris.vertices.NormalHelper.encodeNormalTangent(
+                    frame.directions[index], frame.tangent, frame.u, frame.v, frame.scratch);
         }
     }
 

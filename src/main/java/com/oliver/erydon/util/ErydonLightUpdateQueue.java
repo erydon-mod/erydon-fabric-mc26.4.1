@@ -17,14 +17,14 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -51,7 +51,7 @@ public final class ErydonLightUpdateQueue {
     private static final int MAX_PENDING_LIGHTS_BEFORE_SCAN = 8_192;
     private static final int STALE_CHUNKS_DISCARDED_PER_TICK = 64;
     private static final int STALE_LIGHTS_DISCARDED_PER_TICK = 2_048;
-    private static final Map<ServerWorld, WorldWork> WORK_BY_WORLD = new HashMap<>();
+    private static final Map<ServerLevel, WorldWork> WORK_BY_WORLD = new HashMap<>();
     private static boolean registered;
 
     private ErydonLightUpdateQueue() {
@@ -63,19 +63,19 @@ public final class ErydonLightUpdateQueue {
         }
         registered = true;
 
-        ServerChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
+        ServerChunkEvents.CHUNK_LOAD.register((world, chunk, generated) -> {
             WorldWork work = work(world);
-            long chunkKey = chunk.getPos().toLong();
+            long chunkKey = chunk.getPos().pack();
             work.loadedChunks.add(chunkKey);
             work.queueChunk(chunkKey, ALL_LIGHT_FAMILIES | STONE_BARRIERS);
         });
         ServerChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> {
             WorldWork work = work(world);
-            long chunkKey = chunk.getPos().toLong();
+            long chunkKey = chunk.getPos().pack();
             work.loadedChunks.remove(chunkKey);
             work.queuedChunkMasks.remove(chunkKey);
         });
-        ServerTickEvents.END_WORLD_TICK.register(ErydonLightUpdateQueue::tick);
+        ServerTickEvents.END_LEVEL_TICK.register(ErydonLightUpdateQueue::tick);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> WORK_BY_WORLD.clear());
     }
 
@@ -90,7 +90,7 @@ public final class ErydonLightUpdateQueue {
         }
 
         int queued = 0;
-        for (ServerWorld world : server.getWorlds()) {
+        for (ServerLevel world : server.getAllLevels()) {
             WorldWork work = work(world);
             if (!work.loadedChunks.isEmpty()) {
                 work.announceCompletion = true;
@@ -105,7 +105,7 @@ public final class ErydonLightUpdateQueue {
                 Erydon.MOD_ID, queued, queued == 1 ? "" : "s");
     }
 
-    private static void tick(ServerWorld world) {
+    private static void tick(ServerLevel world) {
         WorldWork work = work(world);
         int chunksScanned = 0;
         int staleChunks = 0;
@@ -123,9 +123,9 @@ public final class ErydonLightUpdateQueue {
                 continue;
             }
 
-            int chunkX = ChunkPos.getPackedX(chunkKey);
-            int chunkZ = ChunkPos.getPackedZ(chunkKey);
-            WorldChunk chunk = loadedChunk(world, chunkX, chunkZ);
+            int chunkX = ChunkPos.getX(chunkKey);
+            int chunkZ = ChunkPos.getZ(chunkKey);
+            LevelChunk chunk = loadedChunk(world, chunkX, chunkZ);
             if (chunk == null) {
                 // The load event can precede publication of the completed chunk.
                 // Keep its light refresh for a later tick without waiting or spinning.
@@ -135,7 +135,7 @@ public final class ErydonLightUpdateQueue {
             }
             chunksScanned++;
             boolean recheckStone = (familyMask & STONE_BARRIERS) != 0;
-            chunk.forEachBlockMatchingPredicate(
+            chunk.findBlocks(
                     state -> isConfiguredLight(state, familyMask) || recheckStone && StoneLightOcclusion.canOcclude(state),
                     (pos, state) -> {
                         work.queueLight(pos.asLong());
@@ -158,9 +158,9 @@ public final class ErydonLightUpdateQueue {
                 && !work.pendingLights.isEmpty()) {
             long packed = work.pendingLights.dequeueLong();
             work.queuedLights.remove(packed);
-            BlockPos pos = BlockPos.fromLong(packed);
-            if (!world.isOutOfHeightLimit(pos) && world.isChunkLoaded(pos)) {
-                world.getChunkManager().getLightingProvider().checkBlock(pos);
+            BlockPos pos = BlockPos.of(packed);
+            if (!world.isOutsideBuildHeight(pos) && world.isLoaded(pos)) {
+                world.getChunkSource().getLightEngine().checkBlock(pos);
                 lightsChecked++;
             } else {
                 staleLights++;
@@ -170,7 +170,7 @@ public final class ErydonLightUpdateQueue {
         if (work.announceCompletion && work.pendingChunks.isEmpty() && work.pendingLights.isEmpty()) {
             work.announceCompletion = false;
             Erydon.LOGGER.info("[{}] Finished staged light refresh in {}.",
-                    Erydon.MOD_ID, world.getRegistryKey().getValue());
+                    Erydon.MOD_ID, world.dimension().identifier());
         }
     }
 
@@ -182,18 +182,18 @@ public final class ErydonLightUpdateQueue {
     static boolean isConfiguredLight(BlockState state, int familyMask) {
         Block block = state.getBlock();
         if (block instanceof WallLightBlock) {
-            return (familyMask & WALL_LIGHTS) != 0 && state.get(LightBlock.LIT);
+            return (familyMask & WALL_LIGHTS) != 0 && state.getValue(LightBlock.LIT);
         }
         if (block instanceof LightBlock) {
-            return (familyMask & MODERN_LIGHTS) != 0 && state.get(LightBlock.LIT);
+            return (familyMask & MODERN_LIGHTS) != 0 && state.getValue(LightBlock.LIT);
         }
         if (block instanceof LightPendantBlock) {
-            var part = state.get(LightPendantBlock.PART);
-            return (familyMask & PENDANT_LIGHTS) != 0 && state.get(LightPendantBlock.LIT)
+            var part = state.getValue(LightPendantBlock.PART);
+            return (familyMask & PENDANT_LIGHTS) != 0 && state.getValue(LightPendantBlock.LIT)
                     && (part == LightPendantBlock.Part.SINGLE || part == LightPendantBlock.Part.BOTTOM);
         }
         if (block instanceof LightPendantHaloBlock) {
-            return (familyMask & PENDANT_LIGHTS) != 0 && state.get(LightPendantHaloBlock.LIT);
+            return (familyMask & PENDANT_LIGHTS) != 0 && state.getValue(LightPendantHaloBlock.LIT);
         }
         if (block instanceof BrazierBlock) {
             return (familyMask & BRAZIERS) != 0;
@@ -205,13 +205,13 @@ public final class ErydonLightUpdateQueue {
             return false;
         }
         if (block instanceof CeilingBlock) {
-            return state.get(CeilingBlock.LIGHT) != CeilingBlock.CeilingLight.NONE;
+            return state.getValue(CeilingBlock.LIGHT) != CeilingBlock.CeilingLight.NONE;
         }
         if (block instanceof CoverBlock) {
             return CoverBlock.isLightEnabled(state);
         }
         return block instanceof CorniceAssemblyBlock
-                && state.get(CorniceAssemblyBlock.LIGHT) != CorniceAssemblyBlock.Light.OFF;
+                && state.getValue(CorniceAssemblyBlock.LIGHT) != CorniceAssemblyBlock.Light.OFF;
     }
 
     static int changedFamilyMask(
@@ -240,11 +240,11 @@ public final class ErydonLightUpdateQueue {
         return mask;
     }
 
-    private static WorldChunk loadedChunk(ServerWorld world, int chunkX, int chunkZ) {
-        return world.getChunkManager().getWorldChunk(chunkX, chunkZ);
+    private static LevelChunk loadedChunk(ServerLevel world, int chunkX, int chunkZ) {
+        return world.getChunkSource().getChunkNow(chunkX, chunkZ);
     }
 
-    private static WorldWork work(ServerWorld world) {
+    private static WorldWork work(ServerLevel world) {
         return WORK_BY_WORLD.computeIfAbsent(world, ignored -> new WorldWork());
     }
 

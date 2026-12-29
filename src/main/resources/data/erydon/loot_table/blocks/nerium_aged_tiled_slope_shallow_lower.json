@@ -9,11 +9,9 @@
           "name": "erydon:nerium_aged_tiled_slope_shallow_lower"
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ]
 }

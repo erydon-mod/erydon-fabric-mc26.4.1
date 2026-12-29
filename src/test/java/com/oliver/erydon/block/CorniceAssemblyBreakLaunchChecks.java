@@ -1,26 +1,26 @@
 package com.oliver.erydon.block;
 
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.network.ServerPlayNetworkHandler;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.network.ServerPlayerInteractionManager;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.GameMode;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerPlayerGameMode;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -38,58 +38,58 @@ public final class CorniceAssemblyBreakLaunchChecks {
         registerEvents();
         Method factory = CorniceAssemblyLaunchChecks.class.getDeclaredMethod("world");
         factory.setAccessible(true);
-        ServerWorld world = (ServerWorld) factory.invoke(null);
+        ServerLevel world = (ServerLevel) factory.invoke(null);
         @SuppressWarnings("unchecked") Map<BlockPos, BlockState> states = (Map<BlockPos, BlockState>) field(world, "states").get(world);
         @SuppressWarnings("unchecked") Set<BlockPos> writes = (Set<BlockPos>) field(world, "writes").get(world);
-        BlockPos pos = BlockPos.ORIGIN;
-        states.put(pos.north(), Blocks.STONE.getDefaultState());
-        states.put(pos.west(), Blocks.STONE.getDefaultState());
-        states.put(pos.up(), Blocks.STONE.getDefaultState());
-        BlockState selected = Registries.BLOCK.get(Identifier.of("erydon", "glacium_cornice_modern")).getDefaultState()
-                .with(CorniceBlock.FACING, Direction.NORTH);
-        BlockState retained = Registries.BLOCK.get(Identifier.of("erydon", "glacium_cornice_georgian")).getDefaultState()
-                .with(CorniceBlock.FACING, Direction.WEST);
-        BlockState cover = CorniceAssemblyLaunchChecks.coverBlock().getDefaultState()
-                .with(CoverBlock.ATTACH, Direction.UP).with(CoverBlock.SIZE, CoverBlock.CoverSize.SMALL);
+        BlockPos pos = BlockPos.ZERO;
+        states.put(pos.north(), Blocks.STONE.defaultBlockState());
+        states.put(pos.west(), Blocks.STONE.defaultBlockState());
+        states.put(pos.above(), Blocks.STONE.defaultBlockState());
+        BlockState selected = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_cornice_modern")).defaultBlockState()
+                .setValue(CorniceBlock.FACING, Direction.NORTH);
+        BlockState retained = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_cornice_georgian")).defaultBlockState()
+                .setValue(CorniceBlock.FACING, Direction.WEST);
+        BlockState cover = CorniceAssemblyLaunchChecks.coverBlock().defaultBlockState()
+                .setValue(CoverBlock.ATTACH, Direction.UP).setValue(CoverBlock.SIZE, CoverBlock.CoverSize.SMALL);
         require(CorniceAssembly.add(world, pos, selected) && CorniceAssembly.add(world, pos, retained)
                 && CorniceAssembly.add(world, pos, cover), "Mining fixture could not create three paid parts");
         CorniceAssembly.Contents original = CorniceAssembly.contents(world, pos);
         BlockState carrier = world.getBlockState(pos);
         BlockEntity originalEntity = world.getBlockEntity(pos);
         // preLaunch runs before Minecraft assigns raw IDs to newly registered fixture states.
-        for (BlockState state : List.of(selected, carrier)) if (Block.STATE_IDS.getRawId(state) < 0) Block.STATE_IDS.add(state);
-        require(Block.getRawIdFromState(selected) != Block.getRawIdFromState(carrier),
+        for (BlockState state : List.of(selected, carrier)) if (Block.BLOCK_STATE_REGISTRY.getId(state) < 0) Block.BLOCK_STATE_REGISTRY.add(state);
+        require(Block.getId(selected) != Block.getId(carrier),
                 "Original-part break effect cannot be distinguished from the carrier's raw state ID");
         TestPlayer player = DoubleColumnRepairLaunchProbe.allocate(TestPlayer.class);
         player.fixture = world;
         player.held = new ItemStack(Items.STICK);
         player.creative = true;
-        player.yaw = 180;
+        player.setYHeadRot(180);
         TestNetwork network = DoubleColumnRepairLaunchProbe.allocate(TestNetwork.class);
-        player.networkHandler = network;
-        Field position = Entity.class.getDeclaredField("pos"); position.setAccessible(true);
-        position.set(player, new Vec3d(.65, .95, 1.5));
-        Vec3d start = player.getEyePos(), end = start.add(player.getRotationVec(1).multiply(6));
+        player.connection = network;
+        Field position = Entity.class.getDeclaredField("position"); position.setAccessible(true);
+        position.set(player, new Vec3(.65, .95, 1.5));
+        Vec3 start = player.getEyePosition(), end = start.add(player.getViewVector(1).scale(6));
         int index = CorniceAssembly.partIndexAt(world, pos, start, end);
         require(index >= 0 && original.parts().get(index) == selected,
                 "Mining ray did not distinguish the north original part from its shared west arm/cover");
         survivalDeltas(world, pos, player, selected, retained, position);
-        ServerPlayerInteractionManager manager = new ServerPlayerInteractionManager(player);
-        Field mode = ServerPlayerInteractionManager.class.getDeclaredField("gameMode"); mode.setAccessible(true);
-        mode.set(manager, GameMode.CREATIVE);
+        ServerPlayerGameMode manager = new ServerPlayerGameMode(player);
+        Field mode = ServerPlayerGameMode.class.getDeclaredField("gameModeForPlayer"); mode.setAccessible(true);
+        mode.set(manager, GameType.CREATIVE);
         Scope scope = new Scope(world, player, pos, carrier, originalEntity, selected);
         active = scope;
         try {
             writes.clear();
             field(world, "modificationAllowed").setBoolean(world, false);
-            require(!manager.tryBreakBlock(pos), "Protected shared cell allowed partial breaking");
+            require(!manager.destroyBlock(pos), "Protected shared cell allowed partial breaking");
             require(scope.before == 0 && scope.after == 0 && scope.canceled == 0 && writes.isEmpty()
                             && network.packets == 0 && CorniceAssembly.contents(world, pos).equals(original),
                     "Permission rejection ran break events, mutated paid contents or wrote a block");
 
             field(world, "modificationAllowed").setBoolean(world, true);
             scope.cancel = true;
-            require(!manager.tryBreakBlock(pos), "Fabric BEFORE cancellation was bypassed by partial breaking");
+            require(!manager.destroyBlock(pos), "Fabric BEFORE cancellation was bypassed by partial breaking");
             require(scope.before == 1 && scope.canceled == 1 && scope.after == 0 && writes.isEmpty()
                             && network.packets == 27 && CorniceAssembly.contents(world, pos).equals(original),
                     "Canceled shared break mutated a component or emitted AFTER");
@@ -97,7 +97,7 @@ public final class CorniceAssemblyBreakLaunchChecks {
                     "Canceled shared break emitted vanilla particles or destruction events");
 
             scope.cancel = false;
-            require(manager.tryBreakBlock(pos), "Allowed partial breaking did not succeed through actual server manager");
+            require(manager.destroyBlock(pos), "Allowed partial breaking did not succeed through actual server manager");
             require(scope.before == 2 && scope.canceled == 1 && scope.after == 1,
                     "Allowed shared break did not fire exactly one BEFORE and original-part AFTER");
             require(network.packets == 27, "Allowed break repeated Fabric's canceled-neighbour resynchronization");
@@ -107,31 +107,31 @@ public final class CorniceAssemblyBreakLaunchChecks {
                             && world.getBlockEntity(pos) == originalEntity && writes.isEmpty(),
                     "Partial breaking removed/replaced the shared owner instead of updating its attachment");
             require(field(world, "breakEvents").getInt(world) == 1
-                            && field(world, "lastBreakRawId").getInt(world) == Block.getRawIdFromState(selected)
+                            && field(world, "lastBreakRawId").getInt(world) == Block.getId(selected)
                             && field(world, "events").getInt(world) == 1,
                     "Partial breaking omitted/duplicated the original part's particles or destruction event");
-            require(player.held.getCount() == 1 && player.held.isOf(Items.STICK), "Creative partial breaking changed its held item");
-            require(states.get(pos.up()).isOf(Blocks.STONE) && states.get(pos.north()).isOf(Blocks.STONE)
-                            && states.get(pos.west()).isOf(Blocks.STONE), "Partial breaking wrote a support or ceiling");
+            require(player.held.getCount() == 1 && player.held.is(Items.STICK), "Creative partial breaking changed its held item");
+            require(states.get(pos.above()).is(Blocks.STONE) && states.get(pos.north()).is(Blocks.STONE)
+                            && states.get(pos.west()).is(Blocks.STONE), "Partial breaking wrote a support or ceiling");
         } finally {
             active = null;
         }
         System.out.println("ERYDON_CORNICE_ASSEMBLY_BREAK_OK: actual server tryBreakBlock rejects permissions and Fabric BEFORE cancellation; 27 real Fabric cancellation-resync packets captured by a network sink; one original-part AFTER, particle and destruction event; other paid cornice/cover retained; four survival mining deltas follow the aimed original part");
     }
 
-    private static void survivalDeltas(ServerWorld world, BlockPos pos, TestPlayer player, BlockState north,
+    private static void survivalDeltas(ServerLevel world, BlockPos pos, TestPlayer player, BlockState north,
                                        BlockState west, Field position) throws ReflectiveOperationException {
         player.creative = false;
         for (BlockState selected : List.of(north, west)) {
             boolean isNorth = selected == north;
-            position.set(player, isNorth ? new Vec3d(.65, .95, 1.5) : new Vec3d(1.5, .95, .65));
-            player.yaw = isNorth ? 180 : 90;
+            position.set(player, isNorth ? new Vec3(.65, .95, 1.5) : new Vec3(1.5, .95, .65));
+            player.setYHeadRot(isNorth ? 180 : 90);
             player.fastPart = selected;
             for (boolean harvest : new boolean[]{false, true}) {
                 player.harvestable = harvest ? selected : null;
-                float expected = selected.calcBlockBreakingDelta(player, world, pos);
+                float expected = selected.getDestroyProgress(player, world, pos);
                 player.lastSpeed = null; player.lastHarvest = null;
-                float actual = world.getBlockState(pos).calcBlockBreakingDelta(player, world, pos);
+                float actual = world.getBlockState(pos).getDestroyProgress(player, world, pos);
                 require(expected > 0 && Float.isFinite(actual) && Math.abs(actual - expected) < .0000001F
                                 && player.lastSpeed == selected && player.lastHarvest == selected,
                         "Survival mining speed/harvest divisor used the carrier instead of the aimed original part");
@@ -139,8 +139,8 @@ public final class CorniceAssemblyBreakLaunchChecks {
         }
         player.creative = true;
         player.harvestable = null;
-        player.yaw = 180;
-        position.set(player, new Vec3d(.65, .95, 1.5));
+        player.setYHeadRot(180);
+        position.set(player, new Vec3(.65, .95, 1.5));
     }
 
     private static void registerEvents() {
@@ -170,7 +170,7 @@ public final class CorniceAssemblyBreakLaunchChecks {
         });
     }
 
-    private static Scope scope(World world, net.minecraft.entity.player.PlayerEntity player, BlockPos pos) {
+    private static Scope scope(Level world, net.minecraft.world.entity.player.Player player, BlockPos pos) {
         Scope scope = active;
         return scope != null && scope.world == world && scope.player == player && scope.pos.equals(pos) ? scope : null;
     }
@@ -180,45 +180,42 @@ public final class CorniceAssemblyBreakLaunchChecks {
     }
 
     private static final class Scope {
-        final ServerWorld world;
+        final ServerLevel world;
         final TestPlayer player;
         final BlockPos pos;
         final BlockState carrier, selected;
         final BlockEntity entity;
         boolean cancel;
         int before, canceled, after;
-        Scope(ServerWorld world, TestPlayer player, BlockPos pos, BlockState carrier, BlockEntity entity, BlockState selected) {
+        Scope(ServerLevel world, TestPlayer player, BlockPos pos, BlockState carrier, BlockEntity entity, BlockState selected) {
             this.world = world; this.player = player; this.pos = pos; this.carrier = carrier; this.entity = entity; this.selected = selected;
         }
     }
 
     /** The real manager and final eye/rotation methods run; unrelated network/player storage stays absent. */
-    private static final class TestPlayer extends ServerPlayerEntity {
-        ServerWorld fixture;
+    private static final class TestPlayer extends ServerPlayer {
+        ServerLevel fixture;
         ItemStack held;
         BlockState fastPart, harvestable, lastSpeed, lastHarvest;
         boolean creative = true;
-        float yaw = 180;
         private TestPlayer() { super(null, null, null, null); }
-        @Override public ServerWorld getServerWorld() { return fixture; }
-        @Override public World getWorld() { return fixture; }
-        @Override public ItemStack getMainHandStack() { return held; }
-        @Override public boolean isBlockBreakingRestricted(World world, BlockPos pos, GameMode mode) { return false; }
-        @Override public boolean canHarvest(BlockState state) { lastHarvest = state; return state == harvestable; }
-        @Override public float getBlockBreakingSpeed(BlockState state) { lastSpeed = state; return state == fastPart ? 9 : .1F; }
+        @Override public ServerLevel level() { return fixture; }
+        @Override public ItemStack getMainHandItem() { return held; }
+        @Override public boolean blockActionRestricted(Level world, BlockPos pos, GameType mode) { return false; }
+        @Override public boolean hasCorrectToolForDrops(BlockState state) { lastHarvest = state; return state == harvestable; }
+        @Override public float getDestroySpeed(BlockState state) { lastSpeed = state; return state == fastPart ? 9 : .1F; }
         @Override public boolean isCreative() { return creative; }
         @Override public boolean isSpectator() { return false; }
         @Override public double getEyeY() { return .95; }
-        @Override public float getPitch(float tickDelta) { return 0; }
-        @Override public float getYaw(float tickDelta) { return yaw; }
+        @Override public float getXRot(float tickDelta) { return 0; }
     }
 
     /** Capture the pinned router's actual packet path without opening a socket or allocating player storage. */
-    private static final class TestNetwork extends ServerPlayNetworkHandler {
+    private static final class TestNetwork extends ServerGamePacketListenerImpl {
         int packets;
         private TestNetwork() { super(null, null, null, null); }
-        @Override public void sendPacket(Packet<?> packet) {
-            require(packet instanceof BlockUpdateS2CPacket, "Canceled shared break emitted an unexpected packet type");
+        @Override public void send(Packet<?> packet) {
+            require(packet instanceof ClientboundBlockUpdatePacket, "Canceled shared break emitted an unexpected packet type");
             packets++;
         }
     }

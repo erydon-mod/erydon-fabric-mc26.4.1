@@ -1,12 +1,12 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
 
 import java.lang.reflect.Proxy;
 import java.util.concurrent.CompletableFuture;
@@ -17,29 +17,29 @@ public final class WallLightShapeSafetyLaunchChecks {
     private WallLightShapeSafetyLaunchChecks() { }
 
     static void run(LightBlock light, Block[] layers) {
-        BlockView forbiddenReads = (BlockView) Proxy.newProxyInstance(
-                BlockView.class.getClassLoader(), new Class<?>[]{BlockView.class},
+        BlockGetter forbiddenReads = (BlockGetter) Proxy.newProxyInstance(
+                BlockGetter.class.getClassLoader(), new Class<?>[]{BlockGetter.class},
                 (proxy, method, args) -> { throw new AssertionError("Lighting read the world: " + method.getName()); });
         BlockPos owner = new BlockPos(15, 6, 15);
         int mounted = 0, absent = 0, workers = 0;
-        for (BlockState state : light.getStateManager().getStates()) {
-            require(state.getOpacity(forbiddenReads, owner) == 0, "Fixture gained light-blocking opacity");
-            require(state.isTransparent(forbiddenReads, owner), "Fixture lost transparent light propagation");
+        for (BlockState state : light.getStateDefinition().getPossibleStates()) {
+            require(state.getLightDampening() == 0, "Fixture gained light-blocking opacity");
+            require(state.propagatesSkylightDown(), "Fixture lost transparent light propagation");
             // The Modern body, brackets, frame and lit properties share the same support query.
-            if (!(light instanceof WallLightBlock) && state != light.getDefaultState().with(LightBlock.FACING, state.get(LightBlock.FACING)))
+            if (!(light instanceof WallLightBlock) && state != light.defaultBlockState().setValue(LightBlock.FACING, state.getValue(LightBlock.FACING)))
                 continue;
-            BlockPos supportPos = owner.offset(state.get(LightBlock.FACING));
-            for (Block layer : layers) for (Direction facing : Direction.Type.HORIZONTAL)
+            BlockPos supportPos = owner.relative(state.getValue(LightBlock.FACING));
+            for (Block layer : layers) for (Direction facing : Direction.Plane.HORIZONTAL)
                 for (int depth = 1; depth <= 8; depth++) {
                     var world = CorniceAssemblyLaunchChecks.world();
                     world.states.put(supportPos, WallLightPlacementLaunchChecks.singleFace(layer, facing, depth));
-                    WallLightMount expected = WallLightMount.forLayer(state.get(LightBlock.FACING), facing, depth);
-                    require(WallLightSupport.offset(world, owner, state) == expected,
+                    WallLightMount expected = WallLightMount.forLayer(state.getValue(LightBlock.FACING), facing, depth);
+                    require(WallLightSupport.relative(world, owner, state) == expected,
                             "Loaded support lost its measured layer mount");
                     mounted++;
-                    world.unloadedChunks.add(ChunkPos.toLong(supportPos));
+                    world.unloadedChunks.add(ChunkPos.pack(supportPos));
                     int reads = world.reads;
-                    require(WallLightSupport.offset(world, owner, state) == WallLightMount.NONE,
+                    require(WallLightSupport.relative(world, owner, state) == WallLightMount.NONE,
                             "Unavailable support must use the ordinary shape without loading a chunk");
                     require(world.reads == reads, "Shape queried an unavailable full chunk");
                     absent++;
@@ -49,17 +49,17 @@ public final class WallLightShapeSafetyLaunchChecks {
             // requests and world reads that reject background access. Exercise
             // the same dynamic BlockState calls seen in the Starlight hang.
             var world = CorniceAssemblyLaunchChecks.world();
-            world.states.put(supportPos, layers[0].getDefaultState()
-                    .with(LayerVerticalBlock.FACING, Direction.NORTH).with(LayerVerticalBlock.LAYERS, 1));
+            world.states.put(supportPos, layers[0].defaultBlockState()
+                    .setValue(LayerVerticalBlock.FACING, Direction.NORTH).setValue(LayerVerticalBlock.LAYERS, 1));
             try {
                 CompletableFuture.runAsync(() -> {
-                    require(WallLightSupport.offset(world, owner, state) == WallLightMount.NONE,
+                    require(WallLightSupport.relative(world, owner, state) == WallLightMount.NONE,
                             "Lighting worker resolved a server-owned neighbour");
-                    require(!state.getOutlineShape(world, owner).isEmpty(), "Worker lost the ordinary outline");
-                    require(!state.getCollisionShape(world, owner, ShapeContext.absent()).isEmpty(),
+                    require(!state.getShape(world, owner).isEmpty(), "Worker lost the ordinary outline");
+                    require(!state.getCollisionShape(world, owner, CollisionContext.empty()).isEmpty(),
                             "Worker lost the ordinary collision shape");
-                    require(!state.getCullingShape(world, owner).isEmpty(), "Worker lost the ordinary culling shape");
-                    require(state.getOpacity(world, owner) == 0 && state.isTransparent(world, owner),
+                    require(state.getOcclusionShape().isEmpty(), "Non-occluding wall light unexpectedly hides neighbouring faces");
+                    require(state.getLightDampening() == 0 && state.propagatesSkylightDown(),
                             "Worker lighting queries depend on neighbouring geometry");
                 }).get(5, TimeUnit.SECONDS);
             } catch (Exception failure) {

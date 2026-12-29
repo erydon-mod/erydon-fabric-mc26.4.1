@@ -2,8 +2,8 @@ package com.oliver.erydon.client.compat;
 
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.block.DoubleCircularColumnBlock;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.BlockView;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -18,7 +18,7 @@ public final class AxiomColumnSelection {
     private AxiomColumnSelection() {}
 
     /** Returns the unexpanded restore point only when extra cells were installed. */
-    public static Object complete(Object selectionState, BlockView world) {
+    public static Object complete(Object selectionState, BlockGetter world) {
         return complete(selectionState, Holder.BRIDGE,
                 pos -> DoubleCircularColumnBlock.selectionCells(world, pos));
     }

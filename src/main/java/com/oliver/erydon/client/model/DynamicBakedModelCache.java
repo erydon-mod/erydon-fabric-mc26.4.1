@@ -1,8 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,19 +9,19 @@ import java.util.function.Function;
 public final class DynamicBakedModelCache {
     private static final String INVENTORY_VARIANT = "inventory";
 
-    private final Map<Identifier, BakedModel> blockStateModels = new ConcurrentHashMap<>();
+    private final Map<Identifier, ErydonModel> blockStateModels = new ConcurrentHashMap<>();
 
-    BakedModel wrap(ModelIdentifier id, BakedModel model, Function<BakedModel, BakedModel> factory) {
+    ErydonModel wrap(BlockModelId id, ErydonModel model, Function<ErydonModel, ErydonModel> factory) {
         return wrap(id, model, factory, null);
     }
 
-    BakedModel wrap(ModelIdentifier id,
-                    BakedModel model,
-                    Function<BakedModel, BakedModel> factory,
+    ErydonModel wrap(BlockModelId id,
+                    ErydonModel model,
+                    Function<ErydonModel, ErydonModel> factory,
                     WrapObserver observer) {
         if (INVENTORY_VARIANT.equals(id.variant())) {
             long startedNanos = System.nanoTime();
-            BakedModel created = factory.apply(model);
+            ErydonModel created = factory.apply(model);
             if (observer != null) {
                 observer.created(elapsedNanos(startedNanos));
             }
@@ -31,7 +29,7 @@ public final class DynamicBakedModelCache {
         }
 
         Identifier key = id.id();
-        BakedModel cached = blockStateModels.get(key);
+        ErydonModel cached = blockStateModels.get(key);
         if (cached != null) {
             if (observer != null) {
                 observer.reused(0L);
@@ -40,9 +38,9 @@ public final class DynamicBakedModelCache {
         }
 
         long startedNanos = System.nanoTime();
-        BakedModel created = factory.apply(model);
+        ErydonModel created = factory.apply(model);
         long elapsedNanos = elapsedNanos(startedNanos);
-        BakedModel existing = blockStateModels.putIfAbsent(key, created);
+        ErydonModel existing = blockStateModels.putIfAbsent(key, created);
         if (existing != null) {
             if (observer != null) {
                 observer.reused(elapsedNanos);

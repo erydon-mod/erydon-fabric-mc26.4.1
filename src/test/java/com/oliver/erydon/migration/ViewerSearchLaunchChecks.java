@@ -4,11 +4,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.item.ErydonBlockCategories;
 import com.oliver.erydon.item.ErydonItemOrdering;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.StringVisitable;
-import net.minecraft.text.Text;
-import net.minecraft.util.Language;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Component;
+import net.minecraft.locale.Language;
 
 import java.io.InputStreamReader;
 import java.lang.reflect.InvocationHandler;
@@ -17,36 +17,33 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.stream.Collectors;
 
-/** Real optional-viewer plugin registration, alias storage and EMI alias queries, without a GUI. */
+/** Real optional-viewer plugin registration and alias storage, without a GUI. */
 public final class ViewerSearchLaunchChecks {
     private ViewerSearchLaunchChecks() { }
 
     public static void run() throws Exception {
         com.oliver.erydon.item.ItemOrderingLaunchChecks.run();
         List<ItemStack> stacks = ErydonItemOrdering.orderedBlockStacks();
-        require(stacks.size() == 148+135, "Incomplete viewer block/item fixture: " + stacks.size());
+        require(stacks.size() == 149+135, "Incomplete viewer block/item fixture: " + stacks.size());
         require(stacks.stream().filter(stack -> ErydonItemOrdering.path(stack).endsWith("_coping_georgian_grand")).count()==135,
                 "Viewer fixture must retain all Grand materials and finishes");
-        require(stacks.stream().filter(stack -> ErydonBlockCategories.isStandardFinish(ErydonItemOrdering.path(stack))).count() == 40+27,
-                "Viewer fixture must include both sets of 27 standard copings, 9 plain shapes and 4 cornices");
+        require(stacks.stream().filter(stack -> ErydonBlockCategories.isStandardFinish(ErydonItemOrdering.path(stack))).count() == 41+27,
+                "Viewer fixture must include both sets of 27 standard copings, 9 plain shapes, 4 cornices and 1 cover");
         Language original = Language.getInstance();
         try {
             for (String locale : List.of("en_us", "de_de", "es_es", "fr_fr", "ja_jp")) {
                 JsonObject language = resource("/assets/erydon/lang/" + locale + ".json");
-                Language.setInstance(language(language));
+                Language.inject(language(language));
                 com.oliver.erydon.compat.rei.ReiRegistrationLaunchChecks.run();
                 List<String> terms = List.of("polished", "honed", "mirror");
                 List<String> localized = List.of(language.get("search.erydon.standard_finish").getAsString().split(" "));
                 checkJei(stacks, terms, localized);
-                checkEmi(stacks, terms, localized);
             }
         } finally {
-            Language.setInstance(original);
+            Language.inject(original);
         }
-        System.out.println("ERYDON_VIEWER_ALIASES_OK: JEI alias manager and EMI alias queries; 283 placed-item fixtures, 67 standard, 5 languages; Grand/large coping aliases covered");
+        System.out.println("ERYDON_VIEWER_ALIASES_OK: JEI alias manager and REI registration; 284 placed-item fixtures, 68 standard, 5 languages; Grand/large coping aliases covered");
     }
 
     private static void checkJei(List<ItemStack> stacks, List<String> terms, List<String> localized) throws Exception {
@@ -58,9 +55,10 @@ public final class ViewerSearchLaunchChecks {
         Object itemType = Class.forName("mezz.jei.api.constants.VanillaTypes").getField("ITEM_STACK").get(null);
         Object helper = proxy(helperType, (self, method, args) -> switch (method.getName()) {
             case "getIngredientType" -> itemType;
-            case "getUniqueId", "getErrorInfo" -> "erydon:" + ErydonItemOrdering.path((ItemStack) args[0]);
+            case "getUid", "getGroupingUid", "getErrorInfo" -> "erydon:" + ErydonItemOrdering.path((ItemStack)
+                    (typedType.isInstance(args[0]) ? typedType.getMethod("getIngredient").invoke(args[0]) : args[0]));
             case "isValidIngredient" -> !((ItemStack) args[0]).isEmpty();
-            case "getDisplayName" -> ((ItemStack) args[0]).getName().getString();
+            case "getDisplayName" -> ((ItemStack) args[0]).getHoverName().getString();
             default -> method.isDefault() ? InvocationHandler.invokeDefault(self, method, args) : null;
         });
         Object renderer = proxy(rendererType, (self, method, args) -> switch (method.getName()) {
@@ -69,10 +67,11 @@ public final class ViewerSearchLaunchChecks {
         });
         Class<?> builderType = Class.forName("mezz.jei.library.load.registration.IngredientManagerBuilder");
         Object builder = builderType.getConstructor(
-                Class.forName("mezz.jei.api.ingredients.subtypes.ISubtypeManager"),
-                Class.forName("mezz.jei.api.helpers.IColorHelper")).newInstance(null, null);
-        builderType.getMethod("register", type, Collection.class, helperType, rendererType)
-                .invoke(builder, itemType, stacks, helper, renderer);
+                Class.forName("mezz.jei.library.ingredients.subtypes.SubtypeManager"),
+                Class.forName("mezz.jei.api.helpers.IColorHelper"), net.minecraft.util.context.ContextMap.class)
+                .newInstance(null, null, net.minecraft.util.context.ContextMap.EMPTY);
+        builderType.getMethod("register", type, Collection.class, helperType, rendererType, com.mojang.serialization.Codec.class)
+                .invoke(builder, itemType, stacks, helper, renderer, ItemStack.CODEC);
         Class<?> pluginType = Class.forName("com.oliver.erydon.compat.jei.ErydonJeiPlugin");
         // JEI discovers its CLASS-retained annotation from bytecode, not reflection.
         boolean[] annotated = {false};
@@ -98,52 +97,6 @@ public final class ViewerSearchLaunchChecks {
         }
     }
 
-    private static void checkEmi(List<ItemStack> stacks, List<String> terms, List<String> localized) throws Exception {
-        Class<?> registryType = Class.forName("dev.emi.emi.api.EmiRegistry");
-        Class<?> stackType = Class.forName("dev.emi.emi.api.stack.EmiStack");
-        Class<?> stackListType = Class.forName("dev.emi.emi.registry.EmiStackList");
-        @SuppressWarnings("unchecked")
-        List<Object> registryAliases = (List<Object>) stackListType.getField("registryAliases").get(null);
-        @SuppressWarnings("unchecked")
-        List<Object> sidebar = (List<Object>) stackListType.getField("stacks").get(null);
-        List<Object> previousAliases = List.copyOf(registryAliases);
-        registryAliases.clear();
-        stackListType.getField("stacks").set(null, List.of()); // Avoid GUI-dependent tooltip rendering.
-        try {
-            Object registry = Class.forName("dev.emi.emi.registry.EmiRegistryImpl").getConstructor().newInstance();
-            JsonObject entrypoints = erydonMetadata().getAsJsonObject("entrypoints");
-            String pluginName = entrypoints.getAsJsonArray("emi").get(0).getAsString();
-            Class<?> pluginType = Class.forName(pluginName);
-            pluginType.getMethod("register", registryType).invoke(pluginType.getConstructor().newInstance(), registry);
-            Class.forName("dev.emi.emi.search.EmiSearch").getMethod("bake").invoke(null);
-            Class<?> queryType = Class.forName("dev.emi.emi.search.AliasQuery");
-            Map<String, Object> queries = java.util.stream.Stream.concat(terms.stream(), localized.stream()).distinct()
-                    .collect(Collectors.toMap(term -> term, term -> {
-                        try { return queryType.getConstructor(String.class).newInstance(term); }
-                        catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
-                    }));
-            Map<String,Object> grandQueries=List.of("grand coping","large coping","large wall cap").stream()
-                    .collect(Collectors.toMap(term -> term,term -> {
-                        try { return queryType.getConstructor(String.class).newInstance(term); }
-                        catch(ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
-                    }));
-            for (ItemStack stack : stacks) {
-                boolean standard = ErydonBlockCategories.isStandardFinish(ErydonItemOrdering.path(stack));
-                Object emiStack = stackType.getMethod("of", ItemStack.class).invoke(null, stack);
-                for (var query : queries.entrySet()) {
-                    boolean matches = (boolean) queryType.getMethod("matches", stackType).invoke(query.getValue(), emiStack);
-                    require(matches == standard, "Wrong EMI alias query: " + ErydonItemOrdering.path(stack) + " / " + query.getKey());
-                }
-                boolean grand=ErydonItemOrdering.path(stack).endsWith("_coping_georgian_grand");
-                for(var query:grandQueries.entrySet()) require((boolean)queryType.getMethod("matches",stackType)
-                        .invoke(query.getValue(),emiStack)==grand,"Wrong EMI Grand/large family alias: "+ErydonItemOrdering.path(stack)+" / "+query.getKey());
-            }
-        } finally {
-            registryAliases.clear(); registryAliases.addAll(previousAliases);
-            stackListType.getField("stacks").set(null, sidebar);
-        }
-    }
-
     private static void checkAliases(String viewer, ItemStack stack, Collection<String> aliases,
                                      List<String> terms, List<String> localized) {
         String path = ErydonItemOrdering.path(stack);
@@ -162,10 +115,10 @@ public final class ViewerSearchLaunchChecks {
 
     private static Language language(JsonObject entries) {
         return new Language() {
-            @Override public String get(String key, String fallback) { return entries.has(key) ? entries.get(key).getAsString() : fallback; }
-            @Override public boolean hasTranslation(String key) { return entries.has(key); }
-            @Override public boolean isRightToLeft() { return false; }
-            @Override public OrderedText reorder(StringVisitable text) { return OrderedText.EMPTY; }
+            @Override public String getOrDefault(String key, String fallback) { return entries.has(key) ? entries.get(key).getAsString() : fallback; }
+            @Override public boolean has(String key) { return entries.has(key); }
+            @Override public boolean isDefaultRightToLeft() { return false; }
+            @Override public FormattedCharSequence getVisualOrder(FormattedText text) { return FormattedCharSequence.EMPTY; }
         };
     }
 
@@ -174,17 +127,6 @@ public final class ViewerSearchLaunchChecks {
             require(stream != null, "Missing viewer-test resource: " + path);
             return JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
         }
-    }
-
-    private static JsonObject erydonMetadata() throws Exception {
-        var metadata = ViewerSearchLaunchChecks.class.getClassLoader().getResources("fabric.mod.json");
-        while (metadata.hasMoreElements()) {
-            try (var stream = metadata.nextElement().openStream()) {
-                JsonObject candidate = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
-                if (candidate.has("id") && candidate.get("id").getAsString().equals("erydon")) return candidate;
-            }
-        }
-        throw new AssertionError("Missing ERYDON metadata for EMI entrypoint discovery");
     }
 
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

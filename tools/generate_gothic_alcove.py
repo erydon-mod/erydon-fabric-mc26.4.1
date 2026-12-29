@@ -382,6 +382,10 @@ def _language_updates(
 
 
 def _contains_identifier(text: str, identifier: str) -> bool:
+    # Most properties belong to unrelated families. Only check token boundaries
+    # when this exact ID occurs in the text.
+    if identifier not in text:
+        return False
     return re.search(
         rf"(?<![a-z0-9_]){re.escape(identifier)}(?![a-z0-9_])",
         text,

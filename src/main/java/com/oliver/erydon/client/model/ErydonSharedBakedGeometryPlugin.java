@@ -3,30 +3,22 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.client.profile.ErydonSharedGeometryMetrics;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
-import net.fabricmc.fabric.api.renderer.v1.Renderer;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
-import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MeshBuilder;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.model.ModelHelper;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableMesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.model.ModelHelper;
 import net.fabricmc.fabric.api.util.TriState;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BasicBakedModel;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -43,20 +35,19 @@ import java.util.function.Supplier;
  */
 public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin {
     @Override
-    public void onInitializeModelLoader(Context context) {
+    public void initialize(Context context) {
         if (!ErydonRawModelLoadingPlugin.sharedGeometryEnabled()) {
             return;
         }
 
         Pool pool = new Pool();
-        context.modifyModelAfterBake().register((model, bakeContext) -> {
-            Identifier id = bakeContext.resourceId();
+        ModelParts.modify(context, (id, model, baker) -> {
             String family = family(id, model);
             if (family == null) {
                 return model;
             }
             try {
-                BakedModel pooled = pool.materialize(family, id, model);
+                ErydonModel pooled = pool.materialize(family, id, model);
                 return pooled == null ? model : pooled;
             } catch (RuntimeException exception) {
                 if (ErydonSharedGeometryMetrics.isEnabled()) {
@@ -73,11 +64,11 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
         });
     }
 
-    private static String family(Identifier id, BakedModel model) {
+    private static String family(Identifier id, ErydonModel model) {
         if (id == null
                 || !Erydon.MOD_ID.equals(id.getNamespace())
                 || model instanceof SharedGeometryChildModel
-                || !(model instanceof BasicBakedModel)
+                || !(model instanceof SimpleBakedModel || model instanceof ErydonModel.Native)
                 || !model.isVanillaAdapter()) {
             return null;
         }
@@ -153,7 +144,7 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
     private static final class Pool {
         private final Map<GeometryKey, SharedGeometry> geometries = new LinkedHashMap<>();
 
-        private BakedModel materialize(String family, Identifier id, BakedModel source) {
+        private ErydonModel materialize(String family, Identifier id, ErydonModel source) {
             long started = System.nanoTime();
             Candidate candidate = Candidate.capture(family, source);
             if (candidate == null) {
@@ -190,17 +181,17 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
     private record Candidate(GeometryKey key,
                              List<QuadTemplate> templates,
                              MaterialBinding binding) {
-        private static Candidate capture(String family, BakedModel model) {
+        private static Candidate capture(String family, ErydonModel model) {
             List<QuadTemplate> templates = new ArrayList<>();
             Map<Identifier, Integer> slotBySprite = new LinkedHashMap<>();
-            List<Sprite> sprites = new ArrayList<>();
+            List<TextureAtlasSprite> sprites = new ArrayList<>();
 
             for (int faceIndex = 0; faceIndex <= ModelHelper.NULL_FACE_ID; faceIndex++) {
                 Direction cullFace = ModelHelper.faceFromIndex(faceIndex);
-                List<BakedQuad> quads = model.getQuads(null, cullFace, Random.create(0L));
-                for (BakedQuad quad : quads) {
-                    Sprite sprite = quad.getSprite();
-                    Identifier spriteId = sprite.getContents().getId();
+                List<GeometryQuad> quads = model.getQuads(null, cullFace, RandomSource.create(0L));
+                for (GeometryQuad quad : quads) {
+                    TextureAtlasSprite sprite = quad.getSprite();
+                    Identifier spriteId = sprite.contents().name();
                     Integer slot = slotBySprite.get(spriteId);
                     if (slot == null) {
                         slot = sprites.size();
@@ -220,7 +211,7 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
 
             MaterialBinding binding = new MaterialBinding(
                     List.copyOf(sprites),
-                    model.getParticleSprite()
+                    model.getParticleIcon()
             );
             return new Candidate(
                     new GeometryKey(family, model.useAmbientOcclusion(), List.copyOf(templates)),
@@ -243,25 +234,21 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
                                              List<QuadTemplate> templates,
                                              MaterialBinding binding) {
             long started = System.nanoTime();
-            Renderer renderer = RendererAccess.INSTANCE.getRenderer();
+            Renderer renderer = Renderer.get();
             if (renderer == null) {
                 throw new IllegalStateException("No Fabric Renderer API implementation is active");
             }
             RenderMaterial material = key.ambientOcclusion
-                    ? renderer.materialFinder().clear().find()
-                    : renderer.materialFinder().clear().ambientOcclusion(TriState.FALSE).find();
-            MeshBuilder builder = renderer.meshBuilder();
-            QuadEmitter emitter = builder.getEmitter();
+                    ? new MaterialFinder().clear().find()
+                    : new MaterialFinder().clear().ambientOcclusion(TriState.FALSE).find();
+            MutableMesh builder = renderer.mutableMesh();
+            QuadEmitter emitter = builder.emitter();
             for (QuadTemplate template : templates) {
-                emitter.fromVanilla(
-                        template.normalizedQuad(binding.sprites.get(template.spriteSlot)),
-                        material,
-                        template.cullFace
-                );
+                material.apply(emitter.fromBakedQuad(template.normalizedQuad(binding.sprites.get(template.spriteSlot)).baked()).cullFace(template.cullFace));
                 emitter.tag(template.spriteSlot);
                 emitter.emit();
             }
-            Mesh mesh = builder.build();
+            Mesh mesh = builder.immutableCopy();
             if (ErydonSharedGeometryMetrics.isEnabled()) {
                 ErydonSharedGeometryMetrics.sharedGeometryCreated(
                         mesh, key.stableValue(), templates.size(), System.nanoTime() - started);
@@ -270,8 +257,8 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
             return new SharedGeometry(mesh, List.copyOf(templates));
         }
 
-        private List<BakedQuad> boundQuads(MaterialBinding binding, Direction face) {
-            List<BakedQuad> result = new ArrayList<>();
+        private List<GeometryQuad> boundQuads(MaterialBinding binding, Direction face) {
+            List<GeometryQuad> result = new ArrayList<>();
             for (QuadTemplate template : templates) {
                 if (template.cullFace == face) {
                     result.add(template.boundQuad(binding.sprites.get(template.spriteSlot)));
@@ -281,7 +268,7 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
         }
     }
 
-    private static final class SharedModel implements BakedModel, SharedGeometryChildModel {
+    private static final class SharedModel implements ErydonModel, SharedGeometryChildModel {
         private final SharedGeometry geometry;
         private final MaterialBinding binding;
         private final SlotTransform transform;
@@ -289,18 +276,18 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
         private final boolean depth;
         private final boolean sideLit;
         private final boolean builtin;
-        private final ModelTransformation transformation;
-        private final ModelOverrideList overrides;
+        private final ItemTransforms transformation;
+        private final ItemOverrides overrides;
 
-        private SharedModel(SharedGeometry geometry, MaterialBinding binding, BakedModel source) {
+        private SharedModel(SharedGeometry geometry, MaterialBinding binding, ErydonModel source) {
             this.geometry = geometry;
             this.binding = binding;
             this.transform = new SlotTransform(binding.sprites);
             this.ambientOcclusion = source.useAmbientOcclusion();
-            this.depth = source.hasDepth();
-            this.sideLit = source.isSideLit();
-            this.builtin = source.isBuiltin();
-            this.transformation = source.getTransformation();
+            this.depth = source.isGui3d();
+            this.sideLit = source.usesBlockLight();
+            this.builtin = source.isCustomRenderer();
+            this.transformation = source.getTransform();
             this.overrides = source.getOverrides();
         }
 
@@ -321,56 +308,56 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
         }
 
         @Override
-        public void emitBlockQuads(BlockRenderView view,
+        public void emitBlockQuads(BlockAndTintGetter view,
                                    BlockState state,
                                    BlockPos pos,
-                                   Supplier<Random> randomSupplier,
+                                   Supplier<RandomSource> randomSupplier,
                                    RenderContext context) {
             emitSharedGeometry(context);
         }
 
         @Override
         public void emitItemQuads(ItemStack stack,
-                                  Supplier<Random> randomSupplier,
+                                  Supplier<RandomSource> randomSupplier,
                                   RenderContext context) {
             emitSharedGeometry(context);
         }
 
         @Override
-        public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+        public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
             return geometry.boundQuads(binding, face);
         }
 
         @Override public boolean useAmbientOcclusion() { return ambientOcclusion; }
-        @Override public boolean hasDepth() { return depth; }
-        @Override public boolean isSideLit() { return sideLit; }
-        @Override public boolean isBuiltin() { return builtin; }
-        @Override public Sprite getParticleSprite() { return binding.particle; }
-        @Override public ModelTransformation getTransformation() { return transformation; }
-        @Override public ModelOverrideList getOverrides() { return overrides; }
+        @Override public boolean isGui3d() { return depth; }
+        @Override public boolean usesBlockLight() { return sideLit; }
+        @Override public boolean isCustomRenderer() { return builtin; }
+        @Override public TextureAtlasSprite getParticleIcon() { return binding.particle; }
+        @Override public ItemTransforms getTransform() { return transformation; }
+        @Override public ItemOverrides getOverrides() { return overrides; }
     }
 
-    private record SlotTransform(List<Sprite> sprites) implements RenderContext.QuadTransform {
+    private record SlotTransform(List<TextureAtlasSprite> sprites) implements RenderContext.QuadTransform {
         @Override
         public boolean transform(MutableQuadView quad) {
             int slot = quad.tag();
             if (slot < 0 || slot >= sprites.size()) {
                 return false;
             }
-            quad.spriteBake(sprites.get(slot), MutableQuadView.BAKE_NORMALIZED);
+            quad.materialBake(new net.minecraft.client.resources.model.sprite.Material.Baked(sprites.get(slot), false), MutableQuadView.BAKE_NORMALIZED);
             return true;
         }
     }
 
-    private record MaterialBinding(List<Sprite> sprites,
-                                   Sprite particle) {
+    private record MaterialBinding(List<TextureAtlasSprite> sprites,
+                                   TextureAtlasSprite particle) {
         private String stableValue() {
             StringBuilder value = new StringBuilder("particle=")
-                    .append(particle.getContents().getId())
+                    .append(particle.contents().name())
                     .append(";sprites=");
             for (int index = 0; index < sprites.size(); index++) {
                 if (index > 0) value.append(',');
-                value.append(sprites.get(index).getContents().getId());
+                value.append(sprites.get(index).contents().name());
             }
             return value.toString();
         }
@@ -437,37 +424,37 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
                     + Objects.hash(colorIndex, face, cullFace, shade, spriteSlot);
         }
 
-        private static QuadTemplate capture(BakedQuad quad,
+        private static QuadTemplate capture(GeometryQuad quad,
                                             Direction cullFace,
                                             int spriteSlot,
-                                            Sprite sprite) {
-            int[] original = quad.getVertexData();
+                                            TextureAtlasSprite sprite) {
+            int[] original = quad.getVertices();
             int[] normalized = original.clone();
             for (int vertex = 0; vertex < 4; vertex++) {
-                int offset = vertex * 8;
-                float atlasU = Float.intBitsToFloat(original[offset + 4]);
-                float atlasV = Float.intBitsToFloat(original[offset + 5]);
+                int relative = vertex * 8;
+                float atlasU = Float.intBitsToFloat(original[relative + 4]);
+                float atlasV = Float.intBitsToFloat(original[relative + 5]);
                 float normalizedU = exactNormalized(atlasU, sprite, true);
                 float normalizedV = exactNormalized(atlasV, sprite, false);
                 if (!Float.isFinite(normalizedU) || !Float.isFinite(normalizedV)) {
                     return null;
                 }
-                normalized[offset + 4] = Float.floatToRawIntBits(normalizedU);
-                normalized[offset + 5] = Float.floatToRawIntBits(normalizedV);
+                normalized[relative + 4] = Float.floatToRawIntBits(normalizedU);
+                normalized[relative + 5] = Float.floatToRawIntBits(normalizedV);
             }
             QuadTemplate template = new QuadTemplate(
                     normalized,
-                    quad.getColorIndex(),
-                    quad.getFace(),
+                    quad.getTintIndex(),
+                    quad.direction(),
                     cullFace,
-                    quad.hasShade(),
+                    quad.isShade(),
                     spriteSlot
             );
             return Arrays.equals(original, template.boundData(sprite)) ? template : null;
         }
 
-        private static float exactNormalized(float atlas, Sprite sprite, boolean uAxis) {
-            float frame = uAxis ? sprite.getFrameFromU(atlas) * 16.0F : sprite.getFrameFromV(atlas) * 16.0F;
+        private static float exactNormalized(float atlas, TextureAtlasSprite sprite, boolean uAxis) {
+            float frame = uAxis ? ModelParts.localU(sprite, atlas) * 16.0F : ModelParts.localV(sprite, atlas) * 16.0F;
             for (double scale : ROUNDING_SCALES) {
                 float rounded = (float) (Math.rint(frame * scale) / scale);
                 float normalized = rounded / 16.0F;
@@ -493,33 +480,33 @@ public final class ErydonSharedBakedGeometryPlugin implements ModelLoadingPlugin
 
         private static boolean sameAtlas(float expected,
                                          float normalized,
-                                         Sprite sprite,
+                                         TextureAtlasSprite sprite,
                                          boolean uAxis) {
             float actual = uAxis
-                    ? sprite.getFrameU((normalized * 16.0F) / 16.0F)
-                    : sprite.getFrameV((normalized * 16.0F) / 16.0F);
+                    ? sprite.getU((normalized * 16.0F) / 16.0F)
+                    : sprite.getV((normalized * 16.0F) / 16.0F);
             return Float.floatToRawIntBits(expected) == Float.floatToRawIntBits(actual);
         }
 
-        private int[] boundData(Sprite sprite) {
+        private int[] boundData(TextureAtlasSprite sprite) {
             int[] bound = normalizedData.clone();
             for (int vertex = 0; vertex < 4; vertex++) {
-                int offset = vertex * 8;
-                float normalizedU = Float.intBitsToFloat(bound[offset + 4]);
-                float normalizedV = Float.intBitsToFloat(bound[offset + 5]);
-                bound[offset + 4] = Float.floatToRawIntBits(sprite.getFrameU((normalizedU * 16.0F) / 16.0F));
-                bound[offset + 5] = Float.floatToRawIntBits(sprite.getFrameV((normalizedV * 16.0F) / 16.0F));
+                int relative = vertex * 8;
+                float normalizedU = Float.intBitsToFloat(bound[relative + 4]);
+                float normalizedV = Float.intBitsToFloat(bound[relative + 5]);
+                bound[relative + 4] = Float.floatToRawIntBits(sprite.getU((normalizedU * 16.0F) / 16.0F));
+                bound[relative + 5] = Float.floatToRawIntBits(sprite.getV((normalizedV * 16.0F) / 16.0F));
             }
             return bound;
         }
 
-        private BakedQuad normalizedQuad(Sprite sprite) {
-            return new BakedQuad(
+        private GeometryQuad normalizedQuad(TextureAtlasSprite sprite) {
+            return new GeometryQuad(
                     normalizedData.clone(), colorIndex, face, sprite, shade);
         }
 
-        private BakedQuad boundQuad(Sprite sprite) {
-            return new BakedQuad(boundData(sprite), colorIndex, face, sprite, shade);
+        private GeometryQuad boundQuad(TextureAtlasSprite sprite) {
+            return new GeometryQuad(boundData(sprite), colorIndex, face, sprite, shade);
         }
 
         @Override

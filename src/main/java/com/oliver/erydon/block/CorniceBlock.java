@@ -2,29 +2,28 @@ package com.oliver.erydon.block;
 
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.HorizontalFacingBlock;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
-import net.minecraft.world.WorldView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
 
 import java.util.ArrayDeque;
 import java.util.EnumSet;
@@ -32,16 +31,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuildableBlock {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends CorniceBlock> getCodec() {
-        return createCodec(CorniceBlock::new);
-    }
+public class CorniceBlock extends HorizontalDirectionalBlock implements ClusterRebuildableBlock {
 
 
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final EnumProperty<CorniceShape> SHAPE =
-            EnumProperty.of("shape", CorniceShape.class);
+            EnumProperty.create("shape", CorniceShape.class);
 
     private enum CorniceProfile {
         MODERN,
@@ -163,15 +158,15 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
     private static final VoxelShape[] GOTHIC_OUTER_SHAPES = orientedShapes(Direction.EAST, createShape(GOTHIC_OUTER_BOXES));
 
     private static VoxelShape createShape(double[][] boxes) {
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
         for (double[] box : boxes) {
-            shape = VoxelShapes.combine(
+            shape = Shapes.joinUnoptimized(
                     shape,
-                    Block.createCuboidShape(box[0], box[1], box[2], box[3], box[4], box[5]),
-                    BooleanBiFunction.OR
+                    Block.box(box[0], box[1], box[2], box[3], box[4], box[5]),
+                    BooleanOp.OR
             );
         }
-        return shape.simplify();
+        return shape.optimize();
     }
 
     private static VoxelShape[] orientedShapes(Direction baseFacing, VoxelShape baseShape) {
@@ -181,37 +176,37 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         for (int step = 1; step < 4; step++) {
             int previousIndex = (baseIndex + step - 1) % 4;
             int currentIndex = (baseIndex + step) % 4;
-            shapes[currentIndex] = rotateYClockwise(shapes[previousIndex]);
+            shapes[currentIndex] = getClockWise(shapes[previousIndex]);
         }
         return shapes;
     }
 
     private static VoxelShape[] innerShapes(VoxelShape[] runShapes) {
         VoxelShape[] shapes = new VoxelShape[4];
-        for (Direction facing : Direction.Type.HORIZONTAL) {
-            shapes[facingIndex(facing)] = VoxelShapes.combine(
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            shapes[facingIndex(facing)] = Shapes.joinUnoptimized(
                     runShape(runShapes, facing),
-                    runShape(runShapes, facing.rotateYCounterclockwise()),
-                    BooleanBiFunction.OR
-            ).simplify();
+                    runShape(runShapes, facing.getCounterClockWise()),
+                    BooleanOp.OR
+            ).optimize();
         }
         return shapes;
     }
 
-    private static VoxelShape rotateYClockwise(VoxelShape shape) {
-        final VoxelShape[] acc = new VoxelShape[] {VoxelShapes.empty()};
-        shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
+    private static VoxelShape getClockWise(VoxelShape shape) {
+        final VoxelShape[] acc = new VoxelShape[] {Shapes.empty()};
+        shape.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
             double nextMinX = 1.0D - maxZ;
             double nextMaxX = 1.0D - minZ;
             double nextMinZ = minX;
             double nextMaxZ = maxX;
-            acc[0] = VoxelShapes.combine(
+            acc[0] = Shapes.joinUnoptimized(
                     acc[0],
-                    VoxelShapes.cuboid(nextMinX, minY, nextMinZ, nextMaxX, maxY, nextMaxZ),
-                    BooleanBiFunction.OR
+                    Shapes.create(nextMinX, minY, nextMinZ, nextMaxX, maxY, nextMaxZ),
+                    BooleanOp.OR
             );
         });
-        return acc[0].simplify();
+        return acc[0].optimize();
     }
 
     private static int facingIndex(Direction facing) {
@@ -230,7 +225,7 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
 
     private static CorniceProfile resolveProfile(BlockState state) {
         String path = ErydonIdMigration.legacyResourcePath(
-                Registries.BLOCK.getId(state.getBlock()).getPath());
+                BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
         if (path.contains("_cornice_georgian")) {
             return CorniceProfile.GEORGIAN;
         }
@@ -274,81 +269,76 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         };
     }
 
-    public CorniceBlock(Settings settings) {
-        super(settings.nonOpaque().dynamicBounds());
-        this.setDefaultState(this.stateManager.getDefaultState()
-                .with(FACING, Direction.NORTH)
-                .with(SHAPE, CorniceShape.STRAIGHT));
+    public CorniceBlock(Properties properties) {
+        super(properties.noOcclusion().dynamicShape());
+        this.registerDefaultState(this.stateDefinition.any()
+                .setValue(FACING, Direction.NORTH)
+                .setValue(SHAPE, CorniceShape.STRAIGHT));
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, SHAPE);
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        if (state.get(SHAPE).isAngled()) return CorniceSlopePlacement.mirror(state, mirror);
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        if (state.getValue(SHAPE).isAngled()) return CorniceSlopePlacement.mirror(state, mirror);
         EnumSet<Direction> mirroredWalls = EnumSet.noneOf(Direction.class);
         for (Direction wall : coveredWalls(state)) {
             mirroredWalls.add(mirrorWall(wall, mirror));
         }
 
-        return state.with(FACING, facingFromWalls(mirroredWalls));
+        return state.setValue(FACING, facingFromWalls(mirroredWalls));
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
         Direction preferredWall = getPreferredWall(ctx);
         CorniceShape requested = ctx instanceof com.oliver.erydon.item.CorniceItem.Placement placement ? placement.fittedShape() : null;
-        BlockState angled = CorniceSlopePlacement.resolve(this.getDefaultState(), ctx.getWorld(), ctx.getBlockPos(), preferredWall, requested);
+        BlockState angled = CorniceSlopePlacement.resolve(this.defaultBlockState(), ctx.getLevel(), ctx.getClickedPos(), preferredWall, requested);
         if (angled != null) return angled;
         // A clicked hypotenuse cannot fall back to another attachment after duplicate rejection.
-        if (CorniceSlopePlacement.shapeFor(ctx.getWorld().getBlockState(ctx.getBlockPos().offset(preferredWall)),
+        if (CorniceSlopePlacement.shapeFor(ctx.getLevel().getBlockState(ctx.getClickedPos().relative(preferredWall)),
                 preferredWall.getOpposite()) != null) return null;
         BlockState resolved = this.resolveState(
-                this.getDefaultState().with(FACING, preferredWall),
-                ctx.getWorld(),
-                ctx.getBlockPos(),
+                this.defaultBlockState().setValue(FACING, preferredWall),
+                ctx.getLevel(),
+                ctx.getClickedPos(),
                 preferredWall
         );
 
-        return resolved.canPlaceAt(ctx.getWorld(), ctx.getBlockPos()) ? resolved : null;
+        return resolved.canSurvive(ctx.getLevel(), ctx.getClickedPos()) ? resolved : null;
     }
 
     @Override
-    public boolean canPlaceAt(BlockState state, WorldView world, BlockPos pos) {
+    public boolean canSurvive(BlockState state, LevelReader world, BlockPos pos) {
         return this.hasAttachment(state, world, pos);
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(
-            BlockState state,
-            Direction direction,
-            BlockState neighborState,
-            WorldAccess world,
-            BlockPos pos,
-            BlockPos neighborPos
-    ) {
-        BlockState resolved = this.resolveState(state, world, pos, state.get(FACING));
-        if (state.get(SHAPE).isAngled() && direction.getAxis().isHorizontal()
-                && world instanceof World live && !live.isClient) {
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        BlockState resolved = this.resolveState(state, world, pos, state.getValue(FACING));
+        if (state.getValue(SHAPE).isAngled() && direction.getAxis().isHorizontal()
+                && world instanceof Level live && !live.isClientSide()) {
             // A full return wall can change both live arms while leaving the
             // saved slope pose untouched. Its reciprocal peers must redraw too.
             redrawNearbyCornices(live, pos);
         }
-        return resolved.canPlaceAt(world, pos) ? resolved : net.minecraft.block.Blocks.AIR.getDefaultState();
+        return resolved.canSurvive(world, pos) ? resolved : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
     }
 
     @Override
-    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
-        super.onBlockAdded(state, world, pos, oldState, notify);
-        if (world.isClient || state.getBlock() == oldState.getBlock()) {
+    public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
+        super.onPlace(state, world, pos, oldState, notify);
+        if (world.isClientSide() || state.getBlock() == oldState.getBlock()) {
             return;
         }
 
@@ -357,10 +347,11 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
         // Conversion publishes its entity payload after setBlockState returns.
         // Refreshing now would expose an empty carrier to dependent outer corners.
-        if (!world.isClient && !(newState.getBlock() instanceof CorniceAssemblyBlock)) {
+        if (!world.isClientSide() && !(newState.getBlock() instanceof CorniceAssemblyBlock)) {
             if (newState.getBlock() instanceof CorniceBlock) {
                 refreshCorniceAt(world, pos);
             }
@@ -369,11 +360,11 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
             }
         }
 
-        super.onStateReplaced(state, world, pos, newState, moved);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 
-    BlockState resolveState(BlockState state, BlockView world, BlockPos pos, Direction preferredWall) {
-        if (state.get(SHAPE).isAngled()) return state;
+    BlockState resolveState(BlockState state, BlockGetter world, BlockPos pos, Direction preferredWall) {
+        if (state.getValue(SHAPE).isAngled()) return state;
         boolean northWall = isWall(world, pos, Direction.NORTH);
         boolean eastWall = isWall(world, pos, Direction.EAST);
         boolean southWall = isWall(world, pos, Direction.SOUTH);
@@ -383,34 +374,34 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         // ordinary straight runs keep their existing constant-cost update path.
         int continuedWalls = 0;
         if ((northWall || southWall) && (eastWall || westWall)) {
-            for (Direction wall : Direction.Type.HORIZONTAL) {
+            for (Direction wall : Direction.Plane.HORIZONTAL) {
                 if (hasWall(wall, northWall, eastWall, southWall, westWall)
-                        && (hasRealCorniceRun(world, pos.offset(wall.rotateYClockwise()), wall)
-                        || hasRealCorniceRun(world, pos.offset(wall.rotateYCounterclockwise()), wall))) {
+                        && (hasRealCorniceRun(world, pos.relative(wall.getClockWise()), wall)
+                        || hasRealCorniceRun(world, pos.relative(wall.getCounterClockWise()), wall))) {
                     continuedWalls |= wallBit(wall);
                 }
             }
         }
 
         if (northWall && westWall && continuesOn(continuedWalls, Direction.NORTH, Direction.WEST)) {
-            return state.with(FACING, Direction.NORTH).with(SHAPE, CorniceShape.INNER_CORNER);
+            return state.setValue(FACING, Direction.NORTH).setValue(SHAPE, CorniceShape.INNER_CORNER);
         }
 
         if (northWall && eastWall && continuesOn(continuedWalls, Direction.NORTH, Direction.EAST)) {
-            return state.with(FACING, Direction.EAST).with(SHAPE, CorniceShape.INNER_CORNER);
+            return state.setValue(FACING, Direction.EAST).setValue(SHAPE, CorniceShape.INNER_CORNER);
         }
 
         if (eastWall && southWall && continuesOn(continuedWalls, Direction.EAST, Direction.SOUTH)) {
-            return state.with(FACING, Direction.SOUTH).with(SHAPE, CorniceShape.INNER_CORNER);
+            return state.setValue(FACING, Direction.SOUTH).setValue(SHAPE, CorniceShape.INNER_CORNER);
         }
 
         if (southWall && westWall && continuesOn(continuedWalls, Direction.SOUTH, Direction.WEST)) {
-            return state.with(FACING, Direction.WEST).with(SHAPE, CorniceShape.INNER_CORNER);
+            return state.setValue(FACING, Direction.WEST).setValue(SHAPE, CorniceShape.INNER_CORNER);
         }
 
         Direction outerFacing = this.resolveOuterFacing(world, pos, northWall, eastWall, southWall, westWall);
         if (outerFacing != null) {
-            return state.with(FACING, outerFacing).with(SHAPE, CorniceShape.OUTER_CORNER);
+            return state.setValue(FACING, outerFacing).setValue(SHAPE, CorniceShape.OUTER_CORNER);
         }
 
         if (continuedWalls != 0) {
@@ -421,8 +412,8 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
                     (continuedWalls & wallBit(Direction.EAST)) != 0,
                     (continuedWalls & wallBit(Direction.SOUTH)) != 0,
                     (continuedWalls & wallBit(Direction.WEST)) != 0,
-                    preferredWall, state.get(FACING));
-            return state.with(FACING, remaining).with(SHAPE, CorniceShape.STRAIGHT);
+                    preferredWall, state.getValue(FACING));
+            return state.setValue(FACING, remaining).setValue(SHAPE, CorniceShape.STRAIGHT);
         }
 
         Direction straightFacing = resolveStraightFacing(
@@ -431,22 +422,22 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
                 southWall,
                 westWall,
                 preferredWall,
-                state.get(FACING)
+                state.getValue(FACING)
         );
 
-        return state.with(FACING, straightFacing).with(SHAPE, CorniceShape.STRAIGHT);
+        return state.setValue(FACING, straightFacing).setValue(SHAPE, CorniceShape.STRAIGHT);
     }
 
-    private static int wallBit(Direction wall) { return 1 << wall.getHorizontal(); }
+    private static int wallBit(Direction wall) { return 1 << wall.get2DDataValue(); }
 
     private static boolean continuesOn(int mask, Direction first, Direction second) {
         int required = wallBit(first) | wallBit(second);
         return (mask & required) == required;
     }
 
-    private boolean hasRealCorniceRun(BlockView world, BlockPos pos, Direction wall) {
+    private boolean hasRealCorniceRun(BlockGetter world, BlockPos pos, Direction wall) {
         BlockState owner = world.getBlockState(pos);
-        if (owner.isOf(this)) return coversWall(owner, wall);
+        if (owner.is(this)) return coversWall(owner, wall);
         if (owner.getBlock() instanceof CorniceAssemblyBlock) {
             for (BlockState part : CorniceAssembly.contents(world, pos).cornices()) {
                 if (coversWall(part, wall)) return true;
@@ -455,7 +446,7 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         return false;
     }
 
-    private Direction resolveOuterFacing(BlockView world, BlockPos pos,
+    private Direction resolveOuterFacing(BlockGetter world, BlockPos pos,
                                          boolean northWall, boolean eastWall, boolean southWall, boolean westWall) {
         if (this.hasOuterCorner(world, pos, Direction.NORTH, Direction.EAST, northWall, eastWall)) {
             return Direction.EAST;
@@ -476,7 +467,7 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         return null;
     }
 
-    private boolean hasOuterCorner(BlockView world, BlockPos pos, Direction first, Direction second,
+    private boolean hasOuterCorner(BlockGetter world, BlockPos pos, Direction first, Direction second,
                                    boolean firstWall, boolean secondWall) {
         if (firstWall || secondWall) {
             return false;
@@ -486,13 +477,13 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
             return false;
         }
 
-        return this.hasCorniceRun(world, pos.offset(first), second)
-                && this.hasCorniceRun(world, pos.offset(second), first);
+        return this.hasCorniceRun(world, pos.relative(first), second)
+                && this.hasCorniceRun(world, pos.relative(second), first);
     }
 
-    private boolean hasCorniceRun(BlockView world, BlockPos pos, Direction wallDirection) {
+    private boolean hasCorniceRun(BlockGetter world, BlockPos pos, Direction wallDirection) {
         BlockState state = world.getBlockState(pos);
-        if (state.isOf(this)) {
+        if (state.is(this)) {
             return this.coversWall(state, wallDirection);
         }
         if (state.getBlock() instanceof CorniceAssemblyBlock) {
@@ -505,35 +496,35 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
     }
 
     private boolean coversWall(BlockState state, Direction wallDirection) {
-        if (!state.isOf(this)) {
+        if (!state.is(this)) {
             return false;
         }
 
-        Direction facing = state.get(FACING);
-        CorniceShape shape = state.get(SHAPE);
+        Direction facing = state.getValue(FACING);
+        CorniceShape shape = state.getValue(SHAPE);
         if (shape.isAngled()) return false;
 
         if (shape == CorniceShape.STRAIGHT) {
             return facing == wallDirection;
         }
 
-        return wallDirection == facing || wallDirection == facing.rotateYCounterclockwise();
+        return wallDirection == facing || wallDirection == facing.getCounterClockWise();
     }
 
-    private boolean hasAttachment(BlockState state, BlockView world, BlockPos pos) {
-        if (state.get(SHAPE).isAngled()) return CorniceSlopePlacement.attached(state, world, pos);
-        Direction facing = state.get(FACING);
-        CorniceShape shape = state.get(SHAPE);
+    private boolean hasAttachment(BlockState state, BlockGetter world, BlockPos pos) {
+        if (state.getValue(SHAPE).isAngled()) return CorniceSlopePlacement.attached(state, world, pos);
+        Direction facing = state.getValue(FACING);
+        CorniceShape shape = state.getValue(SHAPE);
 
         if (shape == CorniceShape.STRAIGHT) {
             return isWall(world, pos, facing);
         }
 
         if (shape == CorniceShape.INNER_CORNER) {
-            return isWall(world, pos, facing) && isWall(world, pos, facing.rotateYCounterclockwise());
+            return isWall(world, pos, facing) && isWall(world, pos, facing.getCounterClockWise());
         }
 
-        Direction first = facing.rotateYCounterclockwise();
+        Direction first = facing.getCounterClockWise();
         Direction second = facing;
         return this.hasOuterCorner(
                 world,
@@ -545,7 +536,7 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         );
     }
 
-    public boolean isSupported(BlockState state, BlockView world, BlockPos pos) {
+    public boolean isSupported(BlockState state, BlockGetter world, BlockPos pos) {
         return hasAttachment(state, world, pos);
     }
 
@@ -559,7 +550,7 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
             return fallbackWall;
         }
 
-        for (Direction direction : Direction.Type.HORIZONTAL) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
             if (hasWall(direction, northWall, eastWall, southWall, westWall)) {
                 return direction;
             }
@@ -578,40 +569,40 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         };
     }
 
-    private static Direction getPreferredWall(ItemPlacementContext ctx) {
-        Direction side = ctx.getSide();
+    private static Direction getPreferredWall(BlockPlaceContext ctx) {
+        Direction side = ctx.getClickedFace();
         if (side.getAxis().isHorizontal()) {
             return side.getOpposite();
         }
 
-        return ctx.getHorizontalPlayerFacing().getOpposite();
+        return ctx.getHorizontalDirection().getOpposite();
     }
 
-    private static boolean isWall(BlockView world, BlockPos pos, Direction direction) {
-        BlockPos wallPos = pos.offset(direction);
+    private static boolean isWall(BlockGetter world, BlockPos pos, Direction direction) {
+        BlockPos wallPos = pos.relative(direction);
         BlockState wallState = world.getBlockState(wallPos);
         if (CorniceAssembly.isOwner(wallState)) return false;
-        return wallState.isSideSolidFullSquare(world, wallPos, direction.getOpposite());
+        return wallState.isFaceSturdy(world, wallPos, direction.getOpposite());
     }
 
-    private static boolean hasFilledCorner(BlockView world, BlockPos pos, Direction first, Direction second) {
-        BlockPos cornerPos = pos.offset(first).offset(second);
+    private static boolean hasFilledCorner(BlockGetter world, BlockPos pos, Direction first, Direction second) {
+        BlockPos cornerPos = pos.relative(first).relative(second);
         BlockState cornerState = world.getBlockState(cornerPos);
         if (CorniceAssembly.isOwner(cornerState)) return false;
-        return cornerState.isSideSolidFullSquare(world, cornerPos, first.getOpposite())
-                && cornerState.isSideSolidFullSquare(world, cornerPos, second.getOpposite());
+        return cornerState.isFaceSturdy(world, cornerPos, first.getOpposite())
+                && cornerState.isFaceSturdy(world, cornerPos, second.getOpposite());
     }
 
     private static EnumSet<Direction> coveredWalls(BlockState state) {
-        EnumSet<Direction> walls = EnumSet.of(state.get(FACING));
-        if (state.get(SHAPE) != CorniceShape.STRAIGHT) {
-            walls.add(state.get(FACING).rotateYCounterclockwise());
+        EnumSet<Direction> walls = EnumSet.of(state.getValue(FACING));
+        if (state.getValue(SHAPE) != CorniceShape.STRAIGHT) {
+            walls.add(state.getValue(FACING).getCounterClockWise());
         }
         return walls;
     }
 
-    private static Direction mirrorWall(Direction wall, BlockMirror mirror) {
-        return mirror.apply(wall);
+    private static Direction mirrorWall(Direction wall, Mirror mirror) {
+        return mirror.mirror(wall);
     }
 
     private static Direction facingFromWalls(EnumSet<Direction> walls) {
@@ -634,9 +625,9 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this)) {
+        if (!seedState.is(this)) {
             return ClusterRecalcResult.none();
         }
 
@@ -651,9 +642,9 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
 
         for (BlockPos pos : component) {
             BlockState state = world.getBlockState(pos);
-            if (state.isOf(this) && !state.canPlaceAt(world, pos)) {
-                world.setBlockState(pos, net.minecraft.block.Blocks.AIR.getDefaultState(),
-                        ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+            if (state.is(this) && !state.canSurvive(world, pos)) {
+                world.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
+                        ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
             }
         }
 
@@ -663,9 +654,9 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         return new ClusterRecalcResult(component, true);
     }
 
-    private Set<BlockPos> collectPlanarComponent(WorldAccess world, BlockPos seed) {
+    private Set<BlockPos> collectPlanarComponent(LevelAccessor world, BlockPos seed) {
         Set<BlockPos> component = new LinkedHashSet<>();
-        if (!ClusterRecalcSafety.getBlockState(world, seed).isOf(this)) {
+        if (!ClusterRecalcSafety.getBlockState(world, seed).is(this)) {
             return component;
         }
 
@@ -680,7 +671,7 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
             BlockPos pos = queue.removeFirst();
             for (BlockPos neighbor : planarNeighbours(pos)) {
                 if (component.contains(neighbor)
-                        || !ClusterRecalcSafety.getBlockState(world, neighbor).isOf(this)) {
+                        || !ClusterRecalcSafety.getBlockState(world, neighbor).is(this)) {
                     continue;
                 }
                 if (!ClusterRecalcSafety.claim(neighbor)) {
@@ -707,63 +698,63 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         );
     }
 
-    private static void refreshNearbyCornices(WorldAccess world, BlockPos pos) {
+    private static void refreshNearbyCornices(LevelAccessor world, BlockPos pos) {
         for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
             if (x == 0 && z == 0) continue;
-            BlockPos neighbour = pos.add(x, 0, z);
+            BlockPos neighbour = pos.offset(x, 0, z);
             refreshCorniceAt(world, neighbour);
         }
-        if (world instanceof World live) redrawNearbyCornices(live, pos);
+        if (world instanceof Level live) redrawNearbyCornices(live, pos);
     }
 
-    public static void refreshAroundAssembly(World world, BlockPos pos) {
+    public static void refreshAroundAssembly(Level world, BlockPos pos) {
         refreshNearbyCornices(world, pos);
     }
 
-    private static void redrawNearbyCornices(World world, BlockPos pos) {
+    private static void redrawNearbyCornices(Level world, BlockPos pos) {
         // A source discovers an adjacent target within two cells, and the
         // target's own two-cell search can reject that source as ambiguous.
         for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
-            BlockPos owner = pos.add(x, 0, z);
+            BlockPos owner = pos.offset(x, 0, z);
             BlockState current = world.getBlockState(owner);
             if (CorniceAssembly.isOwner(current)) {
                 // Listener-only flags redraw remote owner chunks without
                 // invoking neighbour updates or altering their saved poses.
-                world.updateListeners(owner, current, current, Block.NOTIFY_LISTENERS);
+                world.sendBlockUpdated(owner, current, current, Block.UPDATE_CLIENTS);
             }
         }
     }
 
-    private static void refreshCorniceAt(WorldAccess world, BlockPos pos) {
+    private static void refreshCorniceAt(LevelAccessor world, BlockPos pos) {
         BlockState current = world.getBlockState(pos);
         if (!(current.getBlock() instanceof CorniceBlock cornice)) {
             return;
         }
 
-        BlockState resolved = cornice.resolveState(current, world, pos, current.get(FACING));
+        BlockState resolved = cornice.resolveState(current, world, pos, current.getValue(FACING));
         if (!resolved.equals(current)) {
-            world.setBlockState(pos, resolved, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+            world.setBlock(pos, resolved, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
         }
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        boolean lightingWorker = world instanceof ServerWorld serverWorld && !serverWorld.getServer().isOnThread();
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        boolean lightingWorker = world instanceof ServerLevel serverWorld && !serverWorld.getServer().isSameThread();
         List<CorniceConnections.Segment> components = lightingWorker
                 ? CorniceConnections.nativeComponents(state) : CorniceConnections.components(LoadedInteractionView.of(world), state, pos);
         return shapeForComponents(state, components);
     }
 
     @Override
-    public VoxelShape getSidesShape(BlockState state, BlockView world, BlockPos pos) {
+    public VoxelShape getBlockSupportShape(BlockState state, BlockGetter world, BlockPos pos) {
         // A neighbour checking for support may also be resolving its own joins.
         // Only the saved cornice geometry contributes to support faces.
         return shapeForComponents(state, CorniceConnections.nativeComponents(state));
     }
 
     private static VoxelShape shapeForComponents(BlockState state, List<CorniceConnections.Segment> components) {
-        Direction facing = state.get(FACING);
-        CorniceShape shape = state.get(SHAPE);
+        Direction facing = state.getValue(FACING);
+        CorniceShape shape = state.getValue(SHAPE);
         CorniceProfile profile = resolveProfile(state);
         if (shape.isAngled() || components.stream().anyMatch(component -> component.joinedStart() || component.joinedEnd())) {
             double[][] boxes = switch (profile) {
@@ -804,18 +795,18 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return getOutlineShape(state, world, pos, context);
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return getShape(state, world, pos, context);
     }
 
     /** Keep vanilla debris bounded while detailed outlines retain their fine moulding geometry. */
     public VoxelShape getBreakParticleShape(BlockState state) {
-        CorniceRun.Point centre = state.get(SHAPE).isAngled()
+        CorniceRun.Point centre = state.getValue(SHAPE).isAngled()
                 ? CorniceSlopePlacement.run(state).point(.5, .125) : new CorniceRun.Point(.5, .5);
-        return VoxelShapes.cuboid(centre.x() - .5, .25, centre.z() - .5, centre.x() + .5, 1, centre.z() + .5);
+        return Shapes.create(centre.x() - .5, .25, centre.z() - .5, centre.x() + .5, 1, centre.z() + .5);
     }
 
-    public enum CorniceShape implements StringIdentifiable {
+    public enum CorniceShape implements StringRepresentable {
         STRAIGHT("straight"),
         INNER_CORNER("inner_corner"),
         OUTER_CORNER("outer_corner"),
@@ -854,7 +845,7 @@ public class CorniceBlock extends HorizontalFacingBlock implements ClusterRebuil
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return this.name;
         }
 

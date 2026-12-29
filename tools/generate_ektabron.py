@@ -114,7 +114,7 @@ def resource_documents() -> dict[Path, str]:
         documents[RES / f"data/erydon/loot_table/blocks/{target}.json"] = json_text({
             "type": "minecraft:block",
             "pools": [{"rolls": 1, "entries": [{"type": "minecraft:item", "name": f"erydon:{target}"}],
-                       "conditions": [{"condition": "minecraft:survives_explosion"}]}],
+                       "condition": {"type": "minecraft:survives_explosion"}}],
         })
         # Unique native file survives an older pack replacing a_*_base.properties.
         # Tile identifiers still resolve to the active pack's authored material tiles.

@@ -1,16 +1,12 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -26,23 +22,25 @@ public final class CorniceOuterCornerLaunchChecks {
     public static void run() throws Exception {
         int cases = 0, samples = 0, oldMissing = 0;
         for (int resolution : new int[]{16, 32, 64}) {
-            try (var contents = new SpriteContents(Identifier.of("erydon", "block/glacium_block"),
-                    new SpriteDimensions(resolution, resolution), new NativeImage(resolution, resolution, false),
-                    ResourceMetadata.NONE)) {
-                Sprite sprite = new TestSprite(contents, resolution);
+            try (var contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "block/glacium_block"),
+                    new FrameSize(resolution, resolution), new NativeImage(resolution, resolution, false))) {
+                TextureAtlasSprite sprite = new TestSprite(contents, resolution);
                 for (String style : List.of("modern", "georgian", "guilloche", "gothic")) {
-                    List<BakedQuad> straight = bake(style, "straight", sprite);
-                    List<int[]> original = straight.stream().map(q -> q.getVertexData().clone()).toList();
-                    List<BakedQuad> old = bake(style, style.equals("modern") ? "outer" : "outer_corner", sprite);
+                    List<GeometryQuad> straight = bake(style, "straight", sprite);
+                    List<int[]> original = straight.stream().map(q -> q.getVertices().clone()).toList();
+                    // The guilloche reference keeps its original overhang at X=16.01367.
+                    // Elements 18 and 33 shift the four X-based UV charts inward by 0.01367
+                    // so vanilla can sample their transparency without clipping the profile.
+                    List<GeometryQuad> old = bake(style, style.equals("modern") ? "outer" : "outer_corner", sprite);
                     // The three classical outer masters use the existing -90 degree child rotation.
                     List<double[][]> oldPoints = old.stream().map(q -> rotate(points(q), style.equals("modern") ? 0 : 3)).toList();
-                    for (Direction facing : Direction.Type.HORIZONTAL) {
+                    for (Direction facing : Direction.Plane.HORIZONTAL) {
                         int turns = turns(facing);
-                        List<BakedQuad> actual = CorniceOuterCornerGeometry.outer(straight, facing);
-                        List<BakedQuad> first = CorniceOuterCornerGeometry.arm(straight, false, facing);
-                        List<BakedQuad> second = CorniceOuterCornerGeometry.arm(straight, true, facing);
+                        List<GeometryQuad> actual = CorniceOuterCornerGeometry.outer(straight, facing);
+                        List<GeometryQuad> first = CorniceOuterCornerGeometry.arm(straight, false, facing);
+                        List<GeometryQuad> second = CorniceOuterCornerGeometry.arm(straight, true, facing);
                         require(!first.isEmpty() && !second.isEmpty(), "Missing outer arm: " + style);
-                        for (int arm = 0; arm < 2; arm++) for (BakedQuad quad : arm == 0 ? first : second) {
+                        for (int arm = 0; arm < 2; arm++) for (GeometryQuad quad : arm == 0 ? first : second) {
                             double[][] p = rotate(points(quad), 4 - turns);
                             boolean cutFace = true;
                             for (double[] v : p) {
@@ -55,25 +53,36 @@ public final class CorniceOuterCornerLaunchChecks {
                             normals(quad);
                             for (int i = 0; i < 4; i++) {
                                 double u = value(quad, i, 4), v = value(quad, i, 5);
-                                require(u >= sprite.getMinU() - EPS && u <= sprite.getMaxU() + EPS
-                                                && v >= sprite.getMinV() - EPS && v <= sprite.getMaxV() + EPS,
+                                require(u >= sprite.getU0() - EPS && u <= sprite.getU1() + EPS
+                                                && v >= sprite.getV0() - EPS && v <= sprite.getV1() + EPS,
                                         "Corner escaped its actual atlas sprite: " + style);
                             }
-                            if (quad.getFace().getAxis() == Direction.Axis.Y && flat(quad)) {
+                            if (quad.direction().getAxis() == Direction.Axis.Y && flat(quad)) {
                                 boolean inCell = true;
                                 for (int i = 0; i < 4; i++) inCell &= value(quad, i, 0) >= 0 && value(quad, i, 0) <= 1
                                         && value(quad, i, 2) >= 0 && value(quad, i, 2) <= 1;
-                                if (inCell) for (int i = 0; i < 4; i++) {
-                                    double x = value(quad, i, 0), z = value(quad, i, 2);
-                                    require(Math.abs(value(quad, i, 4) - sprite.getFrameU((float) x)) < 1e-6
-                                                    && Math.abs(value(quad, i, 5) - sprite.getFrameV((float) (quad.getFace() == Direction.UP ? z : 1 - z))) < 1e-6,
-                                            "Flat corner changed world texture phase: " + style + "/" + facing);
+                                if (inCell) {
+                                    // The atlas contracts each face toward its centroid by four atlas texels.
+                                    double centreX = 0, centreZ = 0;
+                                    for (int i = 0; i < 4; i++) {
+                                        centreX += value(quad, i, 0) * .25;
+                                        centreZ += value(quad, i, 2) * .25;
+                                    }
+                                    double inset = 4.0 / (resolution * 4);
+                                    for (int i = 0; i < 4; i++) {
+                                        double x = value(quad, i, 0), z = value(quad, i, 2);
+                                        x += inset * (centreX - x);
+                                        z += inset * (centreZ - z);
+                                        require(Math.abs(value(quad, i, 4) - sprite.getU((float) x)) < 1e-6
+                                                        && Math.abs(value(quad, i, 5) - sprite.getV((float) (quad.direction() == Direction.UP ? z : 1 - z))) < 1e-6,
+                                                "Flat corner changed world texture phase: " + style + "/" + facing);
+                                    }
                                 }
                             }
                         }
 
                         // This oracle maps original surface samples directly; it does not call the clipper.
-                        for (BakedQuad source : straight) {
+                        for (GeometryQuad source : straight) {
                             double[][] p = points(source);
                             if (area(p) <= 1e-12) continue;
                             for (int arm = 0; arm < 2; arm++) for (double a : new double[]{.05, .25, .5, .75, .95})
@@ -83,12 +92,12 @@ public final class CorniceOuterCornerLaunchChecks {
                                     if (distance < 0.00002) continue;
                                     double[] north = arm == 0 ? v : new double[]{v[2], v[1], 1 - v[0]};
                                     double[] placed = rotate(north, turns);
-                                    Direction expectedFace = source.getFace();
+                                    Direction expectedFace = source.direction();
                                     for (int turn = 0; turn < Math.floorMod(turns + (arm == 1 ? 3 : 0), 4); turn++)
-                                        if (expectedFace.getAxis() != Direction.Axis.Y) expectedFace = expectedFace.rotateYClockwise();
+                                        if (expectedFace.getAxis() != Direction.Axis.Y) expectedFace = expectedFace.getClockWise();
                                     Direction selectedFace = expectedFace;
-                                    require(actual.stream().anyMatch(q -> q.getFace() == selectedFace && q.getSprite() == source.getSprite()
-                                                    && q.getColorIndex() == source.getColorIndex() && q.hasShade() == source.hasShade()
+                                    require(actual.stream().anyMatch(q -> q.direction() == selectedFace && q.getSprite() == source.getSprite()
+                                                    && q.getTintIndex() == source.getTintIndex() && q.isShade() == source.isShade()
                                                     && covers(points(q), placed)),
                                             "Outer corner lost an unchanged swept profile surface: " + style + "/" + facing + "/" + arm);
                                     if (!style.equals("modern") && oldPoints.stream().noneMatch(q -> covers(q, north))) oldMissing++;
@@ -106,7 +115,7 @@ public final class CorniceOuterCornerLaunchChecks {
                                         "Modern outer geometry changed");
                             }
                         }
-                        for (int i = 0; i < straight.size(); i++) require(Arrays.equals(original.get(i), straight.get(i).getVertexData()),
+                        for (int i = 0; i < straight.size(); i++) require(Arrays.equals(original.get(i), straight.get(i).getVertices()),
                                 "Generating a corner mutated the cached straight model");
                         cases++;
                     }
@@ -118,35 +127,35 @@ public final class CorniceOuterCornerLaunchChecks {
                 + " oldUnmatchedSamples=" + oldMissing + " seamOverlap=zero modernExterior=unchanged normals=authored atlas=16/32/64 worldPhase=preserved");
     }
 
-    private static List<BakedQuad> bake(String style, String suffix, Sprite sprite) throws Exception {
+    private static List<GeometryQuad> bake(String style, String suffix, TextureAtlasSprite sprite) throws Exception {
         String path = "block/cornice/" + style + "/cornice_" + style + "_" + suffix;
         try (var stream = CorniceOuterCornerLaunchChecks.class.getResourceAsStream("/assets/erydon/models/" + path + ".json")) {
             require(stream != null, "Missing cornice " + path);
-            var model = JsonUnbakedModel.deserialize(new InputStreamReader(stream, StandardCharsets.UTF_8));
-            var factory = new BakedQuadFactory(); List<BakedQuad> result = new ArrayList<>();
-            for (var element : model.getElements()) for (var face : element.faces.entrySet())
-                result.add(factory.bake(element.from, element.to, face.getValue(), sprite, face.getKey(),
-                        ModelRotation.X0_Y0, element.rotation, element.shade));
+            var model = TestModelBaker.read(new InputStreamReader(stream, StandardCharsets.UTF_8));
+            List<GeometryQuad> result = new ArrayList<>();
+            for (var element : model.getElements()) for (var face : element.faces().entrySet())
+                result.add(model.bake(element.from(), element.to(), face.getValue(), sprite, face.getKey(),
+                        BlockModelRotation.IDENTITY, element.rotation(), element.shadeDirectionOverride()));
             return List.copyOf(result);
         }
     }
 
-    private static void normals(BakedQuad quad) {
+    private static void normals(GeometryQuad quad) {
         double[][] p = points(quad); double[] n = cross(subtract(p[1], p[0]), subtract(p[2], p[0]));
         if (dot(n, n) < 1e-20) n = cross(subtract(p[2], p[0]), subtract(p[3], p[0]));
         double length = Math.sqrt(dot(n, n));
         require(length > 0, "Corner has no real geometric normal");
         for (int i = 0; i < 4; i++) {
-            int packed = quad.getVertexData()[i * 8 + 7];
+            int packed = quad.getVertices()[i * 8 + 7];
             double[] actual = {(byte) packed, (byte) (packed >> 8), (byte) (packed >> 16)};
             require(dot(actual, n) / (Math.sqrt(dot(actual, actual)) * length) > .999,
                     "Miter clipping introduced a lighting seam or changed winding");
         }
     }
 
-    private static boolean flat(BakedQuad q) { for (int i = 1; i < 4; i++) if (Math.abs(value(q, i, 1) - value(q, 0, 1)) > 1e-6) return false; return true; }
-    private static double value(BakedQuad q, int vertex, int slot) { return Float.intBitsToFloat(q.getVertexData()[vertex * 8 + slot]); }
-    private static double[][] points(BakedQuad q) { double[][] p = new double[4][3]; for (int i = 0; i < 4; i++) for (int a = 0; a < 3; a++) p[i][a] = value(q, i, a); return p; }
+    private static boolean flat(GeometryQuad q) { for (int i = 1; i < 4; i++) if (Math.abs(value(q, i, 1) - value(q, 0, 1)) > 1e-6) return false; return true; }
+    private static double value(GeometryQuad q, int vertex, int slot) { return Float.intBitsToFloat(q.getVertices()[vertex * 8 + slot]); }
+    private static double[][] points(GeometryQuad q) { double[][] p = new double[4][3]; for (int i = 0; i < 4; i++) for (int a = 0; a < 3; a++) p[i][a] = value(q, i, a); return p; }
     private static double[] bilinear(double[][] p, double u, double v) { double[] out = new double[3]; for (int a = 0; a < 3; a++) out[a] = (1 - u) * (1 - v) * p[0][a] + u * (1 - v) * p[1][a] + u * v * p[2][a] + (1 - u) * v * p[3][a]; return out; }
     private static int turns(Direction f) { return switch (f) { case EAST -> 1; case SOUTH -> 2; case WEST -> 3; default -> 0; }; }
     private static double[] rotate(double[] p, int turns) { double x = p[0], z = p[2]; for (int i = 0; i < Math.floorMod(turns, 4); i++) { double old = x; x = 1 - z; z = old; } return new double[]{x, p[1], z}; }
@@ -167,8 +176,7 @@ public final class CorniceOuterCornerLaunchChecks {
     private static double[] cross(double[] a, double[] b) { return new double[]{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
     private static double dot(double[] a, double[] b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
-    private static final class TestSprite extends Sprite {
-        TestSprite(SpriteContents contents, int resolution) { super(Identifier.of("erydon", "cornice_miter_atlas"), contents, resolution * 4, resolution * 4, resolution, resolution * 2); }
-        @Override public float getAnimationFrameDelta() { return 0; }
+    private static final class TestSprite extends TextureAtlasSprite {
+        TestSprite(SpriteContents contents, int resolution) { super(Identifier.fromNamespaceAndPath("erydon", "cornice_miter_atlas"), contents, resolution * 4, resolution * 4, resolution, resolution * 2, 0); }
     }
 }

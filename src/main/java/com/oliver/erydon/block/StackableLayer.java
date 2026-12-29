@@ -1,25 +1,25 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.Direction;
 import org.jetbrains.annotations.Nullable;
 
 /** Layer blocks apply copied properties on fresh placement and preserve the target when stacking. */
-public interface StackableLayer extends Waterloggable {
+public interface StackableLayer extends SimpleWaterloggedBlock {
     static @Nullable Direction singleVerticalFace(BlockState state) {
         var block = state.getBlock();
         if (block instanceof LayerVerticalBlock || block instanceof LayerVerticalTranslucentBlock) {
-            return state.get(LayerVerticalBlock.FACING);
+            return state.getValue(LayerVerticalBlock.FACING);
         }
         return block instanceof LayerMultifaceBlock ? LayerMultifaceBlock.singleVerticalFace(state) : null;
     }
 
-    static boolean canThickenClickedLayer(BlockState state, ItemPlacementContext context) {
+    static boolean canThickenClickedLayer(BlockState state, BlockPlaceContext context) {
         // The placement context also queries the adjacent cell when the original hit cannot be replaced.
-        return context.canReplaceExisting() && context.getStack().isOf(state.getBlock().asItem())
-                && state.get(Properties.LAYERS) < 8;
+        return context.replacingClickedOnBlock() && context.getItemInHand().is(state.getBlock().asItem())
+                && state.getValue(BlockStateProperties.LAYERS) < 8;
     }
 }

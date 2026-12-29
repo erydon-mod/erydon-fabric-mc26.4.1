@@ -4,23 +4,23 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.client.profile.ErydonLoadProfiler;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 public final class ErydonSlopeModelLoadingPlugin implements ModelLoadingPlugin {
-    static final Identifier MINI_CTM_PHASE = Identifier.of(Erydon.MOD_ID, "slope_mini_ctm");
+    static final Identifier MINI_CTM_PHASE = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "slope_mini_ctm");
 
     @Override
-    public void onInitializeModelLoader(Context pluginContext) {
+    public void initialize(Context pluginContext) {
         long startedNanos = System.nanoTime();
         DynamicBakedModelCache cache = new DynamicBakedModelCache();
         new ShallowStairModelBaker().register(pluginContext);
 
-        pluginContext.modifyModelAfterBake().addPhaseOrdering(ModelModifier.WRAP_LAST_PHASE, MINI_CTM_PHASE);
-        pluginContext.modifyModelAfterBake().register(MINI_CTM_PHASE, (model, context) -> {
-            ModelIdentifier mid = context.topLevelId();
-            Identifier id = mid == null ? context.resourceId() : mid.id();
+        pluginContext.modifyBlockModelAfterBake().addPhaseOrdering(ModelModifier.WRAP_LAST_PHASE, MINI_CTM_PHASE);
+        pluginContext.modifyBlockModelAfterBake().register(MINI_CTM_PHASE, (nativeModel, context) -> {
+            if (!BlockModelId.owned(context.state())) return nativeModel;
+            ErydonModel model = ErydonModel.of(nativeModel);
+            BlockModelId mid = BlockModelId.of(context.state());
+            Identifier id = mid == null ? BlockModelId.of(context.state()).id() : mid.id();
             if (!Erydon.MOD_ID.equals(id.getNamespace())) {
                 return model;
             }
@@ -45,7 +45,7 @@ public final class ErydonSlopeModelLoadingPlugin implements ModelLoadingPlugin {
         ErydonModelReloadDebug.logPluginRegistration("combined", startedNanos);
     }
 
-    private static DynamicBakedModelCache.WrapObserver combinedObserver(ModelIdentifier id,
+    private static DynamicBakedModelCache.WrapObserver combinedObserver(BlockModelId id,
                                                                         ErydonSlopeModelClassifier.Family family) {
         DynamicBakedModelCache.WrapObserver debugObserver = ErydonModelReloadDebug.wrapObserver();
         DynamicBakedModelCache.WrapObserver profileObserver = ErydonLoadProfiler.wrapObserver(family, "inventory".equals(id.variant()));
@@ -74,9 +74,9 @@ public final class ErydonSlopeModelLoadingPlugin implements ModelLoadingPlugin {
         };
     }
 
-    private static BakedModel wrapByFamily(DynamicBakedModelCache cache,
-                                           ModelIdentifier id,
-                                           BakedModel model,
+    private static ErydonModel wrapByFamily(DynamicBakedModelCache cache,
+                                           BlockModelId id,
+                                           ErydonModel model,
                                            ErydonSlopeModelClassifier.Family family,
                                            DynamicBakedModelCache.WrapObserver observer) {
         return switch (family) {

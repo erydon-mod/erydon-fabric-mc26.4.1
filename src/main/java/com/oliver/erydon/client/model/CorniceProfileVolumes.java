@@ -1,15 +1,12 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.render.model.json.ModelElementFace;
-import net.minecraft.client.render.model.json.ModelElementTexture;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.util.SpriteIdentifier;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.resources.model.cuboid.CuboidFace;
+import net.minecraft.client.resources.model.cuboid.CuboidModelElement;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,18 +16,18 @@ import java.util.function.Function;
 final class CorniceProfileVolumes {
     private CorniceProfileVolumes() { }
 
-    static List<BakedQuad> bake(JsonUnbakedModel source, Function<SpriteIdentifier, Sprite> textures, Identifier id) {
-        BakedQuadFactory factory=new BakedQuadFactory();
-        List<BakedQuad> result=new ArrayList<>();
+    static List<GeometryQuad> bake(ArchitecturalModel source, Function<Material, TextureAtlasSprite> textures, Identifier id) {
+        ArchitecturalModel factory=source;
+        List<GeometryQuad> result=new ArrayList<>();
         for(var element:source.getElements()) {
-            if(element.faces.isEmpty())continue;
-            ModelElementFace material=element.faces.values().iterator().next();
+            if(element.faces().isEmpty())continue;
+            CuboidFace material=element.faces().values().iterator().next();
             for(Direction direction:Direction.values()) {
-                ModelElementFace face=element.faces.get(direction);
-                if(face==null)face=new ModelElementFace(null,material.tintIndex(),material.textureId(),
-                        new ModelElementTexture(new float[]{0,0,16,16},0));
-                result.add(factory.bake(element.from,element.to,face,textures.apply(source.resolveSprite(face.textureId())),
-                        direction,ModelRotation.X0_Y0,element.rotation,element.shade));
+                CuboidFace face=element.faces().get(direction);
+                if(face==null)face=new CuboidFace(null,material.tintIndex(),material.texture(),
+                        new CuboidFace.UVs(0,0,16,16), com.mojang.math.Quadrant.R0);
+                result.add(factory.bake(element.from(),element.to(),face,textures.apply(source.resolveSprite(face.texture())),
+                        direction,BlockModelRotation.IDENTITY,element.rotation(),element.shadeDirectionOverride()));
             }
         }
         return List.copyOf(result);

@@ -1,12 +1,12 @@
 package com.oliver.erydon.client.config;
 
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ConfirmLinkScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.MathHelper;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.network.chat.Component;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,7 +28,7 @@ public final class ErydonHelpConfigScreen extends ErydonConfigUi.PanelScreen {
     private int scroll;
 
     public ErydonHelpConfigScreen(Screen parent) {
-        super(Text.translatable("screen.erydon.help.title"));
+        super(Component.translatable("screen.erydon.help.title"));
         this.parent = parent;
     }
 
@@ -46,38 +46,38 @@ public final class ErydonHelpConfigScreen extends ErydonConfigUi.PanelScreen {
         for (int i = 0; i < LINKS.size(); i++) {
             Link link = LINKS.get(i);
             var button = new ErydonConfigUi.Button(left + 24 + (i % 2) * (w + 8), listTop(), w, BUTTON_HEIGHT,
-                    Text.translatable("button.erydon." + link.key()), 64, 84,
-                    pressed -> ConfirmLinkScreen.open(this, link.url(), false));
-            button.setTooltip(Tooltip.of(Text.literal(link.url())));
-            links.add(addDrawableChild(button));
+                    Component.translatable("button.erydon." + link.key()), 64, 84,
+                    pressed -> ConfirmLinkScreen.confirmLinkNow(this, java.net.URI.create(link.url()), false));
+            button.setTooltip(Tooltip.create(Component.literal(link.url())));
+            links.add(addRenderableWidget(button));
         }
-        addDrawableChild(new ErydonConfigUi.ScrollBar(left + ErydonConfigUi.panelWidth(width) - 24,
+        addRenderableWidget(new ErydonConfigUi.ScrollBar(left + ErydonConfigUi.panelWidth(width) - 24,
                 listTop(), listBottom() - listTop(), () -> scroll, this::maxScroll,
                 this::setScroll, ROW_HEIGHT, Math.max(ROW_HEIGHT, listBottom() - listTop())));
-        addDrawableChild(new ErydonConfigUi.Button(left + 24, top() + panelHeight() - 29,
-                ErydonConfigUi.panelWidth(width) - 48, 20, Text.translatable("gui.back"), 34, 262,
-                button -> close()).withStyle(ErydonConfigUi.Button.Style.QUIET));
+        addRenderableWidget(new ErydonConfigUi.Button(left + 24, top() + panelHeight() - 29,
+                ErydonConfigUi.panelWidth(width) - 48, 20, Component.translatable("gui.back"), 34, 262,
+                button -> onClose()).withStyle(ErydonConfigUi.Button.Style.QUIET));
         setScroll(scroll);
     }
 
     private void setScroll(int requested) {
-        scroll = MathHelper.clamp(requested, 0, maxScroll());
+        scroll = Math.clamp(requested, 0, maxScroll());
         for (int i = 0; i < links.size(); i++) {
             var button = links.get(i);
             button.setY(listTop() + (i / 2) * ROW_HEIGHT - scroll);
-            button.visible = button.getY() >= listTop() && button.getY() + button.getHeight() <= listBottom();
-            button.active = button.visible;
-            if (!button.visible && getFocused() == button) setFocused(null);
+            button.setVisible(button.getY() >= listTop() && button.getY() + button.getHeight() <= listBottom());
+            button.active = button.isVisible();
+            if (!button.isVisible() && getFocused() == button) setFocused(null);
         }
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
         ErydonConfigUi.drawBlackBackground(context, width, height);
         int left = ErydonConfigUi.panelLeft(width), w = ErydonConfigUi.panelWidth(width);
         ErydonConfigUi.drawPanelBackground(context, left, top(), left + w, top() + panelHeight());
         ErydonConfigUi.drawPageTitle(context, title, left + w / 2, top() + ErydonConfigUi.PAGE_TITLE_Y_OFFSET);
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context);
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontalAmount, double amount) {
@@ -85,18 +85,18 @@ public final class ErydonHelpConfigScreen extends ErydonConfigUi.PanelScreen {
         return true;
     }
 
-    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
-        switch (key) {
+    @Override public boolean keyPressed(KeyEvent input) {
+        switch (input.key()) {
             // Overlap one button height so a button crossing the viewport boundary remains reachable.
-            case GLFW.GLFW_KEY_PAGE_UP -> setScroll(scroll - Math.max(1, listBottom() - listTop() - BUTTON_HEIGHT));
-            case GLFW.GLFW_KEY_PAGE_DOWN -> setScroll(scroll + Math.max(1, listBottom() - listTop() - BUTTON_HEIGHT));
-            case GLFW.GLFW_KEY_HOME -> setScroll(0);
-            case GLFW.GLFW_KEY_END -> setScroll(maxScroll());
-            default -> { return super.keyPressed(key, scanCode, modifiers); }
+            case InputConstants.KEY_PAGEUP -> setScroll(scroll - Math.max(1, listBottom() - listTop() - BUTTON_HEIGHT));
+            case InputConstants.KEY_PAGEDOWN -> setScroll(scroll + Math.max(1, listBottom() - listTop() - BUTTON_HEIGHT));
+            case InputConstants.KEY_HOME -> setScroll(0);
+            case InputConstants.KEY_END -> setScroll(maxScroll());
+            default -> { return super.keyPressed(input); }
         }
         return true;
     }
 
-    @Override public void close() { if (client != null) client.setScreen(parent); }
+    @Override public void onClose() { if (minecraft != null) minecraft.gui.setScreen(parent); }
     private record Link(String key, String url) { }
 }

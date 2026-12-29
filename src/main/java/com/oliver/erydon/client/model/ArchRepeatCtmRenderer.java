@@ -3,23 +3,17 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.ArchGothicBlock;
 import com.oliver.erydon.block.ArchModernBlock;
 import com.oliver.erydon.block.ArchRomanesqueBlock;
-import net.fabricmc.fabric.api.renderer.v1.Renderer;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.model.ModelHelper;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.model.ModelHelper;
 import net.fabricmc.fabric.api.util.TriState;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -33,7 +27,7 @@ import java.util.function.Supplier;
  * Synapheia pass. This keeps one texture phase across rotated
  * component boundaries while preserving atlas-safe cell splits.
  */
-public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
+public final class ArchRepeatCtmRenderer extends ForwardingModel {
     private static final float POM_EPSILON = 0.00001F;
     private static final int MAX_POM_BAND_SUBDIVISIONS = 1024;
     private static final Object MATERIAL_LOCK = new Object();
@@ -50,7 +44,7 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
     private final int firstSourceFace;
     private final ArchQuadSources.CullMetadata sourceMetadata;
 
-    public ArchRepeatCtmRenderer(BakedModel wrapped, String ctmSet, Family family) {
+    public ArchRepeatCtmRenderer(ErydonModel wrapped, String ctmSet, Family family) {
         this.wrapped = wrapped;
         this.ctmSet = ctmSet;
         this.family = family;
@@ -65,21 +59,21 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
 
     @Override
     @SuppressWarnings("removal")
-    public void emitBlockQuads(BlockRenderView view,
+    public void emitBlockQuads(BlockAndTintGetter view,
                                BlockState state,
                                BlockPos pos,
-                               Supplier<Random> randomSupplier,
+                               Supplier<RandomSource> randomSupplier,
                                RenderContext context) {
         emitBlockQuads(view, state, pos, randomSupplier, context, !context.hasTransform());
     }
 
     /** Called directly by Synapheia only when its own UV pass is the sole transform. */
     @SuppressWarnings("removal")
-    void emitBlockQuads(BlockRenderView view, BlockState state, BlockPos pos,
-                        Supplier<Random> randomSupplier, RenderContext context, boolean knownGeometry) {
+    void emitBlockQuads(BlockAndTintGetter view, BlockState state, BlockPos pos,
+                        Supplier<RandomSource> randomSupplier, RenderContext context, boolean knownGeometry) {
         if (!family.matches(state)
-                || !state.contains(ArchRomanesqueBlock.ARRANGEMENT)
-                || !state.contains(ArchRomanesqueBlock.FACING)
+                || !state.hasProperty(ArchRomanesqueBlock.ARRANGEMENT)
+                || !state.hasProperty(ArchRomanesqueBlock.FACING)
                 || ctmSet == null
                 || !ensureMaterials()) {
             wrapped.emitBlockQuads(view, state, pos, randomSupplier, context);
@@ -89,10 +83,10 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
         ErydonCtmService ctmService = ErydonCtmService.get(null);
         StateKey key = new StateKey(
                 family,
-                state.get(ArchRomanesqueBlock.ARRANGEMENT),
-                state.get(ArchRomanesqueBlock.WIDTH),
-                state.get(ArchRomanesqueBlock.FACING),
-                state.get(ArchRomanesqueBlock.REFLECTED),
+                state.getValue(ArchRomanesqueBlock.ARRANGEMENT),
+                state.getValue(ArchRomanesqueBlock.WIDTH),
+                state.getValue(ArchRomanesqueBlock.FACING),
+                state.getValue(ArchRomanesqueBlock.REFLECTED),
                 firstSourceFace,
                 sourceMetadata != null
         );
@@ -100,7 +94,7 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
                 key, state, randomSupplier, context.getEmitter());
         int hiddenFaces = BOUNDARY_CULLING && knownGeometry
                 ? ArchBoundaryVisibility.opaqueNeighbourMask(view, pos, geometry.eligibleFaces) : 0;
-        Sprite[] repeatSprites = ctmService.repeatSprites(ctmSet);
+        TextureAtlasSprite[] repeatSprites = ctmService.repeatSprites(ctmSet);
         QuadEmitter emitter = context.getEmitter();
 
         for (QuadTemplate template : geometry.templates) {
@@ -113,9 +107,9 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
             }
 
             int tileIndex = ErydonCtmService.repeatTileIndex(
-                    pos.getX() + template.offsetX,
+                    pos.getX() + template.getX,
                     pos.getY() + template.offsetY,
-                    pos.getZ() + template.offsetZ,
+                    pos.getZ() + template.getZ,
                     template.lightFace
             );
             emitTemplate(emitter, template, repeatSprites[tileIndex]);
@@ -128,7 +122,7 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
 
     private Geometry geometryForState(StateKey key,
                                                 BlockState state,
-                                                Supplier<Random> randomSupplier,
+                                                Supplier<RandomSource> randomSupplier,
                                                 QuadEmitter decoder) {
         Geometry cached = GEOMETRY_BY_STATE.get(key);
         if (cached != null) {
@@ -151,14 +145,14 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
     }
 
     private List<QuadTemplate> buildGeometry(BlockState state,
-                                             Supplier<Random> randomSupplier,
+                                             Supplier<RandomSource> randomSupplier,
                                              QuadEmitter decoder) {
         RenderMaterial defaultMaterial = wrapped.useAmbientOcclusion()
                 ? standardMaterial
                 : noAmbientOcclusionMaterial;
         List<QuadTemplate> result = new ArrayList<>();
         ArchQuadSources.Sources authored = sourceMetadata == null
-                || state.get(ArchRomanesqueBlock.ARRANGEMENT).isWide() ? null
+                || state.getValue(ArchRomanesqueBlock.ARRANGEMENT).isWide() ? null
                 : sourceMetadata.sourceQuads(state, randomSupplier.get());
 
         // The assembled family's null bucket already includes its directional
@@ -166,11 +160,11 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
         // querying the other buckets again duplicates their geometry.
         for (int faceIndex = firstSourceFace; faceIndex <= ModelHelper.NULL_FACE_ID; faceIndex++) {
             Direction sourceCullFace = ModelHelper.faceFromIndex(faceIndex);
-            List<BakedQuad> quads = authored != null ? authored
+            List<GeometryQuad> quads = authored != null ? authored
                     : wrapped.getQuads(state, sourceCullFace, randomSupplier.get());
             for (int quadIndex = 0; quadIndex < quads.size(); quadIndex++) {
-                BakedQuad quad = quads.get(quadIndex);
-                decoder.fromVanilla(quad, defaultMaterial, sourceCullFace);
+                GeometryQuad quad = quads.get(quadIndex);
+                defaultMaterial.apply(decoder.fromBakedQuad(quad.baked()).cullFace(sourceCullFace));
                 Direction lightFace = decoder.lightFace();
                 if (lightFace == null) {
                     continue;
@@ -197,8 +191,8 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
                         decoder.nominalFace(),
                         sourceCullFace,
                         authored == null ? null : ArchBoundaryVisibility.eligibleFace(decoder, authored.cullFace(quadIndex)),
-                        decoder.material(),
-                        decoder.colorIndex(),
+                        RenderMaterial.read(decoder),
+                        decoder.tintIndex(),
                         decoder.tag()
                 );
                 // Outset Gothic caps can leave genuine sub-pixel overlap strips
@@ -220,27 +214,27 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
                                        SpiralStairCtmGeometry.Fragment fragment,
                                        boolean tessellateForPom) {
         List<SpiralStairCtmGeometry.CellVertex> vertices = fragment.vertices();
-        int offsetX = SpiralStairCtmGeometry.offsetX(properties.lightFace, fragment);
+        int getX = SpiralStairCtmGeometry.getX(properties.lightFace, fragment);
         int offsetY = SpiralStairCtmGeometry.offsetY(properties.lightFace, fragment);
-        int offsetZ = SpiralStairCtmGeometry.offsetZ(properties.lightFace, fragment);
-        Direction cullFace = offsetX == 0 && offsetY == 0 && offsetZ == 0
+        int getZ = SpiralStairCtmGeometry.getZ(properties.lightFace, fragment);
+        Direction cullFace = getX == 0 && offsetY == 0 && getZ == 0
                 ? properties.cullFace
                 : null;
 
         if (!tessellateForPom) {
             if (vertices.size() == 3) {
-                appendTriangle(output, properties, cullFace, offsetX, offsetY, offsetZ,
+                appendTriangle(output, properties, cullFace, getX, offsetY, getZ,
                         vertices.get(0), vertices.get(1), vertices.get(2));
                 return;
             }
             if (vertices.size() == 4) {
-                output.add(template(properties, cullFace, offsetX, offsetY, offsetZ,
+                output.add(template(properties, cullFace, getX, offsetY, getZ,
                         vertices.get(0), vertices.get(1), vertices.get(2), vertices.get(3)));
                 return;
             }
             SpiralStairCtmGeometry.CellVertex first = vertices.get(0);
             for (int index = 1; index < vertices.size() - 1; index++) {
-                appendTriangle(output, properties, cullFace, offsetX, offsetY, offsetZ,
+                appendTriangle(output, properties, cullFace, getX, offsetY, getZ,
                         first, vertices.get(index), vertices.get(index + 1));
             }
             return;
@@ -248,10 +242,10 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
 
         for (List<SpiralStairCtmGeometry.CellVertex> primitive : pomSafePrimitives(vertices)) {
             if (primitive.size() == 3) {
-                appendTriangle(output, properties, cullFace, offsetX, offsetY, offsetZ,
+                appendTriangle(output, properties, cullFace, getX, offsetY, getZ,
                         primitive.get(0), primitive.get(1), primitive.get(2));
             } else {
-                output.add(template(properties, cullFace, offsetX, offsetY, offsetZ,
+                output.add(template(properties, cullFace, getX, offsetY, getZ,
                         primitive.get(0), primitive.get(1), primitive.get(2), primitive.get(3)));
             }
         }
@@ -580,13 +574,13 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
     private static void appendTriangle(List<QuadTemplate> output,
                                        SourceProperties properties,
                                        Direction cullFace,
-                                       int offsetX,
+                                       int getX,
                                        int offsetY,
-                                       int offsetZ,
+                                       int getZ,
                                        SpiralStairCtmGeometry.CellVertex first,
                                        SpiralStairCtmGeometry.CellVertex second,
                                        SpiralStairCtmGeometry.CellVertex third) {
-        output.add(template(properties, cullFace, offsetX, offsetY, offsetZ,
+        output.add(template(properties, cullFace, getX, offsetY, getZ,
                 first, second, third, pomSafeTriangleGhost(first, second, third)));
     }
 
@@ -616,9 +610,9 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
 
     private static QuadTemplate template(SourceProperties properties,
                                          Direction cullFace,
-                                         int offsetX,
+                                         int getX,
                                          int offsetY,
-                                         int offsetZ,
+                                         int getZ,
                                          SpiralStairCtmGeometry.CellVertex first,
                                          SpiralStairCtmGeometry.CellVertex second,
                                          SpiralStairCtmGeometry.CellVertex third,
@@ -632,16 +626,16 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
                 properties.material,
                 properties.colorIndex,
                 properties.tag,
-                offsetX,
+                getX,
                 offsetY,
-                offsetZ,
+                getZ,
                 vertices
         );
     }
 
-    private static void emitTemplate(QuadEmitter emitter, QuadTemplate template, Sprite sprite) {
-        emitter.material(template.material);
-        emitter.colorIndex(template.colorIndex);
+    private static void emitTemplate(QuadEmitter emitter, QuadTemplate template, TextureAtlasSprite sprite) {
+        template.material.apply(emitter);
+        emitter.tintIndex(template.colorIndex);
         emitter.tag(template.tag);
         emitter.cullFace(template.cullFace);
         emitter.nominalFace(template.nominalFace == null ? template.lightFace : template.nominalFace);
@@ -661,7 +655,7 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
                 emitter.normal(vertexIndex, vertex.normalX(), vertex.normalY(), vertex.normalZ());
             }
         }
-        emitter.spriteBake(sprite, MutableQuadView.BAKE_NORMALIZED);
+        emitter.materialBake(new net.minecraft.client.resources.model.sprite.Material.Baked(sprite, false), MutableQuadView.BAKE_NORMALIZED);
         emitter.emit();
     }
 
@@ -669,15 +663,15 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
         if (standardMaterial != null && noAmbientOcclusionMaterial != null) {
             return true;
         }
-        Renderer renderer = RendererAccess.INSTANCE.getRenderer();
+        Renderer renderer = Renderer.get();
         if (renderer == null) {
             return false;
         }
 
         synchronized (MATERIAL_LOCK) {
             if (standardMaterial == null || noAmbientOcclusionMaterial == null) {
-                standardMaterial = renderer.materialFinder().clear().find();
-                noAmbientOcclusionMaterial = renderer.materialFinder()
+                standardMaterial = new MaterialFinder().clear().find();
+                noAmbientOcclusionMaterial = new MaterialFinder()
                         .clear()
                         .ambientOcclusion(TriState.FALSE)
                         .find();
@@ -785,9 +779,9 @@ public final class ArchRepeatCtmRenderer extends ForwardingBakedModel {
                                 RenderMaterial material,
                                 int colorIndex,
                                 int tag,
-                                int offsetX,
+                                int getX,
                                 int offsetY,
-                                int offsetZ,
+                                int getZ,
                                 SpiralStairCtmGeometry.CellVertex[] vertices) {
     }
 }

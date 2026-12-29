@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -220,9 +220,9 @@ public final class SlopeWorldUvAudit {
                         (secondU - firstU) / 16.0F,
                         (secondV - firstV) / 16.0F);
                 float physicalLength = distance(transform, first, second);
-                float stretch = physicalLength / textureLength;
-                if (!near(stretch, expectedStretch)) {
-                    fail(family + " slope stretch " + stretch + " != minimal world-projected "
+                float expandTowards = physicalLength / textureLength;
+                if (!near(expandTowards, expectedStretch)) {
+                    fail(family + " slope stretch " + expandTowards + " != minimal world-projected "
                             + expectedStretch + " at x=" + xDegrees + ", y=" + yDegrees);
                 }
                 checkedStretchCases++;

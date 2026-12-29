@@ -1,29 +1,25 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.registry.Registries;
-import net.minecraft.state.property.Properties;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import java.lang.reflect.Proxy;
 import java.util.LinkedHashMap;
@@ -40,37 +36,37 @@ public final class SlopeShapeLaunchChecks {
 
     public static int run() {
         int configurations=0,transforms=0;
-        try(SpriteContents contents=new SpriteContents(Identifier.of("erydon","shape_probe"),
-                new SpriteDimensions(16,16),new NativeImage(16,16,false),ResourceMetadata.NONE)) {
-            Sprite sprite=new TestSprite(contents);
-            BakedModel wrapped=(BakedModel)Proxy.newProxyInstance(BakedModel.class.getClassLoader(),new Class<?>[]{BakedModel.class},
+        try(SpriteContents contents=new SpriteContents(Identifier.fromNamespaceAndPath("erydon","shape_probe"),
+                new FrameSize(16,16),new NativeImage(16,16,false))) {
+            TextureAtlasSprite sprite=new TestSprite(contents);
+            ErydonModel wrapped=(ErydonModel)Proxy.newProxyInstance(ErydonModel.class.getClassLoader(),new Class<?>[]{ErydonModel.class},
                     (proxy,method,args) -> switch(method.getName()) {
-                        case "getParticleSprite" -> sprite;
-                        case "getTransformation" -> ModelTransformation.NONE;
-                        case "getOverrides" -> ModelOverrideList.EMPTY;
+                        case "getParticleIcon" -> sprite;
+                        case "getTransform" -> ItemTransforms.NO_TRANSFORMS;
+                        case "getOverrides" -> ItemOverrides.EMPTY;
                         case "getQuads" -> List.of();
                         default -> method.getReturnType()==boolean.class ? false : null;
                     });
             try(SlopeRenderCapture capture=new SlopeRenderCapture(sprite)) {
                 for(String form:new String[]{"slope","slope_shallow_lower","slope_shallow_upper","slope_steep_lower","slope_steep_upper"}) {
-                    Identifier id=Identifier.of("erydon","glacium_"+form);
-                    Block block=Registries.BLOCK.get(id);
+                    Identifier id=Identifier.fromNamespaceAndPath("erydon","glacium_"+form);
+                    Block block=BuiltInRegistries.BLOCK.getValue(id);
                     var family=ErydonSlopeModelClassifier.familyForId(id);
-                    BakedModel model=form.equals("slope") ? new SlopeBakedModel(wrapped,family)
+                    ErydonModel model=form.equals("slope") ? new SlopeBakedModel(wrapped,family)
                             : form.startsWith("slope_shallow") ? new ShallowSlopeBakedModel(wrapped,family)
                             : new SlopeSteepBakedModel(wrapped,family);
                     Map<BlockState,Geometry> samples=new LinkedHashMap<>();
-                    for(BlockState state:block.getStateManager().getStates()) {
-                        boolean top=state.get(Properties.BLOCK_HALF)==BlockHalf.TOP;
+                    for(BlockState state:block.getStateDefinition().getPossibleStates()) {
+                        boolean top=state.getValue(BlockStateProperties.HALF)==Half.TOP;
                         List<float[][]> placed=capture.emit(model,state);
                         checkLightEndpoints(form, state, top, placed);
-                        List<float[][]> preview=model.getQuads(state,null,Random.create(0)).stream()
+                        List<float[][]> preview=model.getQuads(state,null,RandomSource.create(0)).stream()
                                 .map(SlopeShapeLaunchChecks::points).toList();
                         require(!preview.isEmpty(),"Slope preview emitted no geometry: "+state);
-                        var outline=state.getOutlineShape(EmptyBlockView.INSTANCE,BlockPos.ORIGIN,ShapeContext.absent());
-                        var collision=block.getCollisionShape(state,EmptyBlockView.INSTANCE,BlockPos.ORIGIN,ShapeContext.absent());
+                        var outline=state.getShape(EmptyBlockGetter.INSTANCE,BlockPos.ZERO,CollisionContext.empty());
+                        var collision=block.getCollisionShape(state,EmptyBlockGetter.INSTANCE,BlockPos.ZERO,CollisionContext.empty());
                         require(outline==collision,"Outline/collision differ: "+state);
-                        Geometry geometry=new Geometry(sample(placed,top),sample(preview,top),sampleBoxes(collision.getBoundingBoxes(),top));
+                        Geometry geometry=new Geometry(sample(placed,top),sample(preview,top),sampleBoxes(collision.toAabbs(),top));
                         for(int ix=0;ix<GRID;ix++) for(int iz=0;iz<GRID;iz++) {
                             int i=index(ix,iz);
                             double x=(ix+.5)/GRID,z=(iz+.5)/GRID,height=expectedHeight(form,state,x,z);
@@ -86,14 +82,14 @@ public final class SlopeShapeLaunchChecks {
                     }
                     for(var entry:samples.entrySet()) {
                         BlockState state=entry.getKey(); Geometry geometry=entry.getValue();
-                        Geometry dry=samples.get(state.with(Properties.WATERLOGGED,false));
-                        compare(geometry,dry,0,BlockMirror.NONE,0,"Waterlogged geometry",state);
-                        for(BlockRotation rotation:BlockRotation.values()) {
+                        Geometry dry=samples.get(state.setValue(BlockStateProperties.WATERLOGGED,false));
+                        compare(geometry,dry,0,Mirror.NONE,0,"Waterlogged geometry",state);
+                        for(Rotation rotation:Rotation.values()) {
                             int turns=switch(rotation) { case NONE -> 0; case CLOCKWISE_90 -> 1; case CLOCKWISE_180 -> 2; case COUNTERCLOCKWISE_90 -> 3; };
-                            compare(geometry,samples.get(state.rotate(rotation)),turns,BlockMirror.NONE,shapeTolerance(form),
+                            compare(geometry,samples.get(state.rotate(rotation)),turns,Mirror.NONE,shapeTolerance(form),
                                     "Rotation "+rotation,state); transforms++;
                         }
-                        for(BlockMirror mirror:BlockMirror.values()) {
+                        for(Mirror mirror:Mirror.values()) {
                             compare(geometry,samples.get(state.mirror(mirror)),0,mirror,shapeTolerance(form),
                                     "Mirror "+mirror,state); transforms++;
                         }
@@ -129,18 +125,18 @@ public final class SlopeShapeLaunchChecks {
 
     /** Describes the requested corner directly; deliberately uses no shared orientation or mesh helper. */
     private static double expectedHeight(String form,BlockState state,double x,double z) {
-        Direction facing=state.get(Properties.HORIZONTAL_FACING);
+        Direction facing=state.getValue(BlockStateProperties.HORIZONTAL_FACING);
         String shape=shapeName(state);
         double own=straightHeight(form,progress(facing,x,z));
         if(shape.equals("straight")) return own;
-        Direction other=shape.endsWith("left") ? facing.rotateYCounterclockwise() : facing.rotateYClockwise();
+        Direction other=shape.endsWith("left") ? facing.getCounterClockWise() : facing.getClockWise();
         double perpendicular=straightHeight(form,progress(other,x,z));
         return shape.startsWith("inner") ? Math.max(own,perpendicular) : Math.min(own,perpendicular);
     }
     @SuppressWarnings({"rawtypes","unchecked"})
     private static String shapeName(BlockState state) {
-        Property property=state.getBlock().getStateManager().getProperty("shape");
-        return property.name(state.get(property));
+        Property property=state.getBlock().getStateDefinition().getProperty("shape");
+        return property.getName(state.getValue(property));
     }
     private static double progress(Direction facing,double x,double z) {
         return switch(facing) { case EAST -> x; case SOUTH -> z; case WEST -> 1-x; case NORTH -> 1-z; default -> throw new AssertionError(facing); };
@@ -156,25 +152,28 @@ public final class SlopeShapeLaunchChecks {
         };
     }
     private static double shapeTolerance(String form) { return form.startsWith("slope_shallow") ? .017 : .064; }
-    private static void compare(Geometry source,Geometry target,int turns,BlockMirror mirror,double physicalTolerance,String label,BlockState state) {
-        require(target!=null,label+" returned an unregistered state: "+state);
+    private static void compare(Geometry source,Geometry target,int turns,Mirror mirror,double physicalTolerance,String label,BlockState state) {
+        if (target == null) throw new AssertionError(label + " returned an unregistered state: " + state);
+        String placed = label + " placed", preview = label + " preview", physical = label + " physical";
+        double meshTolerance=physicalTolerance==0 ? 0 : MESH_TOLERANCE;
         for(int ix=0;ix<GRID;ix++) for(int iz=0;iz<GRID;iz++) {
             int tx=ix,tz=iz;
             for(int t=0;t<turns;t++) { int oldX=tx; tx=GRID-1-tz; tz=oldX; }
-            if(mirror==BlockMirror.FRONT_BACK) tx=GRID-1-tx;
-            if(mirror==BlockMirror.LEFT_RIGHT) tz=GRID-1-tz;
+            if(mirror==Mirror.FRONT_BACK) tx=GRID-1-tx;
+            if(mirror==Mirror.LEFT_RIGHT) tz=GRID-1-tz;
             int i=index(ix,iz),j=index(tx,tz);
-            double meshTolerance=physicalTolerance==0 ? 0 : MESH_TOLERANCE;
-            check(target.placed,j,source.placed.low[i],source.placed.high[i],meshTolerance,label+" placed",state,tx,tz);
-            check(target.preview,j,source.preview.low[i],source.preview.high[i],meshTolerance,label+" preview",state,tx,tz);
-            check(target.physical,j,source.physical.low[i],source.physical.high[i],physicalTolerance,label+" physical",state,tx,tz);
+            check(target.placed,j,source.placed.low[i],source.placed.high[i],meshTolerance,placed,state,tx,tz);
+            check(target.preview,j,source.preview.low[i],source.preview.high[i],meshTolerance,preview,state,tx,tz);
+            check(target.physical,j,source.physical.low[i],source.physical.high[i],physicalTolerance,physical,state,tx,tz);
         }
     }
     private static Sampled sample(List<float[][]> quads,boolean top) {
         double[] low=new double[GRID*GRID],high=new double[GRID*GRID];
+        double[] bounds = new double[2];
         for(int ix=0;ix<GRID;ix++) for(int iz=0;iz<GRID;iz++) {
             double x=(ix+.5)/GRID,z=(iz+.5)/GRID;
-            double[] bounds={Double.POSITIVE_INFINITY,Double.NEGATIVE_INFINITY};
+            bounds[0] = Double.POSITIVE_INFINITY;
+            bounds[1] = Double.NEGATIVE_INFINITY;
             for(float[][] quad:quads) { intersect(quad,0,1,2,x,z,bounds); intersect(quad,0,2,3,x,z,bounds); }
             int i=index(ix,iz);
             // Empty steep footprints are tested as zero volume rather than silently skipped.
@@ -183,11 +182,11 @@ public final class SlopeShapeLaunchChecks {
         }
         return new Sampled(low,high);
     }
-    private static Sampled sampleBoxes(List<Box> boxes,boolean top) {
+    private static Sampled sampleBoxes(List<AABB> boxes,boolean top) {
         double[] low=new double[GRID*GRID],high=new double[GRID*GRID];
         for(int ix=0;ix<GRID;ix++) for(int iz=0;iz<GRID;iz++) {
             double x=(ix+.5)/GRID,z=(iz+.5)/GRID,min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY;
-            for(Box box:boxes) if(x>box.minX && x<box.maxX && z>box.minZ && z<box.maxZ) {
+            for(AABB box:boxes) if(x>box.minX && x<box.maxX && z>box.minZ && z<box.maxZ) {
                 min=Math.min(min,box.minY); max=Math.max(max,box.maxY);
             }
             int i=index(ix,iz); low[i]=Double.isFinite(min) ? min : top ? 1 : 0; high[i]=Double.isFinite(max) ? max : top ? 1 : 0;
@@ -195,11 +194,12 @@ public final class SlopeShapeLaunchChecks {
         return new Sampled(low,high);
     }
     private static void check(Sampled sample,int i,double low,double high,double tolerance,String label,BlockState state,double x,double z) {
-        require(Math.abs(sample.low[i]-low)<=tolerance && Math.abs(sample.high[i]-high)<=tolerance,
-                label+" mismatch: "+state+" at "+x+","+z+" actual="+sample.low[i]+".."+sample.high[i]+" expected="+low+".."+high);
+        if (Math.abs(sample.low[i]-low)<=tolerance && Math.abs(sample.high[i]-high)<=tolerance) return;
+        throw new AssertionError(label+" mismatch: "+state+" at "+x+","+z+" actual="+sample.low[i]+".."+sample.high[i]
+                +" expected="+low+".."+high);
     }
-    private static float[][] points(BakedQuad quad) {
-        int[] data=quad.getVertexData(); int stride=data.length/4; float[][] points=new float[4][3];
+    private static float[][] points(GeometryQuad quad) {
+        int[] data=quad.getVertices(); int stride=data.length/4; float[][] points=new float[4][3];
         for(int vertex=0;vertex<4;vertex++) for(int axis=0;axis<3;axis++) points[vertex][axis]=Float.intBitsToFloat(data[vertex*stride+axis]);
         return points;
     }
@@ -215,7 +215,7 @@ public final class SlopeShapeLaunchChecks {
     }
     private static int index(int x,int z) { return x*GRID+z; }
     private static void require(boolean condition,String message) { if(!condition) throw new AssertionError(message); }
-    private static final class TestSprite extends Sprite {
-        TestSprite(SpriteContents contents) { super(Identifier.of("erydon","probe_atlas"),contents,32,32,0,0); }
+    private static final class TestSprite extends TextureAtlasSprite {
+        TestSprite(SpriteContents contents) { super(Identifier.fromNamespaceAndPath("erydon","probe_atlas"),contents,32,32,0,0, 0); }
     }
 }

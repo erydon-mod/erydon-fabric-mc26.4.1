@@ -3,10 +3,10 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.client.pom.ErydonCuPomFamilyDiscovery;
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.resource.Resource;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -56,7 +56,7 @@ final class SynapheiaManifest {
                 continue;
             }
 
-            Rule rule = parseRule(resourceId, resource.getPackId(), properties, blocks, tileSequences);
+            Rule rule = parseRule(resourceId, resource.sourcePackId(), properties, blocks, tileSequences);
             if (pom != null && rule.method() == Method.REPEAT) {
                 pom.acceptRepeat(resourceId, rule.tiles(), rule.repeatSelection(), rule.grout() != null);
             }
@@ -350,7 +350,7 @@ final class SynapheiaManifest {
         Rule {
             LinkedHashSet<Identifier> canonicalBlocks = new LinkedHashSet<>(blocks);
             for (Identifier block : blocks) {
-                canonicalBlocks.add(Identifier.of(block.getNamespace(),
+                canonicalBlocks.add(Identifier.fromNamespaceAndPath(block.getNamespace(),
                         ErydonIdMigration.canonicalPath(block.getPath())));
             }
             blocks = Set.copyOf(canonicalBlocks);

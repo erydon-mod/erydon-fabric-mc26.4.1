@@ -3,19 +3,20 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.Erydon;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 public final class ShallowSlopeModelLoadingPlugin implements ModelLoadingPlugin {
-    private static final Identifier MINI_CTM_PHASE = Identifier.of(Erydon.MOD_ID, "shallow_slope_mini_ctm");
+    private static final Identifier MINI_CTM_PHASE = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "shallow_slope_mini_ctm");
 
     @Override
-    public void onInitializeModelLoader(Context pluginContext) {
+    public void initialize(Context pluginContext) {
         DynamicBakedModelCache cache = new DynamicBakedModelCache();
 
-        pluginContext.modifyModelAfterBake().addPhaseOrdering(ModelModifier.WRAP_LAST_PHASE, MINI_CTM_PHASE);
-        pluginContext.modifyModelAfterBake().register(MINI_CTM_PHASE, (model, context) -> {
-            ModelIdentifier mid = context.topLevelId();
+        pluginContext.modifyBlockModelAfterBake().addPhaseOrdering(ModelModifier.WRAP_LAST_PHASE, MINI_CTM_PHASE);
+        pluginContext.modifyBlockModelAfterBake().register(MINI_CTM_PHASE, (nativeModel, context) -> {
+            if (!BlockModelId.owned(context.state())) return nativeModel;
+            ErydonModel model = ErydonModel.of(nativeModel);
+            BlockModelId mid = BlockModelId.of(context.state());
             if (mid == null) {
                 return model;
             }

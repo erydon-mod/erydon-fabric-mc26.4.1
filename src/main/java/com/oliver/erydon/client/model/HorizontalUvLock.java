@@ -1,10 +1,11 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.model.geom.builders.UVPair;
 
 /** Keeps a horizontal face's texture aligned to world X/Z after a Y rotation. */
 public final class HorizontalUvLock {
@@ -15,33 +16,33 @@ public final class HorizontalUvLock {
     private HorizontalUvLock() {
     }
 
-    static void apply(MutableQuadView quad, Sprite sprite, Direction sourceFace, int turns) {
+    static void apply(MutableQuadView quad, TextureAtlasSprite sprite, Direction sourceFace, int turns) {
         int normalizedTurns = Math.floorMod(turns, 4);
         if (!isHorizontal(sourceFace) || normalizedTurns == 0 || !shouldLockSprite(sprite)) {
             return;
         }
         for (int vertex = 0; vertex < 4; vertex++) {
-            float u = sprite.getFrameFromU(quad.u(vertex)) * 16.0F;
-            float v = sprite.getFrameFromV(quad.v(vertex)) * 16.0F;
+            float u = ModelParts.localU(sprite, quad.u(vertex)) * 16.0F;
+            float v = ModelParts.localV(sprite, quad.v(vertex)) * 16.0F;
             quad.uv(vertex,
-                    sprite.getFrameU((lockedUNormalized(sourceFace, normalizedTurns, u, v)) / 16.0F),
-                    sprite.getFrameV((lockedVNormalized(sourceFace, normalizedTurns, u, v)) / 16.0F));
+                    sprite.getU((lockedUNormalized(sourceFace, normalizedTurns, u, v)) / 16.0F),
+                    sprite.getV((lockedVNormalized(sourceFace, normalizedTurns, u, v)) / 16.0F));
         }
     }
 
-    static void apply(int[] vertexData, Sprite sprite, Direction sourceFace, int turns) {
+    static void apply(int[] vertexData, TextureAtlasSprite sprite, Direction sourceFace, int turns) {
         int normalizedTurns = Math.floorMod(turns, 4);
         if (!isHorizontal(sourceFace) || normalizedTurns == 0 || !shouldLockSprite(sprite)) {
             return;
         }
         for (int vertex = 0; vertex < 4; vertex++) {
-            int offset = vertex * 8;
-            float u = sprite.getFrameFromU(Float.intBitsToFloat(vertexData[offset + 4])) * 16.0F;
-            float v = sprite.getFrameFromV(Float.intBitsToFloat(vertexData[offset + 5])) * 16.0F;
-            vertexData[offset + 4] = Float.floatToRawIntBits(
-                    sprite.getFrameU((lockedUNormalized(sourceFace, normalizedTurns, u, v)) / 16.0F));
-            vertexData[offset + 5] = Float.floatToRawIntBits(
-                    sprite.getFrameV((lockedVNormalized(sourceFace, normalizedTurns, u, v)) / 16.0F));
+            int move = vertex * 8;
+            float u = ModelParts.localU(sprite, Float.intBitsToFloat(vertexData[move + 4])) * 16.0F;
+            float v = ModelParts.localV(sprite, Float.intBitsToFloat(vertexData[move + 5])) * 16.0F;
+            vertexData[move + 4] = Float.floatToRawIntBits(
+                    sprite.getU((lockedUNormalized(sourceFace, normalizedTurns, u, v)) / 16.0F));
+            vertexData[move + 5] = Float.floatToRawIntBits(
+                    sprite.getV((lockedVNormalized(sourceFace, normalizedTurns, u, v)) / 16.0F));
         }
     }
 
@@ -50,49 +51,13 @@ public final class HorizontalUvLock {
      * wraps it. This is the missing equivalent of uvlock for element-level Y
      * rotations, including the 22.5 and 45 degree details used by Georgian walls.
      */
-    public static BakedQuad projectFlatHorizontal(BakedQuad quad) {
-        Direction face = quad.getFace();
-        if (!isHorizontal(face) || !shouldLockSprite(quad.getSprite())) {
-            return quad;
-        }
-
-        int[] source = quad.getVertexData();
-        if (source.length % 4 != 0) {
-            return quad;
-        }
-        int stride = source.length / 4;
-        if (stride < 6 || !isFlat(source, stride)) {
-            return quad;
-        }
-
-        float[] projectedU = new float[4];
-        float[] projectedV = new float[4];
-        for (int vertex = 0; vertex < 4; vertex++) {
-            int offset = vertex * stride;
-            float x = Float.intBitsToFloat(source[offset]);
-            float z = Float.intBitsToFloat(source[offset + 2]);
-            projectedU[vertex] = projectedU(face, x, z);
-            projectedV[vertex] = projectedV(face, x, z);
-        }
-
-        if (!fitIntoSprite(projectedU) || !fitIntoSprite(projectedV)) {
-            return quad;
-        }
-        shrinkTowardCentre(projectedU, quad.getSprite().getAnimationFrameDelta());
-        shrinkTowardCentre(projectedV, quad.getSprite().getAnimationFrameDelta());
-
-        for (int vertex = 0; vertex < 4; vertex++) {
-            int offset = vertex * stride;
-            int u = Float.floatToRawIntBits(quad.getSprite().getFrameU((projectedU[vertex]) / 16.0F));
-            int v = Float.floatToRawIntBits(quad.getSprite().getFrameV((projectedV[vertex]) / 16.0F));
-            source[offset + 4] = u;
-            source[offset + 5] = v;
-        }
-        return quad;
+    public static GeometryQuad projectFlatHorizontal(GeometryQuad quad) {
+        if (!isHorizontal(quad.direction()) || !shouldLockSprite(quad.getSprite())) return quad;
+        return quad.withProjectedUVs(projectBakedHorizontal(quad.baked()));
     }
 
     /** Runtime equivalent for the optional diagonal column components. */
-    static void projectFlatHorizontal(MutableQuadView quad, Sprite sprite, Direction face) {
+    static void projectFlatHorizontal(MutableQuadView quad, TextureAtlasSprite sprite, Direction face) {
         if (!isHorizontal(face) || !shouldLockSprite(sprite)) return;
         float[] u = new float[4];
         float[] v = new float[4];
@@ -103,11 +68,39 @@ public final class HorizontalUvLock {
         }
         // Keep authored UVs on boundary-crossing faces; never wrap or shift them.
         if (!fitIntoSprite(u) || !fitIntoSprite(v)) return;
-        shrinkTowardCentre(u, sprite.getAnimationFrameDelta());
-        shrinkTowardCentre(v, sprite.getAnimationFrameDelta());
+        shrinkTowardCentre(u, ModelParts.shrink(sprite));
+        shrinkTowardCentre(v, ModelParts.shrink(sprite));
         for (int vertex = 0; vertex < 4; vertex++) {
-            quad.uv(vertex, sprite.getFrameU((u[vertex]) / 16.0F), sprite.getFrameV((v[vertex]) / 16.0F));
+            quad.uv(vertex, sprite.getU((u[vertex]) / 16.0F), sprite.getV((v[vertex]) / 16.0F));
         }
+    }
+
+    public static BakedQuad projectBakedHorizontal(BakedQuad quad) {
+        Direction face = quad.direction();
+        TextureAtlasSprite sprite = quad.materialInfo().sprite();
+        if (!isHorizontal(face) || !shouldLockSprite(sprite)) return quad;
+        float y = quad.position0().y();
+        for (int i = 1; i < 4; i++) {
+            if (Math.abs(quad.position(i).y() - y) > POSITION_EPSILON) return quad;
+        }
+        float[] u = new float[4];
+        float[] v = new float[4];
+        for (int i = 0; i < 4; i++) {
+            var pos = quad.position(i);
+            u[i] = projectedU(face, pos.x(), pos.z());
+            v[i] = projectedV(face, pos.x(), pos.z());
+        }
+        if (!fitIntoSprite(u) || !fitIntoSprite(v)) return quad;
+        float shrink = ModelParts.shrink(sprite);
+        shrinkTowardCentre(u, shrink);
+        shrinkTowardCentre(v, shrink);
+        return new BakedQuad(quad.position0(), quad.position1(), quad.position2(), quad.position3(),
+                packedUv(sprite, u[0], v[0]), packedUv(sprite, u[1], v[1]),
+                packedUv(sprite, u[2], v[2]), packedUv(sprite, u[3], v[3]), face, quad.materialInfo());
+    }
+
+    private static long packedUv(TextureAtlasSprite sprite, float u, float v) {
+        return UVPair.pack(sprite.getU(u / SPRITE_UNITS), sprite.getV(v / SPRITE_UNITS));
     }
 
     public static boolean shouldProjectAtBake(Identifier modelId) {
@@ -148,8 +141,8 @@ public final class HorizontalUvLock {
         return path.startsWith("block/") && (path.endsWith("_block") || path.endsWith("_block_aged"));
     }
 
-    private static boolean shouldLockSprite(Sprite sprite) {
-        return sprite != null && shouldLockTexture(sprite.getContents().getId());
+    private static boolean shouldLockSprite(TextureAtlasSprite sprite) {
+        return sprite != null && shouldLockTexture(sprite.contents().name());
     }
 
     static float projectedU(Direction face, float x, float z) {
@@ -176,16 +169,6 @@ public final class HorizontalUvLock {
                 return false;
             }
             values[i] = Math.max(0.0F, Math.min(SPRITE_UNITS, value));
-        }
-        return true;
-    }
-
-    private static boolean isFlat(int[] vertexData, int stride) {
-        float y = Float.intBitsToFloat(vertexData[1]);
-        for (int vertex = 1; vertex < 4; vertex++) {
-            if (Math.abs(Float.intBitsToFloat(vertexData[vertex * stride + 1]) - y) > POSITION_EPSILON) {
-                return false;
-            }
         }
         return true;
     }

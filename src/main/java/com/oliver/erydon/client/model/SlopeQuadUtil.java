@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 final class SlopeQuadUtil {
     static final int DIRECTION_COUNT = Direction.values().length;

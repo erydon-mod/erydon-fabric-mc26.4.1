@@ -12,6 +12,7 @@ import csv
 import itertools
 import json
 import math
+import os
 import re
 import zipfile
 from collections import Counter
@@ -332,7 +333,11 @@ def diagram(path, records, variants):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--minecraft-jar", type=Path, default=Path.home() / ".gradle/caches/fabric-loom/1.21.1/minecraft-client.jar")
+    version = next(line.split("=", 1)[1].strip() for line in (ROOT / "gradle.properties").read_text(encoding="utf-8").splitlines()
+                   if line.startswith("minecraft_version="))
+    gradle_home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle"))
+    parser.add_argument("--minecraft-jar", type=Path,
+                        default=gradle_home / "caches/fabric-loom" / version / "minecraft-client.jar")
     parser.add_argument("--output", type=Path, default=ROOT / "build/reports/trim-connectivity")
     parser.add_argument("--pack", type=Path, action="append", default=[], help="Read-only Collection ZIP or source root; repeatable")
     args = parser.parse_args()

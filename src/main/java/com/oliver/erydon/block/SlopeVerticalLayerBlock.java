@@ -1,163 +1,163 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.util.BlockStateTagHelper;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.fluid.Fluid;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.IntProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
 import org.jetbrains.annotations.Nullable;
 
 /** Two complementary vertical slope wedges, independently stacked from the bottom of one cell. */
 public final class SlopeVerticalLayerBlock extends Block implements StackableLayer {
     private static final int MAX_LAYERS = 8;
-    public static final EnumProperty<Diagonal> DIAGONAL = EnumProperty.of("diagonal", Diagonal.class);
-    public static final IntProperty FIRST_LAYERS = IntProperty.of("first_layers", 0, MAX_LAYERS);
-    public static final IntProperty SECOND_LAYERS = IntProperty.of("second_layers", 0, MAX_LAYERS);
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
+    public static final EnumProperty<Diagonal> DIAGONAL = EnumProperty.create("diagonal", Diagonal.class);
+    public static final IntegerProperty FIRST_LAYERS = IntegerProperty.create("first_layers", 0, MAX_LAYERS);
+    public static final IntegerProperty SECOND_LAYERS = IntegerProperty.create("second_layers", 0, MAX_LAYERS);
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     private static final double EPSILON = 1.0e-6;
     private static final double WEDGE_STEP = 1.0 / 16.0;
     private static final VoxelShape[][][] SHAPES = makeShapes();
 
-    public SlopeVerticalLayerBlock(Settings settings) {
-        super(settings);
-        setDefaultState(getStateManager().getDefaultState().with(DIAGONAL, Diagonal.NORTH_SOUTH)
-                .with(FIRST_LAYERS, 1).with(SECOND_LAYERS, 0).with(WATERLOGGED, false));
+    public SlopeVerticalLayerBlock(Properties properties) {
+        super(properties);
+        registerDefaultState(getStateDefinition().any().setValue(DIAGONAL, Diagonal.NORTH_SOUTH)
+                .setValue(FIRST_LAYERS, 1).setValue(SECOND_LAYERS, 0).setValue(WATERLOGGED, false));
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(DIAGONAL, FIRST_LAYERS, SECOND_LAYERS, WATERLOGGED);
     }
 
     public static int layersAt(BlockState state, Direction corner) {
-        Diagonal diagonal = state.get(DIAGONAL);
-        if (corner == diagonal.first) return state.get(FIRST_LAYERS);
-        if (corner == diagonal.second()) return state.get(SECOND_LAYERS);
+        Diagonal diagonal = state.getValue(DIAGONAL);
+        if (corner == diagonal.first) return state.getValue(FIRST_LAYERS);
+        if (corner == diagonal.second()) return state.getValue(SECOND_LAYERS);
         return 0;
     }
 
     @Override
-    public boolean canReplace(BlockState state, ItemPlacementContext context) {
+    public boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
         return placementHalf(state, context) != null;
     }
 
     @Override
-    public @Nullable BlockState getPlacementState(ItemPlacementContext context) {
-        BlockPos pos = context.getBlockPos();
-        BlockState existing = context.getWorld().getBlockState(pos);
-        if (existing.isOf(this)) {
-            IntProperty half = placementHalf(existing, context);
-            return half == null ? null : dryIfFull(existing.with(half, existing.get(half) + 1));
+    public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
+        BlockPos pos = context.getClickedPos();
+        BlockState existing = context.getLevel().getBlockState(pos);
+        if (existing.is(this)) {
+            IntegerProperty half = placementHalf(existing, context);
+            return half == null ? null : dryIfFull(existing.setValue(half, existing.getValue(half) + 1));
         }
 
         Direction corner = SlopeVerticalBlock.placementCorner(context);
         Diagonal diagonal = Diagonal.forCorner(corner);
-        BlockState initial = heights(getDefaultState(), diagonal, corner, 1, 0)
-                .with(WATERLOGGED, context.getWorld().getFluidState(pos).getFluid() == Fluids.WATER);
-        BlockState copied = BlockStateTagHelper.applyBlockStateTag(initial, context.getStack());
-        return copied.get(FIRST_LAYERS) == 0 && copied.get(SECOND_LAYERS) == 0 ? initial : dryIfFull(copied);
+        BlockState initial = heights(defaultBlockState(), diagonal, corner, 1, 0)
+                .setValue(WATERLOGGED, context.getLevel().getFluidState(pos).getType() == Fluids.WATER);
+        BlockState copied = BlockStateTagHelper.applyBlockStateTag(initial, context.getItemInHand());
+        return copied.getValue(FIRST_LAYERS) == 0 && copied.getValue(SECOND_LAYERS) == 0 ? initial : dryIfFull(copied);
     }
 
-    private @Nullable IntProperty placementHalf(BlockState state, ItemPlacementContext context) {
-        if (!context.getStack().isOf(asItem()) || isFull(state)) return null;
+    private @Nullable IntegerProperty placementHalf(BlockState state, BlockPlaceContext context) {
+        if (!context.getItemInHand().is(asItem()) || isFull(state)) return null;
 
-        var hit = context.getHitPos();
-        BlockPos pos = context.getBlockPos();
+        var hit = context.getClickLocation();
+        BlockPos pos = context.getClickedPos();
         double x = hit.x - pos.getX(), y = hit.y - pos.getY(), z = hit.z - pos.getZ();
-        Diagonal diagonal = state.get(DIAGONAL);
+        Diagonal diagonal = state.getValue(DIAGONAL);
         double plane = diagonal.distanceFromSplit(x, z);
-        IntProperty half = plane <= 0 ? FIRST_LAYERS : SECOND_LAYERS;
-        Direction face = context.getSide();
+        IntegerProperty half = plane <= 0 ? FIRST_LAYERS : SECOND_LAYERS;
+        Direction face = context.getClickedFace();
 
-        if (context.canReplaceExisting() && face.getAxis().isHorizontal()) {
+        if (context.replacingClickedOnBlock() && face.getAxis().isHorizontal()) {
             double coordinate = face.getAxis() == Direction.Axis.X ? x : z;
             boolean onStep = coordinate > EPSILON && coordinate < 1 - EPSILON
                     && Math.abs(plane) <= WEDGE_STEP + EPSILON;
             if (onStep) {
                 // The inward wall of the taller stack points at the lower half.
-                boolean towardsFirst = diagonal.distanceFromSplit(x + face.getOffsetX(), z + face.getOffsetZ()) < plane;
-                IntProperty lower = towardsFirst ? FIRST_LAYERS : SECOND_LAYERS;
-                if (state.get(lower) < state.get(opposite(lower)) && y > height(state, lower) + EPSILON) half = lower;
-            } else if (context.getPlayer() == null || !context.getPlayer().isSneaking()) {
+                boolean towardsFirst = diagonal.distanceFromSplit(x + face.getStepX(), z + face.getStepZ()) < plane;
+                IntegerProperty lower = towardsFirst ? FIRST_LAYERS : SECOND_LAYERS;
+                if (state.getValue(lower) < state.getValue(opposite(lower)) && y > height(state, lower) + EPSILON) half = lower;
+            } else if (context.getPlayer() == null || !context.getPlayer().isShiftKeyDown()) {
                 return null;
             }
-        } else if (context.canReplaceExisting() && face == Direction.UP && Math.abs(plane) <= WEDGE_STEP + EPSILON) {
+        } else if (context.replacingClickedOnBlock() && face == Direction.UP && Math.abs(plane) <= WEDGE_STEP + EPSILON) {
             // The conservative vanilla collision steps overlap the exact diagonal by one pixel.
-            IntProperty other = opposite(half);
-            if (state.get(other) > 0 && Math.abs(y - height(state, other)) <= EPSILON
+            IntegerProperty other = opposite(half);
+            if (state.getValue(other) > 0 && Math.abs(y - height(state, other)) <= EPSILON
                     && Math.abs(y - height(state, half)) > EPSILON) half = other;
         }
-        return state.get(half) < MAX_LAYERS ? half : null;
+        return state.getValue(half) < MAX_LAYERS ? half : null;
     }
 
-    private static IntProperty opposite(IntProperty half) {
+    private static IntegerProperty opposite(IntegerProperty half) {
         return half == FIRST_LAYERS ? SECOND_LAYERS : FIRST_LAYERS;
     }
 
-    private static double height(BlockState state, IntProperty half) {
-        return state.get(half) / (double) MAX_LAYERS;
+    private static double height(BlockState state, IntegerProperty half) {
+        return state.getValue(half) / (double) MAX_LAYERS;
     }
 
     private static boolean isFull(BlockState state) {
-        return state.get(FIRST_LAYERS) == MAX_LAYERS && state.get(SECOND_LAYERS) == MAX_LAYERS;
+        return state.getValue(FIRST_LAYERS) == MAX_LAYERS && state.getValue(SECOND_LAYERS) == MAX_LAYERS;
     }
 
     private static BlockState dryIfFull(BlockState state) {
-        return isFull(state) ? state.with(WATERLOGGED, false) : state;
+        return isFull(state) ? state.setValue(WATERLOGGED, false) : state;
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return SHAPES[state.get(DIAGONAL).ordinal()][state.get(FIRST_LAYERS)][state.get(SECOND_LAYERS)];
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return SHAPES[state.getValue(DIAGONAL).ordinal()][state.getValue(FIRST_LAYERS)][state.getValue(SECOND_LAYERS)];
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return getOutlineShape(state, world, pos, context);
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return getShape(state, world, pos, context);
     }
 
     @Override
-    public boolean hasSidedTransparency(BlockState state) {
+    public boolean useShapeForLightOcclusion(BlockState state) {
         return !isFull(state);
     }
 
     @Override
-    public int getOpacity(BlockState state, BlockView world, BlockPos pos) {
+    public int getLightDampening(BlockState state) {
         // The slope's non-opaque settings are required for partial shapes. The completed stone cube blocks light.
-        return isFull(state) ? world.getMaxLightLevel() : super.getOpacity(state, world, pos);
+        return isFull(state) ? 15 : super.getLightDampening(state);
     }
 
     @Override
-    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
-        return !isFull(state) && super.isTransparent(state, world, pos);
+    public boolean propagatesSkylightDown(BlockState state) {
+        return !isFull(state) && super.propagatesSkylightDown(state);
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return transform(state, rotation.rotate(state.get(DIAGONAL).first));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return transform(state, rotation.rotate(state.getValue(DIAGONAL).first));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        Direction first = state.get(DIAGONAL).first;
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        Direction first = state.getValue(DIAGONAL).first;
         Direction mirrored = switch (mirror) {
             case NONE -> first;
             case LEFT_RIGHT -> first == Direction.NORTH ? Direction.WEST : Direction.SOUTH;
@@ -167,43 +167,44 @@ public final class SlopeVerticalLayerBlock extends Block implements StackableLay
     }
 
     private static BlockState transform(BlockState state, Direction first) {
-        return heights(state, Diagonal.forCorner(first), first, state.get(FIRST_LAYERS), state.get(SECOND_LAYERS));
+        return heights(state, Diagonal.forCorner(first), first, state.getValue(FIRST_LAYERS), state.getValue(SECOND_LAYERS));
     }
 
     private static BlockState heights(BlockState state, Diagonal diagonal, Direction corner, int selected, int opposite) {
         boolean first = corner == diagonal.first;
-        return state.with(DIAGONAL, diagonal).with(FIRST_LAYERS, first ? selected : opposite)
-                .with(SECOND_LAYERS, first ? opposite : selected);
+        return state.setValue(DIAGONAL, diagonal).setValue(FIRST_LAYERS, first ? selected : opposite)
+                .setValue(SECOND_LAYERS, first ? opposite : selected);
     }
 
     @Override
     public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) && !isFull(state) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) && !isFull(state) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     @Override
-    public boolean canFillWithFluid(net.minecraft.entity.player.PlayerEntity player, BlockView world, BlockPos pos, BlockState state, Fluid fluid) {
-        return !isFull(state) && StackableLayer.super.canFillWithFluid(player, world, pos, state, fluid);
+    public boolean canPlaceLiquid(net.minecraft.world.entity.LivingEntity player, BlockGetter world, BlockPos pos, BlockState state, FluidState fluid) {
+        return !isFull(state) && StackableLayer.super.canPlaceLiquid(player, world, pos, state, fluid);
     }
 
     @Override
-    public boolean tryFillWithFluid(WorldAccess world, BlockPos pos, BlockState state, FluidState fluid) {
-        return !isFull(state) && StackableLayer.super.tryFillWithFluid(world, pos, state, fluid);
+    public boolean placeLiquid(LevelAccessor world, BlockPos pos, BlockState state, FluidState fluid) {
+        return !isFull(state) && StackableLayer.super.placeLiquid(world, pos, state, fluid);
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state, Direction direction, BlockState neighborState,
-                                                WorldAccess world, BlockPos pos, BlockPos neighborPos) {
-        if (!getFluidState(state).isEmpty()) world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
-        return super.getStateForNeighborUpdate(state, direction, neighborState, world, pos, neighborPos);
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        if (!getFluidState(state).isEmpty()) ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
+        return super.updateShape(state, world, ticks, pos, direction, neighborPos, neighborState, random);
     }
 
     private static VoxelShape[][][] makeShapes() {
         VoxelShape[] slabs = new VoxelShape[MAX_LAYERS + 1];
         VoxelShape[][] wedges = new VoxelShape[MAX_LAYERS + 1][];
-        slabs[0] = VoxelShapes.empty();
+        slabs[0] = Shapes.empty();
         for (int count = 1; count <= MAX_LAYERS; count++) {
-            slabs[count] = count == MAX_LAYERS ? VoxelShapes.fullCube() : createCuboidShape(0, 0, 0, 16, 2 * count, 16);
+            slabs[count] = count == MAX_LAYERS ? Shapes.block() : box(0, 0, 0, 16, 2 * count, 16);
             wedges[count] = SlopeVerticalBlock.wedgesAtHeight(2 * count);
         }
         VoxelShape[][][] shapes = new VoxelShape[Diagonal.values().length][MAX_LAYERS + 1][MAX_LAYERS + 1];
@@ -212,13 +213,13 @@ public final class SlopeVerticalLayerBlock extends Block implements StackableLay
                 int shorter = Math.min(a, b), taller = Math.max(a, b);
                 Direction corner = a > b ? diagonal.first : diagonal.second();
                 shapes[diagonal.ordinal()][a][b] = a == b ? slabs[a]
-                        : VoxelShapes.union(slabs[shorter], wedges[taller][corner.getHorizontal()]);
+                        : Shapes.or(slabs[shorter], wedges[taller][corner.get2DDataValue()]);
             }
         }
         return shapes;
     }
 
-    public enum Diagonal implements StringIdentifiable {
+    public enum Diagonal implements StringRepresentable {
         NORTH_SOUTH("north_south", Direction.NORTH),
         EAST_WEST("east_west", Direction.EAST);
 
@@ -242,6 +243,6 @@ public final class SlopeVerticalLayerBlock extends Block implements StackableLay
         }
 
         @Override
-        public String asString() { return id; }
+        public String getSerializedName() { return id; }
     }
 }

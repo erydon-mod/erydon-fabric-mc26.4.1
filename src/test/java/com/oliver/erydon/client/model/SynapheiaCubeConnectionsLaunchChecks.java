@@ -1,15 +1,19 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.SlopeBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.Arrays;
 import java.util.List;
@@ -19,16 +23,16 @@ import java.util.stream.IntStream;
 
 /** Exercises the real cube mask after registry bootstrap, without client model access. */
 public final class SynapheiaCubeConnectionsLaunchChecks {
-    private static final BlockPos ORIGIN = new BlockPos(20, 64, -30);
+    private static final BlockPos ZERO = new BlockPos(20, 64, -30);
 
     private SynapheiaCubeConnectionsLaunchChecks() { }
 
     public static void run() {
-        BlockState stone = Blocks.STONE.getDefaultState();
-        BlockState air = Blocks.AIR.getDefaultState();
-        Identifier stoneId = Registries.BLOCK.getId(Blocks.STONE);
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        BlockState air = Blocks.AIR.defaultBlockState();
+        Identifier stoneId = BuiltInRegistries.BLOCK.getKey(Blocks.STONE);
         List<Identifier> tiles = IntStream.range(0, 47)
-                .mapToObj(index -> Identifier.of("minecraft", "block/cube_connection_probe/" + index)).toList();
+                .mapToObj(index -> Identifier.fromNamespaceAndPath("minecraft", "block/cube_connection_probe/" + index)).toList();
         int checked = 0;
         for (Direction face : Direction.values()) {
             Offset[] cardinals = classicDirections(face);
@@ -47,17 +51,17 @@ public final class SynapheiaCubeConnectionsLaunchChecks {
                         put(states, stone, diagonal, face, pattern, seamPattern, 2 * direction + 1);
                     }
                     var rule = new SynapheiaManifest.Rule(
-                            Identifier.of("minecraft", "cube_connection_probe"), "probe",
+                            Identifier.fromNamespaceAndPath("minecraft", "cube_connection_probe"), "probe",
                             SynapheiaManifest.Method.OVERLAY_CTM, tiles, Set.of(Direction.values()),
                             Set.of(stoneId), Set.of(), SynapheiaManifest.OverlayShape.SOURCE,
                             SynapheiaManifest.OverlayConnection.RULE, innerSeams, 20);
                     int[] reads = new int[27];
                     SynapheiaNeighbourCache cache = new SynapheiaNeighbourCache(pos -> {
-                        int slot = index(pos.getX() - ORIGIN.getX(), pos.getY() - ORIGIN.getY(),
-                                pos.getZ() - ORIGIN.getZ());
+                        int slot = index(pos.getX() - ZERO.getX(), pos.getY() - ZERO.getY(),
+                                pos.getZ() - ZERO.getZ());
                         require(++reads[slot] == 1, "Production mask read a cached cell more than once");
                         return states[slot];
-                    }, ORIGIN);
+                    }, ZERO);
                     int expected = classicMask(states, stone, cardinals, face, innerSeams);
                     int actual = SynapheiaRepeatBakedModel.connectionMask(cache, stone, face, rule);
                     String context = face + ", pattern=" + pattern + ", seamPattern=" + seamPattern
@@ -85,33 +89,33 @@ public final class SynapheiaCubeConnectionsLaunchChecks {
 
     /** Actual registry/state/material/visibility branches, with model geometry injected before client startup. */
     private static void foldedMasks(List<Identifier> tiles, Identifier stoneId) {
-        Identifier slopeId = Identifier.of("erydon", "glacium_slope");
+        Identifier slopeId = Identifier.fromNamespaceAndPath("erydon", "glacium_slope");
         // The focused bootstrap need not register the full architectural catalogue.
         // Reuse a real existing block, or register just this production slope fixture.
-        if (!Registries.BLOCK.containsId(slopeId)) {
-            Block fixture = Registry.register(Registries.BLOCK, slopeId,
-                    new SlopeBlock(Block.Settings.copy(Blocks.STONE)));
-            fixture.getStateManager().getStates().forEach(BlockState::initShapeCache);
+        if (!BuiltInRegistries.BLOCK.containsKey(slopeId)) {
+            Block fixture = Registry.register(BuiltInRegistries.BLOCK, slopeId,
+                    new SlopeBlock(SynapheiaLaunchFixtures.stone(slopeId)));
+            fixture.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
         }
-        var block = Registries.BLOCK.get(slopeId);
+        var block = BuiltInRegistries.BLOCK.getValue(slopeId);
         require(block instanceof SlopeBlock, "Missing real registered slope fixture");
-        BlockState stone = Blocks.STONE.getDefaultState();
+        BlockState stone = Blocks.STONE.defaultBlockState();
         int checked = 0;
-        for (Direction facing : Direction.Type.HORIZONTAL) for (BlockHalf half : BlockHalf.values()) {
-            BlockState slope = block.getDefaultState().with(SlopeBlock.FACING, facing)
-                    .with(SlopeBlock.HALF, half).with(SlopeBlock.SHAPE, SlopeBlock.SlopeShape.STRAIGHT);
+        for (Direction facing : Direction.Plane.HORIZONTAL) for (Half half : Half.values()) {
+            BlockState slope = block.defaultBlockState().setValue(SlopeBlock.FACING, facing)
+                    .setValue(SlopeBlock.HALF, half).setValue(SlopeBlock.SHAPE, SlopeBlock.SlopeShape.STRAIGHT);
             int yDegrees = switch (facing) {
                 case EAST -> 0; case SOUTH -> 90; case WEST -> 180; case NORTH -> 270;
                 default -> throw new AssertionError("Non-horizontal slope facing");
             };
-            FixedSlopeRotation rotation = FixedSlopeRotation.of(half == BlockHalf.TOP ? 180 : 0, yDegrees);
+            FixedSlopeRotation rotation = FixedSlopeRotation.of(half == Half.TOP ? 180 : 0, yDegrees);
             // Canonical smoothStraightQuads hypotenuse, transformed exactly like the actual placed model.
             var ramp = new SynapheiaSlopeConnections.Surface(rotation.mapFace(Direction.UP),
                     point(rotation, 0, 1, 0), point(rotation, 0, 1, 1),
                     point(rotation, 1, 0, 1), point(rotation, 1, 0, 0));
             Direction highFace = rotation.mapFace(Direction.WEST);
             Direction lowFace = rotation.mapFace(Direction.EAST);
-            int sign = half == BlockHalf.BOTTOM ? 1 : -1;
+            int sign = half == Half.BOTTOM ? 1 : -1;
             Offset high = new Offset(0, sign, 0), low = new Offset(0, -sign, 0);
             int highBit = edgeBit(ramp.face, highFace), lowBit = edgeBit(ramp.face, lowFace);
             var rule = foldedRule(tiles, stoneId, slopeId, Set.of(Direction.values()),
@@ -137,16 +141,16 @@ public final class SynapheiaCubeConnectionsLaunchChecks {
             BlockState[] highReverse = scene(stone);
             set(highReverse, low, slope);
             assertFolded(highReverse, stone, SynapheiaSlopeConnections.cubeFace(highFace), rule, resolver,
-                    edgeBit(highFace, half == BlockHalf.BOTTOM ? Direction.DOWN : Direction.UP),
+                    edgeBit(highFace, half == Half.BOTTOM ? Direction.DOWN : Direction.UP),
                     context + " reciprocal high cube");
             BlockState[] lowReverse = scene(stone);
             set(lowReverse, high, slope);
             assertFolded(lowReverse, stone, SynapheiaSlopeConnections.cubeFace(lowFace), rule, resolver,
-                    edgeBit(lowFace, half == BlockHalf.BOTTOM ? Direction.UP : Direction.DOWN),
+                    edgeBit(lowFace, half == Half.BOTTOM ? Direction.UP : Direction.DOWN),
                     context + " reciprocal low cube");
 
             BlockState[] mismatched = both.clone();
-            set(mismatched, high, Blocks.DIRT.getDefaultState());
+            set(mismatched, high, Blocks.DIRT.defaultBlockState());
             assertFolded(mismatched, slope, ramp, rule, resolver, lowBit, context + " unlisted material");
             var sameBlockOnly = foldedRule(tiles, stoneId, slopeId, Set.of(Direction.values()),
                     SynapheiaManifest.OverlayConnection.BLOCK, true);
@@ -199,7 +203,7 @@ public final class SynapheiaCubeConnectionsLaunchChecks {
     private static SynapheiaManifest.Rule foldedRule(List<Identifier> tiles, Identifier stoneId,
             Identifier slopeId, Set<Direction> faces, SynapheiaManifest.OverlayConnection connection,
             boolean innerSeams) {
-        return new SynapheiaManifest.Rule(Identifier.of("minecraft", "folded_connection_probe"), "probe",
+        return new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("minecraft", "folded_connection_probe"), "probe",
                 SynapheiaManifest.Method.OVERLAY_CTM, tiles, faces, Set.of(stoneId, slopeId), Set.of(),
                 SynapheiaManifest.OverlayShape.SOURCE, connection, innerSeams, 20);
     }
@@ -211,13 +215,13 @@ public final class SynapheiaCubeConnectionsLaunchChecks {
 
     private static BlockState[] scene(BlockState source) {
         BlockState[] states = new BlockState[27];
-        Arrays.fill(states, Blocks.AIR.getDefaultState());
+        Arrays.fill(states, Blocks.AIR.defaultBlockState());
         states[index(0, 0, 0)] = source;
         return states;
     }
 
-    private static void set(BlockState[] states, Offset offset, BlockState state) {
-        states[index(offset.x, offset.y, offset.z)] = state;
+    private static void set(BlockState[] states, Offset relative, BlockState state) {
+        states[index(relative.x, relative.y, relative.z)] = state;
     }
 
     private static void assertFolded(BlockState[] states, BlockState state,
@@ -226,11 +230,11 @@ public final class SynapheiaCubeConnectionsLaunchChecks {
                     List<SynapheiaSlopeConnections.Surface>> resolver, int expected, String context) {
         int[] reads = new int[27];
         SynapheiaNeighbourCache cache = new SynapheiaNeighbourCache(pos -> {
-            int slot = index(pos.getX() - ORIGIN.getX(), pos.getY() - ORIGIN.getY(),
-                    pos.getZ() - ORIGIN.getZ());
+            int slot = index(pos.getX() - ZERO.getX(), pos.getY() - ZERO.getY(),
+                    pos.getZ() - ZERO.getZ());
             require(++reads[slot] == 1, "Folded mask read a cached cell more than once: " + context);
             return states[slot];
-        }, ORIGIN);
+        }, ZERO);
         int actual = SynapheiaRepeatBakedModel.surfaceConnectionMask(cache, state, source.face, rule, source, resolver);
         require(actual == expected, "Production folded mask incorrect: " + context
                 + ", expected=" + expected + ", actual=" + actual);
@@ -253,8 +257,8 @@ public final class SynapheiaCubeConnectionsLaunchChecks {
                             int pattern, int seamPattern, int bit) {
         if ((pattern & (1 << bit)) != 0) states[index(target.x, target.y, target.z)] = stone;
         if ((seamPattern & (1 << bit)) != 0) {
-            states[index(target.x + face.getOffsetX(), target.y + face.getOffsetY(),
-                    target.z + face.getOffsetZ())] = stone;
+            states[index(target.x + face.getStepX(), target.y + face.getStepY(),
+                    target.z + face.getStepZ())] = stone;
         }
     }
 
@@ -280,16 +284,16 @@ public final class SynapheiaCubeConnectionsLaunchChecks {
     private static boolean classicConnects(BlockState[] states, BlockState stone, Offset target,
                                            Direction face, boolean innerSeams) {
         return states[index(target.x, target.y, target.z)] == stone
-                && (!innerSeams || states[index(target.x + face.getOffsetX(), target.y + face.getOffsetY(),
-                target.z + face.getOffsetZ())] != stone);
+                && (!innerSeams || states[index(target.x + face.getStepX(), target.y + face.getStepY(),
+                target.z + face.getStepZ())] != stone);
     }
 
     /** Independent vanilla face basis; deliberately does not call production tangentOffset. */
     private static Offset[] classicDirections(Direction face) {
         Direction vertical = face == Direction.UP ? Direction.NORTH
                 : face == Direction.DOWN ? Direction.SOUTH : Direction.UP;
-        Direction horizontal = face.getDirection() == Direction.AxisDirection.NEGATIVE
-                ? vertical.rotateClockwise(face.getAxis()) : vertical.rotateCounterclockwise(face.getAxis());
+        Direction horizontal = face.getAxisDirection() == Direction.AxisDirection.NEGATIVE
+                ? vertical.getClockWise(face.getAxis()) : vertical.getCounterClockWise(face.getAxis());
         return new Offset[]{Offset.of(horizontal), Offset.of(vertical.getOpposite()),
                 Offset.of(horizontal.getOpposite()), Offset.of(vertical)};
     }
@@ -306,8 +310,25 @@ public final class SynapheiaCubeConnectionsLaunchChecks {
 
     private record Offset(int x, int y, int z) {
         static Offset of(Direction direction) {
-            return new Offset(direction.getOffsetX(), direction.getOffsetY(), direction.getOffsetZ());
+            return new Offset(direction.getStepX(), direction.getStepY(), direction.getStepZ());
         }
         Offset plus(Offset other) { return new Offset(x + other.x, y + other.y, z + other.z); }
+    }
+}
+
+/** Shared by the focused Synapheia probes, which run before client startup. */
+final class SynapheiaLaunchFixtures {
+    private SynapheiaLaunchFixtures() { }
+
+    static Block.Properties stone(Identifier id) {
+        return Block.Properties.ofFullCopy(Blocks.STONE).setId(ResourceKey.create(Registries.BLOCK, id));
+    }
+
+    static void renderer() {
+        try {
+            Renderer.get();
+        } catch (UnsupportedOperationException missingRenderer) {
+            Renderer.register(IndigoRenderer.INSTANCE);
+        }
     }
 }

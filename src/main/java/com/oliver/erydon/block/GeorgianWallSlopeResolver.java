@@ -1,21 +1,21 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.SlabBlock;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.SlabType;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.block.enums.WallShape;
-import net.minecraft.state.property.Properties;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.level.block.state.properties.WallSide;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,11 +32,11 @@ public final class GeorgianWallSlopeResolver {
     private GeorgianWallSlopeResolver() {
     }
 
-    public static Mode resolve(BlockView world, BlockState state, BlockPos pos) {
+    public static Mode resolve(BlockGetter world, BlockState state, BlockPos pos) {
         return resolve(world, state, pos, -1);
     }
 
-    static Mode resolve(BlockView world, BlockState state, BlockPos pos, int railConnections) {
+    static Mode resolve(BlockGetter world, BlockState state, BlockPos pos, int railConnections) {
         if (!(state.getBlock() instanceof DiagonalWallBlock)) {
             return Mode.NONE;
         }
@@ -46,12 +46,12 @@ public final class GeorgianWallSlopeResolver {
         // the world. Keep accurate interaction shapes on the client and server
         // thread, but make background lighting use DiagonalWallBlock's cached
         // flat shape without entering any world-derived resolver path.
-        if (world instanceof ServerWorld serverWorld
-                && !serverWorld.getServer().isOnThread()) {
+        if (world instanceof ServerLevel serverWorld
+                && !serverWorld.getServer().isSameThread()) {
             return Mode.NONE;
         }
 
-        BlockPos below = pos.down();
+        BlockPos below = pos.below();
         BlockState support = loadedState(world, below);
         Part supportPart = partForSupport(world, below, support);
         SlopeCandidate candidate = findSlopeCandidate(world, pos, supportPart, support);
@@ -87,14 +87,14 @@ public final class GeorgianWallSlopeResolver {
             boolean hasFlatCorner = (rails & ~axial) != 0;
             flatAbove = !continuesUphill && (rails & GeorgianWallJunction.bit(candidate.uphill())) != 0;
             flatBelow = !continuesDownhill && ((rails & GeorgianWallJunction.bit(candidate.uphill().getOpposite())) != 0
-                    || isWall(world, pos.offset(candidate.uphill().getOpposite()).down()));
+                    || isWall(world, pos.relative(candidate.uphill().getOpposite()).below()));
             flatBelow |= isLowCornerBoundary(hasFlatCorner, continuesUphill, continuesDownhill);
             flatAbove |= isHighCornerBoundary(hasFlatCorner, continuesUphill, continuesDownhill);
         } else if (supportPart == Part.UPPER && continuesUphill) {
             // The next full-height section is a level landing unless a raised
             // half-height section follows it. Keep reads inside chunk meshers'
             // two-block boundary, even when that landing branches again.
-            flatAbove = !isShallowRunWall(world, pos.offset(candidate.uphill(), 2).up(), Part.UPPER,
+            flatAbove = !isShallowRunWall(world, pos.relative(candidate.uphill(), 2).above(), Part.UPPER,
                     candidate.uphill());
         }
         flatBelow |= isLowShallowTermination(
@@ -146,12 +146,12 @@ public final class GeorgianWallSlopeResolver {
         return new Mode(supportPart, uphill, profile, variant);
     }
 
-    public static Part partForSupport(BlockView world, BlockPos supportPos) {
+    public static Part partForSupport(BlockGetter world, BlockPos supportPos) {
         BlockState support = loadedState(world, supportPos);
         return partForSupport(world, supportPos, support);
     }
 
-    private static Part partForSupport(BlockView world, BlockPos supportPos, BlockState support) {
+    private static Part partForSupport(BlockGetter world, BlockPos supportPos, BlockState support) {
         // A Georgian wall is never a stair support. Avoid recursively asking a
         // stacked wall for its own world-derived interaction shape.
         if (support.getBlock() instanceof DiagonalWallBlock) {
@@ -161,30 +161,30 @@ public final class GeorgianWallSlopeResolver {
         if (incline.shallow()) return incline.shallowPart();
         // Smooth wedges use their facing, never their bounding box. Other mods' stairs
         // retain the original shape checks below for custom full or half-height supports.
-        if (incline != GeorgianWallSupport.OTHER && !(support.getBlock() instanceof StairsBlock)) return Part.NONE;
+        if (incline != GeorgianWallSupport.OTHER && !(support.getBlock() instanceof StairBlock)) return Part.NONE;
 
-        if (support.getBlock() instanceof SlabBlock && support.contains(Properties.SLAB_TYPE)) {
-            return partForSlab(support.get(Properties.SLAB_TYPE));
+        if (support.getBlock() instanceof SlabBlock && support.hasProperty(BlockStateProperties.SLAB_TYPE)) {
+            return partForSlab(support.getValue(BlockStateProperties.SLAB_TYPE));
         }
 
         if (support.getBlock() instanceof LayerBlock
-                && support.contains(LayerBlock.LAYERS)
-                && support.contains(LayerBlock.TOP)) {
+                && support.hasProperty(LayerBlock.LAYERS)
+                && support.hasProperty(LayerBlock.TOP)) {
             return partForLayer(
-                    support.get(LayerBlock.LAYERS),
-                    support.get(LayerBlock.TOP)
+                    support.getValue(LayerBlock.LAYERS),
+                    support.getValue(LayerBlock.TOP)
             );
         }
 
         if (support.getBlock() instanceof LayerMultifaceBlock) {
             return partForMultifaceLayer(
-                    support.get(LayerMultifaceBlock.LAYERS),
-                    support.get(LayerMultifaceBlock.NORTH),
-                    support.get(LayerMultifaceBlock.SOUTH),
-                    support.get(LayerMultifaceBlock.EAST),
-                    support.get(LayerMultifaceBlock.WEST),
-                    support.get(LayerMultifaceBlock.UP),
-                    support.get(LayerMultifaceBlock.DOWN)
+                    support.getValue(LayerMultifaceBlock.LAYERS),
+                    support.getValue(LayerMultifaceBlock.NORTH),
+                    support.getValue(LayerMultifaceBlock.SOUTH),
+                    support.getValue(LayerMultifaceBlock.EAST),
+                    support.getValue(LayerMultifaceBlock.WEST),
+                    support.getValue(LayerMultifaceBlock.UP),
+                    support.getValue(LayerMultifaceBlock.DOWN)
             );
         }
 
@@ -199,16 +199,16 @@ public final class GeorgianWallSlopeResolver {
         // A loaded support can have its own shape hook that reads across a chunk edge.
         // Give that hook the same ready-chunk boundary as the original support lookup.
         world = LoadedInteractionView.of(world);
-        VoxelShape outline = support.getOutlineShape(world, supportPos, ShapeContext.absent());
+        VoxelShape outline = support.getShape(world, supportPos, CollisionContext.empty());
         if (isLowerHalfLayer(outline)) {
             return Part.UPPER;
         }
 
-        VoxelShape collision = support.getCollisionShape(world, supportPos, ShapeContext.absent());
-        return Block.isShapeFullCube(collision) ? Part.LOWER : Part.NONE;
+        VoxelShape collision = support.getCollisionShape(world, supportPos, CollisionContext.empty());
+        return Block.isShapeFullBlock(collision) ? Part.LOWER : Part.NONE;
     }
 
-    private static SlopeCandidate findSlopeCandidate(BlockView world, BlockPos pos, Part part, BlockState support) {
+    private static SlopeCandidate findSlopeCandidate(BlockGetter world, BlockPos pos, Part part, BlockState support) {
         // A slab at a landing can see several full-height side walls at its
         // own Y. The wall one level away identifies the genuine flight.
         SlopeCandidate gradeChange = null;
@@ -220,15 +220,15 @@ public final class GeorgianWallSlopeResolver {
         // a shallow flight (a flat continuation). Without a wall a level up
         // or down there is no incline to resolve, even at a junction.
         if (fullLanding && !hasVerticalNeighbour(world, pos)) return null;
-        boolean shallowCorner = incline.shallow() && GeorgianWallSupport.turn(support) != StairShape.STRAIGHT;
+        boolean shallowCorner = incline.shallow() && GeorgianWallSupport.turn(support) != StairsShape.STRAIGHT;
         boolean hasDescendingStair = false;
-        for (Direction direction : Direction.Type.HORIZONTAL) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
             if (part != Part.NONE && supportsShallowDirection(support, direction)) {
                 boolean lower = part == Part.LOWER;
                 Part other = lower ? Part.UPPER : Part.LOWER;
                 BlockPos gradedNeighbour = lower
-                        ? pos.offset(direction).up()
-                        : pos.offset(direction.getOpposite()).down();
+                        ? pos.relative(direction).above()
+                        : pos.relative(direction.getOpposite()).below();
                 if (isShallowRunWall(world, gradedNeighbour, other, direction)) {
                     sawShallowGrade = true;
                     BlockPos foot = lower ? pos : gradedNeighbour;
@@ -241,7 +241,7 @@ public final class GeorgianWallSlopeResolver {
                     }
                 } else if (gradeChange == null && level != SlopeCandidate.AMBIGUOUS
                         && !shallowCorner
-                        && isShallowRunWall(world, pos.offset(lower ? direction.getOpposite() : direction),
+                        && isShallowRunWall(world, pos.relative(lower ? direction.getOpposite() : direction),
                                 other, direction)) {
                     level = level == null ? new SlopeCandidate(Profile.SHALLOW_27, direction)
                             : SlopeCandidate.AMBIGUOUS;
@@ -254,7 +254,7 @@ public final class GeorgianWallSlopeResolver {
                 gradeChange = new SlopeCandidate(Profile.STEEP_45, direction);
             }
             if (fullLanding && !hasDescendingStair) {
-                hasDescendingStair = steepStairWall(world, pos.offset(direction).down(), direction.getOpposite());
+                hasDescendingStair = steepStairWall(world, pos.relative(direction).below(), direction.getOpposite());
             }
         }
         if (hasDescendingStair) {
@@ -266,21 +266,21 @@ public final class GeorgianWallSlopeResolver {
         return sawShallowGrade ? SlopeCandidate.AMBIGUOUS : level;
     }
 
-    private static boolean hasVerticalNeighbour(BlockView world, BlockPos pos) {
-        BlockPos.Mutable probe = new BlockPos.Mutable();
-        for (Direction side : Direction.Type.HORIZONTAL) {
+    private static boolean hasVerticalNeighbour(BlockGetter world, BlockPos pos) {
+        BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
+        for (Direction side : Direction.Plane.HORIZONTAL) {
             probe.set(pos).move(side).move(Direction.DOWN);
             if (isWall(world, probe) || isWall(world, probe.move(Direction.UP, 2))) return true;
         }
         return false;
     }
 
-    private static SlopeCandidate sharedLanding(BlockView world, BlockPos pos, BlockState support, Part part) {
+    private static SlopeCandidate sharedLanding(BlockGetter world, BlockPos pos, BlockState support, Part part) {
         int packed = 0;
         int count = 0;
         Flight single = Flight.NONE;
         Direction singleSide = Direction.NORTH;
-        for (Direction outward : Direction.Type.HORIZONTAL) {
+        for (Direction outward : Direction.Plane.HORIZONTAL) {
             Flight rising = landingArm(world, pos, support, part, outward, true);
             Flight falling = landingArm(world, pos, support, part, outward, false);
             if (rising != Flight.NONE && falling != Flight.NONE) return SlopeCandidate.AMBIGUOUS;
@@ -300,15 +300,15 @@ public final class GeorgianWallSlopeResolver {
     }
 
     /** Two flight arms already meet at this landing, so a level diagonal would cut across their turn. */
-    static boolean turnsThroughLanding(BlockView world, BlockPos corner, Direction first, Direction second) {
-        return hasTurningArms(world, corner.down(), first, second, true)
-                || hasTurningArms(world, corner.up(), first, second, false);
+    static boolean turnsThroughLanding(BlockGetter world, BlockPos corner, Direction first, Direction second) {
+        return hasTurningArms(world, corner.below(), first, second, true)
+                || hasTurningArms(world, corner.above(), first, second, false);
     }
 
-    private static boolean hasTurningArms(BlockView world, BlockPos hub, Direction first, Direction second,
+    private static boolean hasTurningArms(BlockGetter world, BlockPos hub, Direction first, Direction second,
                                            boolean rising) {
         if (!isWall(world, hub)) return false;
-        BlockPos below = hub.down();
+        BlockPos below = hub.below();
         BlockState support = loadedState(world, below);
         Part part = partForSupport(world, below, support);
         if (part == Part.NONE && GeorgianWallSupport.of(support) == GeorgianWallSupport.OTHER) return false;
@@ -316,10 +316,10 @@ public final class GeorgianWallSlopeResolver {
                 && landingArm(world, hub, support, part, second, rising) != Flight.NONE;
     }
 
-    private static Flight landingArm(BlockView world, BlockPos hub, BlockState support, Part part,
+    private static Flight landingArm(BlockGetter world, BlockPos hub, BlockState support, Part part,
                                       Direction outward, boolean rising) {
         Direction uphill = rising ? outward : outward.getOpposite();
-        BlockPos end = hub.offset(outward).add(0, rising ? 1 : -1, 0);
+        BlockPos end = hub.relative(outward).offset(0, rising ? 1 : -1, 0);
         if (GeorgianWallSupport.of(support) == GeorgianWallSupport.OTHER || isAlignedSteepSupport(support, uphill)) {
             if (steepStairWall(world, end, uphill)) return rising ? Flight.STEEP_RISE : Flight.STEEP_FALL;
         }
@@ -331,49 +331,49 @@ public final class GeorgianWallSlopeResolver {
         return Flight.NONE;
     }
 
-    private static boolean steepStairWall(BlockView world, BlockPos pos, Direction uphill) {
-        return isWall(world, pos) && isAlignedSteepSupport(loadedState(world, pos.down()), uphill);
+    private static boolean steepStairWall(BlockGetter world, BlockPos pos, Direction uphill) {
+        return isWall(world, pos) && isAlignedSteepSupport(loadedState(world, pos.below()), uphill);
     }
 
-    private static boolean provenShallowBranch(BlockView world, BlockPos remote, Direction uphill, boolean rising) {
-        return GeorgianWallSupport.of(loadedState(world, remote.down())).shallow()
-                || isShallowRunWall(world, remote.offset(rising ? uphill : uphill.getOpposite()),
+    private static boolean provenShallowBranch(BlockGetter world, BlockPos remote, Direction uphill, boolean rising) {
+        return GeorgianWallSupport.of(loadedState(world, remote.below())).shallow()
+                || isShallowRunWall(world, remote.relative(rising ? uphill : uphill.getOpposite()),
                         rising ? Part.LOWER : Part.UPPER, uphill);
     }
 
-    private static boolean isPreferredShallowGrade(BlockView world, BlockPos foot, BlockPos head,
+    private static boolean isPreferredShallowGrade(BlockGetter world, BlockPos foot, BlockPos head,
                                                     Direction uphill) {
         // An inward diagonal landing can share the same raised slab as a real
         // flight. Check the same pair from both ends so that a rejected arm
         // cannot still draw a second ramp into the side of that slab.
-        BlockState footSupport = loadedState(world, foot.down());
-        BlockState headSupport = loadedState(world, head.down());
+        BlockState footSupport = loadedState(world, foot.below());
+        BlockState headSupport = loadedState(world, head.below());
         int footEvidence = -1;
         int headEvidence = -1;
-        for (Direction other : Direction.Type.HORIZONTAL) {
+        for (Direction other : Direction.Plane.HORIZONTAL) {
             if (other == uphill) {
                 continue;
             }
             if (supportsShallowDirection(headSupport, other)) {
-                BlockPos otherFoot = head.offset(other.getOpposite()).down();
+                BlockPos otherFoot = head.relative(other.getOpposite()).below();
                 if (isShallowRunWall(world, otherFoot, Part.LOWER, other)) {
                     if (headEvidence < 0) {
-                        headEvidence = continuationEvidence(world, foot, head.offset(uphill), Part.LOWER, uphill);
+                        headEvidence = continuationEvidence(world, foot, head.relative(uphill), Part.LOWER, uphill);
                     }
-                    if (continuationEvidence(world, otherFoot, head.offset(other), Part.LOWER, other) >= headEvidence
+                    if (continuationEvidence(world, otherFoot, head.relative(other), Part.LOWER, other) >= headEvidence
                             && !provenShallowBranch(world, foot, uphill, false)) {
                         return false;
                     }
                 }
             }
             if (supportsShallowDirection(footSupport, other)) {
-                BlockPos otherHead = foot.offset(other).up();
+                BlockPos otherHead = foot.relative(other).above();
                 if (isShallowRunWall(world, otherHead, Part.UPPER, other)) {
                     if (footEvidence < 0) {
-                        footEvidence = continuationEvidence(world, head, foot.offset(uphill.getOpposite()),
+                        footEvidence = continuationEvidence(world, head, foot.relative(uphill.getOpposite()),
                                 Part.UPPER, uphill);
                     }
-                    if (continuationEvidence(world, otherHead, foot.offset(other.getOpposite()),
+                    if (continuationEvidence(world, otherHead, foot.relative(other.getOpposite()),
                             Part.UPPER, other) >= footEvidence && !provenShallowBranch(world, head, uphill, true)) {
                         return false;
                     }
@@ -383,30 +383,30 @@ public final class GeorgianWallSlopeResolver {
         return true;
     }
 
-    private static int continuationEvidence(BlockView world, BlockPos neighbour, BlockPos beyond,
+    private static int continuationEvidence(BlockGetter world, BlockPos neighbour, BlockPos beyond,
                                              Part expected, Direction uphill) {
-        int alignment = GeorgianWallSupport.of(loadedState(world, neighbour.down())).shallow() ? 2 : 0;
+        int alignment = GeorgianWallSupport.of(loadedState(world, neighbour.below())).shallow() ? 2 : 0;
         return alignment + (isShallowRunWall(world, beyond, expected, uphill) ? 1 : 0);
     }
 
-    private static boolean hasSteepSlopeNeighbour(BlockView world,
+    private static boolean hasSteepSlopeNeighbour(BlockGetter world,
                                                   BlockPos pos,
                                                   BlockState support,
                                                   Part part,
                                                   Direction uphill) {
         if (isAlignedSteepSupport(support, uphill)) {
-            return isSteepRunWall(world, pos.offset(uphill).up(), uphill)
-                    || isSteepRunWall(world, pos.offset(uphill.getOpposite()).down(), uphill);
+            return isSteepRunWall(world, pos.relative(uphill).above(), uphill)
+                    || isSteepRunWall(world, pos.relative(uphill.getOpposite()).below(), uphill);
         }
         if (part != Part.LOWER) {
             return false;
         }
-        BlockPos firstStairWallPos = pos.offset(uphill).up();
+        BlockPos firstStairWallPos = pos.relative(uphill).above();
         return loadedState(world, firstStairWallPos).getBlock() instanceof DiagonalWallBlock
-                && isAlignedSteepSupport(loadedState(world, firstStairWallPos.down()), uphill);
+                && isAlignedSteepSupport(loadedState(world, firstStairWallPos.below()), uphill);
     }
 
-    private static boolean hasSlopeNeighbour(BlockView world,
+    private static boolean hasSlopeNeighbour(BlockGetter world,
                                              BlockPos pos,
                                              Part part,
                                              SlopeCandidate candidate,
@@ -414,25 +414,25 @@ public final class GeorgianWallSlopeResolver {
         Direction uphill = candidate.uphill();
         Direction horizontal = uphillSide ? uphill : uphill.getOpposite();
         if (candidate.profile() == Profile.STEEP_45) {
-            BlockPos neighbour = pos.offset(horizontal).add(0, uphillSide ? 1 : -1, 0);
+            BlockPos neighbour = pos.relative(horizontal).offset(0, uphillSide ? 1 : -1, 0);
             return isSteepRunWall(world, neighbour, uphill);
         }
         if (part == Part.LOWER) {
             BlockPos neighbour = uphillSide
-                    ? pos.offset(uphill).up()
-                    : pos.offset(uphill.getOpposite());
+                    ? pos.relative(uphill).above()
+                    : pos.relative(uphill.getOpposite());
             return isShallowRunWall(world, neighbour, Part.UPPER, uphill);
         }
         if (part == Part.UPPER) {
             BlockPos neighbour = uphillSide
-                    ? pos.offset(uphill)
-                    : pos.offset(uphill.getOpposite()).down();
+                    ? pos.relative(uphill)
+                    : pos.relative(uphill.getOpposite()).below();
             return isShallowRunWall(world, neighbour, Part.LOWER, uphill);
         }
         return false;
     }
 
-    private static boolean isShallowRunWall(BlockView world,
+    private static boolean isShallowRunWall(BlockGetter world,
                                             BlockPos pos,
                                             Part expected,
                                             Direction uphill) {
@@ -440,7 +440,7 @@ public final class GeorgianWallSlopeResolver {
         if (!(state.getBlock() instanceof DiagonalWallBlock)) {
             return false;
         }
-        BlockPos below = pos.down();
+        BlockPos below = pos.below();
         BlockState support = loadedState(world, below);
         return supportsShallowDirection(support, uphill) && partForSupport(world, below, support) == expected;
     }
@@ -449,27 +449,27 @@ public final class GeorgianWallSlopeResolver {
         return !GeorgianWallSupport.of(support).shallow() || GeorgianWallSupport.follows(support, uphill);
     }
 
-    private static boolean isSteepRunWall(BlockView world,
+    private static boolean isSteepRunWall(BlockGetter world,
                                           BlockPos pos,
                                           Direction uphill) {
         BlockState state = loadedState(world, pos);
         if (!(state.getBlock() instanceof DiagonalWallBlock)) {
             return false;
         }
-        BlockState support = loadedState(world, pos.down());
+        BlockState support = loadedState(world, pos.below());
         return isAlignedSteepSupport(support, uphill)
-                || partForSupport(world, pos.down(), support) == Part.LOWER;
+                || partForSupport(world, pos.below(), support) == Part.LOWER;
     }
 
     private static boolean isAlignedSteepSupport(BlockState support, Direction uphill) {
         return GeorgianWallSupport.of(support) == GeorgianWallSupport.STEEP && GeorgianWallSupport.follows(support, uphill);
     }
 
-    static boolean isWall(BlockView world, BlockPos pos) {
+    static boolean isWall(BlockGetter world, BlockPos pos) {
         return loadedState(world, pos).getBlock() instanceof DiagonalWallBlock;
     }
 
-    private static boolean isShallowFlatContinuation(BlockView world,
+    private static boolean isShallowFlatContinuation(BlockGetter world,
                                                      BlockPos pos,
                                                      Part part,
                                                      SlopeCandidate candidate) {
@@ -480,8 +480,8 @@ public final class GeorgianWallSlopeResolver {
         return isShallowFlatContinuation(
                 part,
                 candidate.profile(),
-                isShallowRunWall(world, pos.offset(uphill.getOpposite()), Part.UPPER, uphill),
-                isShallowRunWall(world, pos.offset(uphill).up(), Part.UPPER, uphill)
+                isShallowRunWall(world, pos.relative(uphill.getOpposite()), Part.UPPER, uphill),
+                isShallowRunWall(world, pos.relative(uphill).above(), Part.UPPER, uphill)
         );
     }
 
@@ -491,14 +491,14 @@ public final class GeorgianWallSlopeResolver {
      * preceding upper-offramp supplies the small filler, and this position must
      * never be promoted to a stair-joint or periodic pier.
      */
-    static boolean isPierFreeShallowStairEndpoint(BlockView world,
+    static boolean isPierFreeShallowStairEndpoint(BlockGetter world,
                                                   BlockState state,
                                                   BlockPos pos) {
         if (!(state.getBlock() instanceof DiagonalWallBlock)) {
             return false;
         }
 
-        BlockPos below = pos.down();
+        BlockPos below = pos.below();
         BlockState support = loadedState(world, below);
         boolean upperShallowStair = GeorgianWallSupport.of(support) == GeorgianWallSupport.SHALLOW_UPPER;
         if (!upperShallowStair) {
@@ -515,8 +515,8 @@ public final class GeorgianWallSlopeResolver {
         return isPierFreeShallowStairEndpoint(
                 part,
                 candidate.profile(),
-                isShallowRunWall(world, pos.offset(uphill.getOpposite()), Part.UPPER, uphill),
-                isShallowRunWall(world, pos.offset(uphill).up(), Part.UPPER, uphill),
+                isShallowRunWall(world, pos.relative(uphill.getOpposite()), Part.UPPER, uphill),
+                isShallowRunWall(world, pos.relative(uphill).above(), Part.UPPER, uphill),
                 upperShallowStair
         );
     }
@@ -603,10 +603,10 @@ public final class GeorgianWallSlopeResolver {
         }
         return flatCornerDirections(
                 uphill,
-                state.get(DiagonalWallBlock.NORTH_SHAPE),
-                state.get(DiagonalWallBlock.EAST_SHAPE),
-                state.get(DiagonalWallBlock.SOUTH_SHAPE),
-                state.get(DiagonalWallBlock.WEST_SHAPE)
+                state.getValue(DiagonalWallBlock.NORTH),
+                state.getValue(DiagonalWallBlock.EAST),
+                state.getValue(DiagonalWallBlock.SOUTH),
+                state.getValue(DiagonalWallBlock.WEST)
         );
     }
 
@@ -616,10 +616,10 @@ public final class GeorgianWallSlopeResolver {
      * The reverse check is important at a flat endpoint: that endpoint has no
      * slope model of its own, but the adjacent onramp/offramp still points to it.
      */
-    static void addVerticalNeighbours(BlockView world, BlockPos pos, Set<BlockPos> result) {
+    static void addVerticalNeighbours(BlockGetter world, BlockPos pos, Set<BlockPos> result) {
         List<BlockPos> direct = null;
-        BlockPos.Mutable probe = new BlockPos.Mutable();
-        for (Direction direction : Direction.Type.HORIZONTAL) {
+        BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
             for (int yOffset = -1; yOffset <= 1; yOffset += 2) {
                 probe.set(pos).move(direction).move(0, yOffset, 0);
                 BlockState candidate = loadedState(world, probe);
@@ -627,7 +627,7 @@ public final class GeorgianWallSlopeResolver {
                 if (direct == null) {
                     direct = directSlopeNeighbours(world, loadedState(world, pos), pos);
                 }
-                BlockPos candidatePos = probe.toImmutable();
+                BlockPos candidatePos = probe.immutable();
                 if (direct.contains(candidatePos) || directSlopeNeighbours(world, candidate, candidatePos).contains(pos)) {
                     result.add(candidatePos);
                 }
@@ -641,10 +641,10 @@ public final class GeorgianWallSlopeResolver {
         }
         if (mode.profile() == Profile.STEEP_45) {
             int yOffset = mode.variant() == Variant.OFFRAMP ? 0 : 1;
-            return pos.offset(mode.uphill()).add(0, yOffset, 0);
+            return pos.relative(mode.uphill()).offset(0, yOffset, 0);
         }
         int yOffset = mode.part() == Part.LOWER ? 1 : 0;
-        return pos.offset(mode.uphill()).add(0, yOffset, 0);
+        return pos.relative(mode.uphill()).offset(0, yOffset, 0);
     }
 
     static BlockPos downhillNeighbourPos(BlockPos pos, Mode mode) {
@@ -653,13 +653,13 @@ public final class GeorgianWallSlopeResolver {
         }
         if (mode.profile() == Profile.STEEP_45) {
             int yOffset = mode.variant() == Variant.ONRAMP ? 0 : -1;
-            return pos.offset(mode.uphill().getOpposite()).add(0, yOffset, 0);
+            return pos.relative(mode.uphill().getOpposite()).offset(0, yOffset, 0);
         }
         int yOffset = mode.part() == Part.UPPER ? -1 : 0;
-        return pos.offset(mode.uphill().getOpposite()).add(0, yOffset, 0);
+        return pos.relative(mode.uphill().getOpposite()).offset(0, yOffset, 0);
     }
 
-    private static List<BlockPos> directSlopeNeighbours(BlockView world,
+    private static List<BlockPos> directSlopeNeighbours(BlockGetter world,
                                                          BlockState state,
                                                          BlockPos pos) {
         Mode mode = resolve(world, state, pos);
@@ -668,9 +668,9 @@ public final class GeorgianWallSlopeResolver {
         }
         if (mode.isJunction()) {
             List<BlockPos> connected = new ArrayList<>(4);
-            for (Direction side : Direction.Type.HORIZONTAL) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
                 Mode arm = mode.flight(side);
-                if (arm.isSlope()) connected.add(pos.offset(side).add(0, arm.uphill() == side ? 1 : -1, 0));
+                if (arm.isSlope()) connected.add(pos.relative(side).offset(0, arm.uphill() == side ? 1 : -1, 0));
             }
             return connected;
         }
@@ -689,55 +689,55 @@ public final class GeorgianWallSlopeResolver {
      * chunk work. Treat that neighbour as absent until a normal server-thread
      * render/collision query can resolve the authored incline.
      */
-    static BlockState loadedState(BlockView world, BlockPos pos) {
-        if (world instanceof ServerWorld serverWorld) {
-            WorldChunk chunk = serverWorld.getChunkManager().getWorldChunk(
+    static BlockState loadedState(BlockGetter world, BlockPos pos) {
+        if (world instanceof ServerLevel serverWorld) {
+            LevelChunk chunk = serverWorld.getChunkSource().getChunkNow(
                     pos.getX() >> 4,
                     pos.getZ() >> 4
             );
             return chunk == null
-                    ? Blocks.VOID_AIR.getDefaultState()
+                    ? Blocks.VOID_AIR.defaultBlockState()
                     : chunk.getBlockState(pos);
         }
         return world.getBlockState(pos);
     }
 
     static List<Direction> flatCornerDirections(Direction uphill,
-                                                WallShape north,
-                                                WallShape east,
-                                                WallShape south,
-                                                WallShape west) {
+                                                WallSide north,
+                                                WallSide east,
+                                                WallSide south,
+                                                WallSide west) {
         List<Direction> result = new ArrayList<>(2);
-        for (Direction direction : Direction.Type.HORIZONTAL) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
             if (direction.getAxis() != uphill.getAxis()
-                    && cardinalShape(direction, north, east, south, west) != WallShape.NONE) {
+                    && cardinalShape(direction, north, east, south, west) != WallSide.NONE) {
                 result.add(direction);
             }
         }
         return List.copyOf(result);
     }
 
-    private static WallShape cardinalShape(BlockState state, Direction direction) {
+    private static WallSide cardinalShape(BlockState state, Direction direction) {
         return cardinalShape(
                 direction,
-                state.get(DiagonalWallBlock.NORTH_SHAPE),
-                state.get(DiagonalWallBlock.EAST_SHAPE),
-                state.get(DiagonalWallBlock.SOUTH_SHAPE),
-                state.get(DiagonalWallBlock.WEST_SHAPE)
+                state.getValue(DiagonalWallBlock.NORTH),
+                state.getValue(DiagonalWallBlock.EAST),
+                state.getValue(DiagonalWallBlock.SOUTH),
+                state.getValue(DiagonalWallBlock.WEST)
         );
     }
 
-    private static WallShape cardinalShape(Direction direction,
-                                           WallShape north,
-                                           WallShape east,
-                                           WallShape south,
-                                           WallShape west) {
+    private static WallSide cardinalShape(Direction direction,
+                                           WallSide north,
+                                           WallSide east,
+                                           WallSide south,
+                                           WallSide west) {
         return switch (direction) {
             case NORTH -> north;
             case EAST -> east;
             case SOUTH -> south;
             case WEST -> west;
-            default -> WallShape.NONE;
+            default -> WallSide.NONE;
         };
     }
 
@@ -745,7 +745,7 @@ public final class GeorgianWallSlopeResolver {
         if (shape.isEmpty()) {
             return false;
         }
-        var bounds = shape.getBoundingBox();
+        var bounds = shape.bounds();
         return near(bounds.minX, 0.0D)
                 && near(bounds.maxX, 1.0D)
                 && near(bounds.minY, 0.0D)
@@ -773,19 +773,19 @@ public final class GeorgianWallSlopeResolver {
     }
 
     static Part partForMultifaceLayer(int layers, boolean north, boolean south,
-                                      boolean east, boolean west, boolean up, boolean down) {
-        if (!down || up || north || south || east || west) {
+                                      boolean east, boolean west, boolean above, boolean below) {
+        if (!below || above || north || south || east || west) {
             return Part.NONE;
         }
         return partForLayer(layers, false);
     }
 
-    static boolean isAlignedShallowStair(StairShape shape,
+    static boolean isAlignedShallowStair(StairsShape shape,
                                           Direction facing,
                                           Direction uphill) {
         return shape != null && (facing == uphill || switch (shape) {
-            case INNER_LEFT, OUTER_LEFT -> facing.rotateYCounterclockwise() == uphill;
-            case INNER_RIGHT, OUTER_RIGHT -> facing.rotateYClockwise() == uphill;
+            case INNER_LEFT, OUTER_LEFT -> facing.getCounterClockWise() == uphill;
+            case INNER_RIGHT, OUTER_RIGHT -> facing.getClockWise() == uphill;
             case STRAIGHT -> false;
         });
     }
@@ -825,19 +825,19 @@ public final class GeorgianWallSlopeResolver {
         private final Mode[] directions = new Mode[4];
 
         Flight(Part part, Profile profile, Variant variant) {
-            for (Direction outward : Direction.Type.HORIZONTAL) {
+            for (Direction outward : Direction.Plane.HORIZONTAL) {
                 Direction uphill = variant == Variant.OFFRAMP ? outward.getOpposite() : outward;
-                directions[outward.getHorizontal()] = profile == Profile.NONE ? Mode.NONE
+                directions[outward.get2DDataValue()] = profile == Profile.NONE ? Mode.NONE
                         : new Mode(part, uphill, profile, variant);
             }
         }
 
         int bits(Direction side) {
-            return ordinal() << (BITS_PER_SIDE * side.getHorizontal());
+            return ordinal() << (BITS_PER_SIDE * side.get2DDataValue());
         }
 
         static Mode at(int packed, Direction side) {
-            int horizontal = side.getHorizontal();
+            int horizontal = side.get2DDataValue();
             int code = (packed >> (BITS_PER_SIDE * horizontal)) & ((1 << BITS_PER_SIDE) - 1);
             return BY_CODE[code].directions[horizontal];
         }

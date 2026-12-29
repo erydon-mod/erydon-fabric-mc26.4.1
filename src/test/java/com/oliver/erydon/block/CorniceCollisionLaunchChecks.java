@@ -1,28 +1,29 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.registry.Registries;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.integrated.IntegratedServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.CuboidBlockIterator;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockCollisionSpliterator;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.CollisionView;
-import net.minecraft.world.RaycastContext;
-import net.minecraft.world.border.WorldBorder;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.core.Cursor3D;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockCollisions;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.CollisionGetter;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.border.WorldBorder;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -48,18 +49,18 @@ public final class CorniceCollisionLaunchChecks {
         ordinaryReadBudget();
         nativeNeighbourUpdateBudget();
         exactCorner();
-        extendedOwner(BlockPos.ORIGIN, false);
+        extendedOwner(BlockPos.ZERO, false);
         extendedOwner(new BlockPos(16, 0, 16), true);
         for (String style : List.of("modern", "georgian", "byzantine", "gothic")) {
             CorniceBlock block = cornice(style);
             for (CorniceBlock.CorniceShape shape : CorniceBlock.CorniceShape.values()) {
                 if (!shape.isAngled()) continue;
-                for (var facing : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
-                    BlockState state = block.getDefaultState().with(CorniceBlock.SHAPE, shape).with(CorniceBlock.FACING, facing);
+                for (var facing : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                    BlockState state = block.defaultBlockState().setValue(CorniceBlock.SHAPE, shape).setValue(CorniceBlock.FACING, facing);
                     Map<BlockPos, BlockState> states = new HashMap<>();
-                    states.put(BlockPos.ORIGIN, state);
-                    addSupport(states, BlockPos.ORIGIN, state);
-                    sample(new Fixture(states), BlockPos.ORIGIN, state);
+                    states.put(BlockPos.ZERO, state);
+                    addSupport(states, BlockPos.ZERO, state);
+                    sample(new Fixture(states), BlockPos.ZERO, state);
                 }
             }
         }
@@ -77,21 +78,21 @@ public final class CorniceCollisionLaunchChecks {
                 && supported.isThreadAllocatedMemorySupported() ? supported : null;
         if (meter != null && !meter.isThreadAllocatedMemoryEnabled()) meter.setThreadAllocatedMemoryEnabled(true);
         CorniceBlock block = cornice("modern");
-        BlockState corner = block.getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
-        BlockState source = block.getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_RIGHT_SECONDARY);
-        BlockState target = block.getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.NARROW_RIGHT_SECONDARY)
-                .with(CorniceBlock.FACING, net.minecraft.util.math.Direction.WEST);
+        BlockState corner = block.defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
+        BlockState source = block.defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_RIGHT_SECONDARY);
+        BlockState target = block.defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.NARROW_RIGHT_SECONDARY)
+                .setValue(CorniceBlock.FACING, net.minecraft.core.Direction.WEST);
         Map<BlockPos, BlockState> extended = new HashMap<>();
-        extended.put(BlockPos.ORIGIN, source); extended.put(new BlockPos(1, 0, -2), target);
-        addSupport(extended, BlockPos.ORIGIN, source); addSupport(extended, new BlockPos(1, 0, -2), target);
-        Fixture[] fixtures = {new Fixture(Map.of(BlockPos.ORIGIN, Blocks.STONE.getDefaultState()), false),
-                new Fixture(Map.of(BlockPos.ORIGIN, corner, BlockPos.ORIGIN.west(), support(corner)), false), new Fixture(extended, false)};
-        Box[] queries = {new Box(.2, .2, .2, .3, .3, .3), new Box(-.60, .90, 1.23, -.50, .98, 1.33),
-                query(BlockPos.ORIGIN, CorniceConnections.components(fixtures[2].view, source, BlockPos.ORIGIN).get(0).point(.95, .46))};
+        extended.put(BlockPos.ZERO, source); extended.put(new BlockPos(1, 0, -2), target);
+        addSupport(extended, BlockPos.ZERO, source); addSupport(extended, new BlockPos(1, 0, -2), target);
+        Fixture[] fixtures = {new Fixture(Map.of(BlockPos.ZERO, Blocks.STONE.defaultBlockState()), false),
+                new Fixture(Map.of(BlockPos.ZERO, corner, BlockPos.ZERO.west(), support(corner)), false), new Fixture(extended, false)};
+        AABB[] queries = {new AABB(.2, .2, .2, .3, .3, .3), new AABB(-.60, .90, 1.23, -.50, .98, 1.33),
+                query(BlockPos.ZERO, CorniceConnections.components(fixtures[2].view, source, BlockPos.ZERO).get(0).point(.95, .46))};
         String[] names = {"ordinary-stone", "two-boundary-cornice", "supplemental-outside-owner"};
         int operations = 512;
         for (int scene = 0; scene < fixtures.length; scene++) {
-            Fixture fixture = fixtures[scene]; Box query = queries[scene];
+            Fixture fixture = fixtures[scene]; AABB query = queries[scene];
             for (int warmup = 0; warmup < 512; warmup++) consumeCollisions(fixture, query);
             double[] time = new double[7], allocation = new double[7], reads = new double[7];
             for (int trial = 0; trial < 7; trial++) {
@@ -110,35 +111,35 @@ public final class CorniceCollisionLaunchChecks {
         }
     }
 
-    private static void consumeCollisions(Fixture fixture, Box query) {
+    private static void consumeCollisions(Fixture fixture, AABB query) {
         for (VoxelShape shape : fixture.view.getBlockCollisions(null, query)) blackhole = shape;
     }
 
     private static void exactCorner() {
-        BlockState state = cornice("modern").getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
-        Fixture fixture = new Fixture(Map.of(BlockPos.ORIGIN, state, BlockPos.ORIGIN.west(), support(state)));
-        requireOwner(fixture, BlockPos.ORIGIN, new Box(-.60, .90, 1.23, -.50, .98, 1.33));
-        require(owners(fixture, new Box(-.60, .90, 1.23, -.50, .98, 1.33), true).isEmpty(),
+        BlockState state = cornice("modern").defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_PRIMARY);
+        Fixture fixture = new Fixture(Map.of(BlockPos.ZERO, state, BlockPos.ZERO.west(), support(state)));
+        requireOwner(fixture, BlockPos.ZERO, new AABB(-.60, .90, 1.23, -.50, .98, 1.33));
+        require(owners(fixture, new AABB(-.60, .90, 1.23, -.50, .98, 1.33), true).isEmpty(),
                 "Nonopaque cornice made a head-suffocation collision");
-        for (var rotation : BlockRotation.values()) {
+        for (var rotation : Rotation.values()) {
             Map<BlockPos, BlockState> returned = new HashMap<>();
-            returned.put(BlockPos.ORIGIN, state);
-            returned.put(BlockPos.ORIGIN.west(), support(state));
-            returned.put(BlockPos.ORIGIN.north(), Blocks.STONE.getDefaultState());
+            returned.put(BlockPos.ZERO, state);
+            returned.put(BlockPos.ZERO.west(), support(state));
+            returned.put(BlockPos.ZERO.north(), Blocks.STONE.defaultBlockState());
             Fixture rotated = rotated(returned, rotation);
             BlockState posed = state.rotate(rotation);
-            require(CorniceConnections.components(rotated.view, posed, BlockPos.ORIGIN).size() == 2,
+            require(CorniceConnections.components(rotated.view, posed, BlockPos.ZERO).size() == 2,
                     "Actual wall-return collision fixture lost one arm");
-            sample(rotated, BlockPos.ORIGIN, posed);
+            sample(rotated, BlockPos.ZERO, posed);
         }
     }
 
     private static void extendedOwner(BlockPos origin, boolean border) {
         CorniceBlock block = cornice("modern");
-        BlockState source = block.getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_RIGHT_SECONDARY);
-        BlockState target = block.getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.NARROW_RIGHT_SECONDARY)
-                .with(CorniceBlock.FACING, net.minecraft.util.math.Direction.WEST);
-        BlockPos peer = origin.add(1, 0, -2);
+        BlockState source = block.defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_RIGHT_SECONDARY);
+        BlockState target = block.defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.NARROW_RIGHT_SECONDARY)
+                .setValue(CorniceBlock.FACING, net.minecraft.core.Direction.WEST);
+        BlockPos peer = origin.offset(1, 0, -2);
         Map<BlockPos, BlockState> states = new HashMap<>();
         states.put(origin, source); states.put(peer, target);
         require(addSupport(states, origin, source) && addSupport(states, peer, target), "Extended fixture supports overlap its owners");
@@ -146,46 +147,46 @@ public final class CorniceCollisionLaunchChecks {
         var segment = CorniceConnections.components(fixture.view, source, origin).get(0);
         require(segment.joinedEnd(), "Extended collision fixture lost its actual mitre");
         var point = segment.point(.95, .46);
-        Box query = query(origin, point);
+        AABB query = query(origin, point);
         require(!insideVanilla(origin, query), "Extended regression does not lie outside vanilla padding");
-        VoxelShape peerShape = target.getCollisionShape(fixture.view, peer).offset(peer.getX(), peer.getY(), peer.getZ());
-        require(!VoxelShapes.matchesAnywhere(peerShape, VoxelShapes.cuboid(query), BooleanBiFunction.AND),
+        VoxelShape peerShape = target.getCollisionShape(fixture.view, peer).move(peer.getX(), peer.getY(), peer.getZ());
+        require(!Shapes.joinIsNotEmpty(peerShape, Shapes.create(query), BooleanOp.AND),
                 "Peer collision masks the missing source-only overhang");
         requireOwner(fixture, origin, query);
         require(owners(fixture, query, true).isEmpty(), "Supplemental nonopaque cornice became a suffocation collision");
         extendedOwnerRaycasts(states, origin, source);
         if (border) {
-            require(fixture.chunkRequests.contains(ChunkPos.toLong(1, 1)), "Supplemental owner across chunk border was never read");
+            require(fixture.chunkRequests.contains(ChunkPos.pack(1, 1)), "Supplemental owner across chunk border was never read");
             var server = CorniceAssemblyLaunchChecks.world();
             server.states.putAll(states);
             server.guardSupplementalChunkReads = true;
             require(owners(server, query, false).contains(origin), "Loaded server lost the supplemental cornice");
-            server.unloadedChunks.add(ChunkPos.toLong(origin));
+            server.unloadedChunks.add(ChunkPos.pack(origin));
             require(!owners(server, query, false).contains(origin), "Server queried the unpublished cornice");
         }
     }
 
     private static void extendedOwnerRaycasts(Map<BlockPos, BlockState> states, BlockPos origin, BlockState source) {
-        var marker = new net.minecraft.entity.MarkerEntity(net.minecraft.entity.EntityType.MARKER, null);
+
         int selected = 0;
-        for (BlockRotation rotation : BlockRotation.values()) {
+        for (Rotation rotation : Rotation.values()) {
             Fixture fixture = rotated(states, rotation);
             BlockPos owner = rotate(origin, rotation);
             BlockState posed = source.rotate(rotation);
             var segment = CorniceConnections.components(fixture.view, posed, owner).get(0);
             var point = segment.point(.95, .46);
-            Vec3d start = new Vec3d(owner.getX() + point.x(), owner.getY() + 1.1, owner.getZ() + point.z());
-            Vec3d end = new Vec3d(start.x, owner.getY() + .8, start.z);
-            BlockPos cell = BlockPos.ofFloored(start.x, owner.getY() + .985, start.z);
+            Vec3 from = new Vec3(owner.getX() + point.x(), owner.getY() + 1.1, owner.getZ() + point.z());
+            Vec3 end = new Vec3(from.x, owner.getY() + .8, from.z);
+            BlockPos cell = BlockPos.containing(from.x, owner.getY() + .985, from.z);
             require(Math.max(Math.abs(cell.getX() - owner.getX()), Math.abs(cell.getZ() - owner.getZ())) == 2,
                     "Extended ray fixture no longer exercises two-cell owner discovery");
-            var actual = fixture.view.raycast(new RaycastContext(start, end, RaycastContext.ShapeType.OUTLINE,
-                    RaycastContext.FluidHandling.NONE, marker));
-            require(actual.getType() == net.minecraft.util.hit.HitResult.Type.BLOCK && actual.getBlockPos().equals(owner),
+            var actual = fixture.view.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE,
+                    ClipContext.Fluid.NONE, CollisionContext.empty()));
+            require(actual.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && actual.getBlockPos().equals(owner),
                     "Actual radius-two selection missed source owner " + owner + " for " + rotation + ": " + actual);
-            BlockState cellState = fixture.states.getOrDefault(cell, Blocks.AIR.getDefaultState());
+            BlockState cellState = fixture.states.getOrDefault(cell, Blocks.AIR.defaultBlockState());
             require(cellState.getBlock() instanceof CorniceBlock, "Expected peer cornice in traversed selection cell");
-            var replay = CorniceRaycast.closest(fixture.view, start, end, cell, cellState, null);
+            var replay = CorniceRaycast.closest(fixture.view, from, end, cell, cellState, null);
             require(replay != null && replay.getBlockPos().equals(owner),
                     "Six-argument radius-two ray replay lost the source beyond a peer-owned cell");
             selected++;
@@ -198,22 +199,22 @@ public final class CorniceCollisionLaunchChecks {
         CorniceBlock block = cornice("modern");
         for (CorniceBlock.CorniceShape shape : CorniceBlock.CorniceShape.values()) {
             if (!shape.isAngled()) continue;
-            BlockState source = block.getDefaultState().with(CorniceBlock.SHAPE, shape);
+            BlockState source = block.defaultBlockState().setValue(CorniceBlock.SHAPE, shape);
             for (CorniceBlock.CorniceShape other : CorniceBlock.CorniceShape.values()) {
                 if (other == CorniceBlock.CorniceShape.OUTER_CORNER) continue;
-                for (var facing : net.minecraft.util.math.Direction.Type.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+                for (var facing : net.minecraft.core.Direction.Plane.HORIZONTAL) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
                     if (x == 0 && z == 0) continue;
                     BlockPos peer = new BlockPos(x, 0, z);
-                    BlockState target = block.getDefaultState().with(CorniceBlock.SHAPE, other).with(CorniceBlock.FACING, facing);
+                    BlockState target = block.defaultBlockState().setValue(CorniceBlock.SHAPE, other).setValue(CorniceBlock.FACING, facing);
                     Map<BlockPos, BlockState> states = new HashMap<>();
-                    states.put(BlockPos.ORIGIN, source); states.put(peer, target);
-                    if (!addSupport(states, BlockPos.ORIGIN, source) || !addSupport(states, peer, target)) continue;
+                    states.put(BlockPos.ZERO, source); states.put(peer, target);
+                    if (!addSupport(states, BlockPos.ZERO, source) || !addSupport(states, peer, target)) continue;
                     Fixture fixture = new Fixture(states);
-                    if (CorniceConnections.components(fixture.view, source, BlockPos.ORIGIN).stream()
+                    if (CorniceConnections.components(fixture.view, source, BlockPos.ZERO).stream()
                             .noneMatch(segment -> segment.joinedStart() || segment.joinedEnd())) continue;
-                    for (var rotation : BlockRotation.values()) {
+                    for (var rotation : Rotation.values()) {
                         Fixture posed = rotated(states, rotation);
-                        sample(posed, BlockPos.ORIGIN, source.rotate(rotation));
+                        sample(posed, BlockPos.ZERO, source.rotate(rotation));
                         sample(posed, rotate(peer, rotation), target.rotate(rotation));
                         pairedScenes++;
                     }
@@ -224,16 +225,16 @@ public final class CorniceCollisionLaunchChecks {
     }
 
     private static void sample(Fixture fixture, BlockPos owner, BlockState state) {
-        var direct = state.getCollisionShape(fixture.view, owner).offset(owner.getX(), owner.getY(), owner.getZ());
+        var direct = state.getCollisionShape(fixture.view, owner).move(owner.getX(), owner.getY(), owner.getZ());
         for (var segment : CorniceConnections.components(fixture.view, state, owner))
             for (double u : new double[]{.0001, .5, .9999}) for (double depth : new double[]{.10, .30}) {
-                Box query = query(owner, segment.point(u, depth));
-                if (!VoxelShapes.matchesAnywhere(direct, VoxelShapes.cuboid(query), BooleanBiFunction.AND)) continue;
+                AABB query = query(owner, segment.point(u, depth));
+                if (!Shapes.joinIsNotEmpty(direct, Shapes.create(query), BooleanOp.AND)) continue;
                 requireOwner(fixture, owner, query);
             }
     }
 
-    private static void requireOwner(Fixture fixture, BlockPos owner, Box query) {
+    private static void requireOwner(Fixture fixture, BlockPos owner, AABB query) {
         var found = owners(fixture, query, false);
         require(found.contains(owner), "Engine missed cornice owner " + owner + " for " + query + "; found " + found);
         boolean collision = false;
@@ -246,9 +247,9 @@ public final class CorniceCollisionLaunchChecks {
     }
 
     private static void ordinaryReadBudget() {
-        for (Map<BlockPos, BlockState> states : List.of(Map.<BlockPos, BlockState>of(), Map.of(BlockPos.ORIGIN, Blocks.STONE.getDefaultState()))) {
+        for (Map<BlockPos, BlockState> states : List.of(Map.<BlockPos, BlockState>of(), Map.of(BlockPos.ZERO, Blocks.STONE.defaultBlockState()))) {
             Fixture fixture = new Fixture(states);
-            Box query = new Box(.2, .2, .2, .3, .3, .3);
+            AABB query = new AABB(.2, .2, .2, .3, .3, .3);
             owners(fixture, query, false);
             require(fixture.reads == 19, "Ordinary collision query added state reads or expanded vanilla bounds: " + fixture.reads);
         }
@@ -257,31 +258,29 @@ public final class CorniceCollisionLaunchChecks {
 
     private static void nativeNeighbourUpdateBudget() {
         CorniceBlock block = cornice("modern");
-        BlockState nativeState = block.getDefaultState();
+        BlockState nativeState = block.defaultBlockState();
         Map<BlockPos, BlockState> states = new HashMap<>();
         for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
             states.put(new BlockPos(x, 0, z), nativeState);
         int[] reads = {0};
-        var access = (net.minecraft.world.WorldAccess) Proxy.newProxyInstance(net.minecraft.world.WorldAccess.class.getClassLoader(),
-                new Class<?>[]{net.minecraft.world.WorldAccess.class}, (proxy, method, args) -> switch (method.getName()) {
-                    case "getBlockState" -> { reads[0]++; yield states.getOrDefault(args[0], Blocks.AIR.getDefaultState()); }
-                    case "getFluidState" -> states.getOrDefault(args[0], Blocks.AIR.getDefaultState()).getFluidState();
+        var access = (net.minecraft.world.level.LevelAccessor) Proxy.newProxyInstance(net.minecraft.world.level.LevelAccessor.class.getClassLoader(),
+                new Class<?>[]{net.minecraft.world.level.LevelAccessor.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getBlockState" -> { reads[0]++; yield states.getOrDefault(args[0], Blocks.AIR.defaultBlockState()); }
+                    case "getFluidState" -> states.getOrDefault(args[0], Blocks.AIR.defaultBlockState()).getFluidState();
                     case "getHeight" -> 384;
-                    case "getBottomY" -> -64;
+                    case "getMinY" -> -64;
                     case "getBlockEntity" -> null;
                     default -> {
                         if (method.isDefault()) yield InvocationHandler.invokeDefault(proxy, method, args);
                         throw new UnsupportedOperationException(method.toString());
                     }
                 });
-        BlockState unsupported = block.getStateForNeighborUpdate(nativeState, net.minecraft.util.math.Direction.NORTH,
-                nativeState, access, BlockPos.ORIGIN, BlockPos.ORIGIN.north());
+        BlockState unsupported = block.updateShape(nativeState, access, access, BlockPos.ZERO, net.minecraft.core.Direction.NORTH, BlockPos.ZERO.north(), nativeState, net.minecraft.util.RandomSource.create(0));
         require(unsupported.isAir() && reads[0] == 9,
                 "Native update entered recursive cornice geometry scans or accepted a thin cornice wall: " + reads[0]);
         int unsupportedReads = reads[0];
-        states.put(BlockPos.ORIGIN.north(), Blocks.STONE.getDefaultState()); reads[0] = 0;
-        BlockState attached = block.getStateForNeighborUpdate(nativeState, net.minecraft.util.math.Direction.NORTH,
-                Blocks.STONE.getDefaultState(), access, BlockPos.ORIGIN, BlockPos.ORIGIN.north());
+        states.put(BlockPos.ZERO.north(), Blocks.STONE.defaultBlockState()); reads[0] = 0;
+        BlockState attached = block.updateShape(nativeState, access, access, BlockPos.ZERO, net.minecraft.core.Direction.NORTH, BlockPos.ZERO.north(), Blocks.STONE.defaultBlockState(), net.minecraft.util.RandomSource.create(0));
         require(attached.equals(nativeState) && reads[0] == 7,
                 "Native full-stone attachment changed state or ran unbounded neighbour geometry: " + reads[0]);
         System.out.println("ERYDON_CORNICE_NATIVE_UPDATE_BUDGET_OK: dense thin-cornice neighbours remove unsupported native run in "
@@ -292,74 +291,74 @@ public final class CorniceCollisionLaunchChecks {
         var world = DoubleColumnRepairLaunchProbe.allocate(OffThreadWorld.class);
         world.server = DoubleColumnRepairLaunchProbe.allocate(OffThreadServer.class);
         world.server.owner = Thread.currentThread();
-        var state = cornice("modern").getDefaultState().with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_RIGHT_SECONDARY);
-        world.fixture = new Fixture(Map.of(BlockPos.ORIGIN, state, BlockPos.ORIGIN.north(), support(state)));
+        var state = cornice("modern").defaultBlockState().setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.BROAD_RIGHT_SECONDARY);
+        world.fixture = new Fixture(Map.of(BlockPos.ZERO, state, BlockPos.ZERO.north(), support(state)));
         var worker = Executors.newSingleThreadExecutor();
         try {
             worker.submit(() -> {
-                Box query = new Box(1.57, .97, -1.15, 1.59, .99, -1.12);
+                AABB query = new AABB(1.57, .97, -1.15, 1.59, .99, -1.12);
                 for (var ignored : world.getBlockCollisions(null, query)) { }
             }).get(10, TimeUnit.SECONDS);
-            require(world.directReads == 0 && !world.fixture.ownerReads.contains(BlockPos.ORIGIN),
+            require(world.directReads == 0 && !world.fixture.ownerReads.contains(BlockPos.ZERO),
                     "Off-thread collision discovery queried a supplemental owner or synchronous world state");
         } finally { worker.shutdownNow(); }
         System.out.println("ERYDON_CORNICE_COLLISION_THREAD_OK: off-thread ServerWorld traversal makes no supplemental owner or direct world lookup");
     }
 
-    static List<BlockPos> collisionOwners(Map<BlockPos, BlockState> states, Box query) {
+    static List<BlockPos> collisionOwners(Map<BlockPos, BlockState> states, AABB query) {
         return owners(new Fixture(states).view, query, false);
     }
 
-    private static List<BlockPos> owners(CollisionView view, Box query, boolean suffocating) {
+    private static List<BlockPos> owners(CollisionGetter view, AABB query, boolean suffocating) {
         List<BlockPos> result = new ArrayList<>();
-        var iterator = new BlockCollisionSpliterator<BlockPos>(view, null, query, suffocating, (owner, shape) -> owner.toImmutable());
+        var iterator = new BlockCollisions<BlockPos>(view, (net.minecraft.world.entity.Entity) null, query, suffocating, (owner, shape) -> owner.immutable());
         while (iterator.hasNext()) result.add(iterator.next());
         return result;
     }
-    private static List<BlockPos> owners(Fixture fixture, Box query, boolean suffocating) { return owners(fixture.view, query, suffocating); }
-    private static Box query(BlockPos owner, CorniceRun.Point point) {
-        return new Box(owner.getX() + point.x() - .002, owner.getY() + .981, owner.getZ() + point.z() - .002,
+    private static List<BlockPos> owners(Fixture fixture, AABB query, boolean suffocating) { return owners(fixture.view, query, suffocating); }
+    private static AABB query(BlockPos owner, CorniceRun.Point point) {
+        return new AABB(owner.getX() + point.x() - .002, owner.getY() + .981, owner.getZ() + point.z() - .002,
                 owner.getX() + point.x() + .002, owner.getY() + .989, owner.getZ() + point.z() + .002);
     }
-    private static boolean insideVanilla(BlockPos owner, Box box) { return boundaryAxes(owner, box) >= 0; }
-    private static int boundaryAxes(BlockPos owner, Box box) {
+    private static boolean insideVanilla(BlockPos owner, AABB box) { return boundaryAxes(owner, box) >= 0; }
+    private static int boundaryAxes(BlockPos owner, AABB box) {
         int result = 0;
         double[] low = {box.minX, box.minY, box.minZ}, high = {box.maxX, box.maxY, box.maxZ};
         int[] position = {owner.getX(), owner.getY(), owner.getZ()};
         for (int axis = 0; axis < 3; axis++) {
-            int first = MathHelper.floor(low[axis] - 1e-7) - 1, last = MathHelper.floor(high[axis] + 1e-7) + 1;
+            int first = Mth.floor(low[axis] - 1e-7) - 1, last = Mth.floor(high[axis] + 1e-7) + 1;
             if (position[axis] < first || position[axis] > last) return -1;
             if (position[axis] == first || position[axis] == last) result++;
         }
         return result;
     }
     private static boolean addSupport(Map<BlockPos, BlockState> states, BlockPos owner, BlockState state) {
-        if (!state.get(CorniceBlock.SHAPE).isAngled()) return true;
+        if (!state.getValue(CorniceBlock.SHAPE).isAngled()) return true;
         BlockPos pos = CorniceSlopePlacement.supportPos(state, owner);
         BlockState support = support(state), existing = states.get(pos);
         if (existing != null && !existing.equals(support)) return false;
         states.put(pos, support); return true;
     }
     private static BlockState support(BlockState cornice) {
-        if (cornice.get(CorniceBlock.SHAPE).isHalfSupport()) return CorniceHalfSupportLaunchChecks.supportFor(cornice);
-        String name = cornice.get(CorniceBlock.SHAPE).name();
+        if (cornice.getValue(CorniceBlock.SHAPE).isHalfSupport()) return CorniceHalfSupportLaunchChecks.supportFor(cornice);
+        String name = cornice.getValue(CorniceBlock.SHAPE).name();
         boolean broad = name.startsWith("BROAD"), narrow = name.startsWith("NARROW");
         String path = broad ? "glacium_slope_vertical_shallow_broad" : narrow ? "glacium_slope_vertical_shallow_narrow" : "glacium_slope_vertical";
-        BlockState state = Registries.BLOCK.get(Identifier.of("erydon", path)).getDefaultState()
-                .with(CorniceBlock.FACING, cornice.get(CorniceBlock.FACING));
-        if (broad) state = state.with(SlopeVerticalShallowBroadBlock.HAND, name.contains("LEFT")
+        BlockState state = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", path)).defaultBlockState()
+                .setValue(CorniceBlock.FACING, cornice.getValue(CorniceBlock.FACING));
+        if (broad) state = state.setValue(SlopeVerticalShallowBroadBlock.HAND, name.contains("LEFT")
                 ? SlopeVerticalShallowBroadBlock.Handedness.LEFT : SlopeVerticalShallowBroadBlock.Handedness.RIGHT);
-        if (narrow) state = state.with(SlopeVerticalShallowNarrowBlock.HAND, name.contains("LEFT")
+        if (narrow) state = state.setValue(SlopeVerticalShallowNarrowBlock.HAND, name.contains("LEFT")
                 ? SlopeVerticalShallowNarrowBlock.Handedness.LEFT : SlopeVerticalShallowNarrowBlock.Handedness.RIGHT);
         return state;
     }
-    private static CorniceBlock cornice(String style) { return (CorniceBlock) Registries.BLOCK.get(Identifier.of("erydon", "glacium_cornice_" + style)); }
-    private static Fixture rotated(Map<BlockPos, BlockState> states, BlockRotation rotation) {
+    private static CorniceBlock cornice(String style) { return (CorniceBlock) BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_cornice_" + style)); }
+    private static Fixture rotated(Map<BlockPos, BlockState> states, Rotation rotation) {
         Map<BlockPos, BlockState> result = new HashMap<>();
         states.forEach((pos, state) -> result.put(rotate(pos, rotation), state.rotate(rotation)));
         return new Fixture(result);
     }
-    private static BlockPos rotate(BlockPos pos, BlockRotation rotation) {
+    private static BlockPos rotate(BlockPos pos, Rotation rotation) {
         return switch (rotation) {
             case CLOCKWISE_90 -> new BlockPos(-pos.getZ(), pos.getY(), pos.getX());
             case CLOCKWISE_180 -> new BlockPos(-pos.getX(), pos.getY(), -pos.getZ());
@@ -370,7 +369,7 @@ public final class CorniceCollisionLaunchChecks {
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
 
     private static final class Fixture {
-        final CollisionView view;
+        final CollisionGetter view;
         final Map<BlockPos, BlockState> states;
         final Set<Long> chunkRequests = new HashSet<>();
         final Set<BlockPos> ownerReads = new HashSet<>();
@@ -380,16 +379,16 @@ public final class CorniceCollisionLaunchChecks {
         Fixture(Map<BlockPos, BlockState> states, boolean track) {
             this.track = track;
             this.states = Map.copyOf(states);
-            view = (CollisionView) Proxy.newProxyInstance(CollisionView.class.getClassLoader(), new Class<?>[]{CollisionView.class},
+            view = (CollisionGetter) Proxy.newProxyInstance(CollisionGetter.class.getClassLoader(), new Class<?>[]{CollisionGetter.class},
                     (proxy, method, args) -> switch (method.getName()) {
-                        case "getBlockState" -> { reads++; if (this.track) ownerReads.add(((BlockPos) args[0]).toImmutable()); yield this.states.getOrDefault(args[0], Blocks.AIR.getDefaultState()); }
-                        case "getChunkAsView" -> { if (this.track) chunkRequests.add(ChunkPos.toLong((int) args[0], (int) args[1])); yield proxy; }
-                        case "getFluidState" -> this.states.getOrDefault(args[0], Blocks.AIR.getDefaultState()).getFluidState();
+                        case "getBlockState" -> { reads++; if (this.track) ownerReads.add(((BlockPos) args[0]).immutable()); yield this.states.getOrDefault(args[0], Blocks.AIR.defaultBlockState()); }
+                        case "getChunkForCollisions" -> { if (this.track) chunkRequests.add(ChunkPos.pack((int) args[0], (int) args[1])); yield proxy; }
+                        case "getFluidState" -> this.states.getOrDefault(args[0], Blocks.AIR.defaultBlockState()).getFluidState();
                         case "getEntityCollisions" -> List.of();
                         case "getWorldBorder" -> new WorldBorder();
                         case "getBlockEntity" -> null;
                         case "getHeight" -> 384;
-                        case "getBottomY" -> -64;
+                        case "getMinY" -> -64;
                         default -> {
                             if (method.isDefault()) yield InvocationHandler.invokeDefault(proxy, method, args);
                             throw new UnsupportedOperationException(method.toString());
@@ -399,16 +398,16 @@ public final class CorniceCollisionLaunchChecks {
     }
     private static final class OffThreadServer extends IntegratedServer {
         Thread owner;
-        private OffThreadServer() { super(null, null, null, null, null, null, null); }
-        @Override public Thread getThread() { return owner; }
+        private OffThreadServer() { super(null, null, null, null, null, null, null, null); }
+        @Override public Thread getRunningThread() { return owner; }
     }
-    private static final class OffThreadWorld extends ServerWorld {
+    private static final class OffThreadWorld extends ServerLevel {
         OffThreadServer server;
         Fixture fixture;
         int directReads;
-        private OffThreadWorld() { super(null, null, null, null, null, null, null, false, 0, List.of(), false, null); }
+        private OffThreadWorld() { super(null, null, null, null, null, null, java.util.List.of(), false); }
         @Override public MinecraftServer getServer() { return server; }
-        @Override public BlockView getChunkAsView(int x, int z) { return fixture.view; }
+        @Override public BlockGetter getChunkForCollisions(int x, int z) { return fixture.view; }
         @Override public BlockState getBlockState(BlockPos pos) { directReads++; throw new AssertionError("Off-thread direct world lookup: " + pos); }
     }
 }

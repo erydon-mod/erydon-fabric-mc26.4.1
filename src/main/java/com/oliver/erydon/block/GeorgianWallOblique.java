@@ -1,12 +1,12 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import java.util.Set;
 
@@ -27,8 +27,8 @@ public enum GeorgianWallOblique {
     GeorgianWallOblique(Direction major, int hand) {
         this.major = major;
         this.hand = hand;
-        stepX = major.getOffsetX();
-        stepZ = major.getOffsetZ();
+        stepX = major.getStepX();
+        stepZ = major.getStepZ();
         dx = 2 * stepX - hand * stepZ;
         dz = 2 * stepZ + hand * stepX;
     }
@@ -65,12 +65,12 @@ public enum GeorgianWallOblique {
         return right | (left << 4);
     }
 
-    public static int visibleMask(BlockView world, BlockPos pos, BlockState state) {
+    public static int visibleMask(BlockGetter world, BlockPos pos, BlockState state) {
         return mask(world, pos, candidates(DiagonalWallBlock.cardinalMask(state),
-                DiagonalWallBlock.diagonalMask(state), state.get(DiagonalWallBlock.UP)));
+                DiagonalWallBlock.diagonalMask(state), state.getValue(DiagonalWallBlock.UP)));
     }
 
-    static int placementMask(BlockView world, BlockPos pos, int rails) {
+    static int placementMask(BlockGetter world, BlockPos pos, int rails) {
         // GeorgianWallJunction uses Minecraft's south-first numbering. The
         // flat components and candidate masks instead start with north.
         int northFirst = ((rails & 0x33) << 2) | ((rails & 0xcc) >>> 2);
@@ -78,16 +78,16 @@ public enum GeorgianWallOblique {
     }
 
     // Placement and recalc must ignore old side flags until both ends have been refreshed.
-    static int mask(BlockView world, BlockPos pos) {
+    static int mask(BlockGetter world, BlockPos pos) {
         return mask(world, pos, 0xff);
     }
 
-    static int mask(BlockView world, BlockPos pos, int candidates) {
+    static int mask(BlockGetter world, BlockPos pos, int candidates) {
         if (candidates == 0) return 0;
-        if (world == EmptyBlockView.INSTANCE
-                || world instanceof ServerWorld server && !server.getServer().isOnThread()) return 0;
+        if (world == EmptyBlockGetter.INSTANCE
+                || world instanceof ServerLevel server && !server.getServer().isSameThread()) return 0;
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
-        BlockPos.Mutable probe = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
         int result = 0;
         for (int bits = candidates; bits != 0; bits &= bits - 1) {
             GeorgianWallOblique arm = first(bits);
@@ -110,7 +110,7 @@ public enum GeorgianWallOblique {
     }
 
     private static boolean clear(BlockState state) {
-        return (state.isAir() && !state.isOf(Blocks.VOID_AIR)) || state.isOf(Blocks.WATER);
+        return (state.isAir() && !state.is(Blocks.VOID_AIR)) || state.is(Blocks.WATER);
     }
 
     private static boolean inclined(BlockState state) {
@@ -119,10 +119,10 @@ public enum GeorgianWallOblique {
     }
 
     BlockPos target(BlockPos pos) {
-        return pos.add(dx, 0, dz);
+        return pos.offset(dx, 0, dz);
     }
 
-    static void addNeighbours(BlockView world, BlockPos pos, Set<BlockPos> neighbours) {
+    static void addNeighbours(BlockGetter world, BlockPos pos, Set<BlockPos> neighbours) {
         for (int bits = mask(world, pos); bits != 0; bits &= bits - 1) {
             neighbours.add(first(bits).target(pos));
         }

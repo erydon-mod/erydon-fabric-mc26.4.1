@@ -9,11 +9,9 @@
           "name": "erydon:chalstrom_aged_tiled_slope_steep_upper"
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ]
 }

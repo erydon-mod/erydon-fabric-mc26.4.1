@@ -1,8 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -137,13 +136,15 @@ class SlopePomQuadsTest {
                         normals = new boolean[4];
                         properties.clear();
                     } else if (name.equals("pos") || name.equals("uv") || name.equals("normal")) {
-                        int offset = name.equals("pos") ? 0 : name.equals("uv") ? 3 : 5;
-                        for (int i = 1; i < count; i++) data[(int) args[0]][offset+i-1] = (float) args[i];
+                        int move = name.equals("pos") ? 0 : name.equals("uv") ? 3 : 5;
+                        for (int i = 1; i < count; i++) data[(int) args[0]][move+i-1] = (float) args[i];
                         if (name.equals("normal")) normals[(int) args[0]] = true;
                     } else if (List.of("x", "y", "z", "u", "v", "normalX", "normalY", "normalZ").contains(name)) {
                         return data[(int) args[0]][List.of("x", "y", "z", "u", "v", "normalX", "normalY", "normalZ").indexOf(name)];
                     } else if (name.equals("hasNormal")) return normals[(int) args[0]];
-                    else if (List.of("material", "nominalFace", "cullFace", "colorIndex", "tag").contains(name)) {
+                    else if (name.equals("emissive") && count == 0) return properties.getOrDefault(name, false);
+                    else if (name.equals("ambientOcclusion") && count == 0) return properties.getOrDefault(name, net.fabricmc.fabric.api.util.TriState.DEFAULT);
+                    else if (List.of("emissive", "ambientOcclusion", "chunkLayer", "nominalFace", "cullFace", "tintIndex", "tag").contains(name)) {
                         if (count == 1) {
                             properties.put(name, args[0]);
                             if (name.equals("cullFace")) properties.put("nominalFace", args[0]);

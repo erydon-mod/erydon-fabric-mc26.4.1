@@ -1,66 +1,66 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.BlockGetter;
 
 public class CircularPilasterBlock extends ColumnBlock {
     /** Outward normal of the curved front, independent of the two trim orientations. */
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
 
-    public CircularPilasterBlock(Settings settings) {
-        super(settings);
-        setDefaultState(getDefaultState().with(FACING, Direction.NORTH));
+    public CircularPilasterBlock(Properties properties) {
+        super(properties);
+        registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH));
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        super.appendProperties(builder);
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+        super.createBlockStateDefinition(builder);
         builder.add(FACING);
     }
 
     @Override
     protected boolean stacksWith(BlockState anchor, BlockState candidate) {
-        return candidate.isOf(this) && candidate.get(FACING) == anchor.get(FACING);
+        return candidate.is(this) && candidate.getValue(FACING) == anchor.getValue(FACING);
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        BlockPos pos = ctx.getBlockPos();
-        BlockState below = ctx.getWorld().getBlockState(pos.down());
-        BlockState above = ctx.getWorld().getBlockState(pos.up());
-        Direction front = ctx.getSide();
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        BlockPos pos = ctx.getClickedPos();
+        BlockState below = ctx.getLevel().getBlockState(pos.below());
+        BlockState above = ctx.getLevel().getBlockState(pos.above());
+        Direction front = ctx.getClickedFace();
         boolean fromAbove = front == Direction.DOWN;
         if (front.getAxis() == Direction.Axis.Y) {
             BlockState source = fromAbove ? above : below;
-            if (!source.isOf(this)) source = fromAbove ? below : above;
-            front = source.isOf(this) ? source.get(FACING) : ctx.getHorizontalPlayerFacing().getOpposite();
+            if (!source.is(this)) source = fromAbove ? below : above;
+            front = source.is(this) ? source.getValue(FACING) : ctx.getHorizontalDirection().getOpposite();
         }
-        return placementBetween(getDefaultState().with(FACING, front), below, above, fromAbove);
+        return placementBetween(defaultBlockState().setValue(FACING, front), below, above, fromAbove);
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        return rotate(state, mirror.getRotation(state.get(FACING)));
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        return rotate(state, mirror.getRotation(state.getValue(FACING)));
     }
 
     // Use the same virtual authoredShape hook as outline, collision and part raycast.
     @Override
-    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+    public VoxelShape getOcclusionShape(BlockState state) {
         return authoredShape(state);
     }
 }

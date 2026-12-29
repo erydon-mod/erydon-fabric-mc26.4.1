@@ -2,7 +2,7 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.EktabronLayout;
 import com.oliver.erydon.block.EktabronProfile;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -112,7 +112,7 @@ class EktabronMeshGeometryTest {
                     assertEquals(direction, face.cullFace());
                     assertEquals(direction, face.projection());
                     for (var vertex : face.vertices()) {
-                        double expected = direction.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+                        double expected = direction.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
                         assertEquals(expected, direction.getAxis() == Direction.Axis.X ? vertex.x() : vertex.z(), 0);
                     }
                 }

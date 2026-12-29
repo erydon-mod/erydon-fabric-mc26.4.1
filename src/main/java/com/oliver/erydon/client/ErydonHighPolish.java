@@ -4,10 +4,8 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.ErydonConfig;
 import com.oliver.erydon.HighPolishSettings;
 import com.oliver.erydon.block.AlcoveBlock;
-import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 
 /** Restart-bound preference: no settings polling, world scanning or extra render passes. */
 public final class ErydonHighPolish {
@@ -23,21 +21,5 @@ public final class ErydonHighPolish {
 
     public static boolean twoWayEnabled() { return ACTIVE.twoWayEnabled(); }
 
-    public static void registerLayers() {
-        int matched = 0;
-        for (var block : Registries.BLOCK) {
-            Identifier id = Registries.BLOCK.getId(block);
-            // Raw-authoring alcoves are stone too. Their JSON version does not
-            // justify transparent terrain, even when the polish option is on.
-            if (block instanceof AlcoveBlock && Erydon.MOD_ID.equals(id.getNamespace())) {
-                BlockRenderLayerMap.INSTANCE.putBlock(block, RenderLayer.getSolid());
-            }
-            if (!PolishedStoneMaterials.includes(id.getNamespace(), id.getPath())) continue;
-            matched++;
-        }
-        Erydon.LOGGER.info("[{}] High polish {} using opaque stone ({} eligible blocks; glazing {}; two-way {}; changes require restart)",
-                Erydon.MOD_ID, ACTIVE.enabled() ? "on" : "off", matched,
-                ACTIVE.glazingEnabled() ? "on" : "off",
-                ACTIVE.twoWayEnabled() ? "on" : "off");
-    }
+
 }

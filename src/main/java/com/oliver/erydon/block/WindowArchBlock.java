@@ -3,35 +3,34 @@ package com.oliver.erydon.block;
 import com.oliver.erydon.item.PickedBlockProperties;
 import com.oliver.erydon.state.ClusterManualLockState;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Hand;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.event.GameEvent;
-import net.minecraft.block.ShapeContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.phys.shapes.CollisionContext;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -52,13 +51,13 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     private static final String MANUAL_LOCK_SCOPE = ClusterManualLockState.WINDOW_ARCH_SCOPE;
 
     // --- Properties (kept close to the French Georgian system) ---
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
-    public static final BooleanProperty OPEN = Properties.OPEN;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
+    public static final BooleanProperty OPEN = BlockStateProperties.OPEN;
 
-    public static final EnumProperty<Piece> PIECE = EnumProperty.of("piece", Piece.class);
-    public static final BooleanProperty SILL = BooleanProperty.of("sill");
-    public static final BooleanProperty SILL_ENABLED = BooleanProperty.of("sill_enabled");
-    public static final EnumProperty<Glass> GLASS = EnumProperty.of("glass", Glass.class);
+    public static final EnumProperty<Piece> PIECE = EnumProperty.create("piece", Piece.class);
+    public static final BooleanProperty SILL = BooleanProperty.create("sill");
+    public static final BooleanProperty SILL_ENABLED = BooleanProperty.create("sill_enabled");
+    public static final EnumProperty<Glass> GLASS = EnumProperty.create("glass", Glass.class);
 
     // --- Sync guard (prevents feedback loops while we setBlockState across clusters) ---
     private static final ThreadLocal<Integer> SYNC_DEPTH = ThreadLocal.withInitial(() -> 0);
@@ -75,44 +74,44 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         return SYNC_DEPTH.get() > 0;
     }
 
-    public WindowArchBlock(Settings settings) {
-        super(settings);
-        this.setDefaultState(this.getStateManager().getDefaultState()
-                .with(FACING, Direction.NORTH)
-                .with(OPEN, false)
-                .with(PIECE, Piece.LOWER_SINGLE)
-                .with(SILL, false)
-                .with(SILL_ENABLED, true)
-                .with(GLASS, Glass.NORMAL)
+    public WindowArchBlock(Properties properties) {
+        super(properties);
+        this.registerDefaultState(this.getStateDefinition().any()
+                .setValue(FACING, Direction.NORTH)
+                .setValue(OPEN, false)
+                .setValue(PIECE, Piece.LOWER_SINGLE)
+                .setValue(SILL, false)
+                .setValue(SILL_ENABLED, true)
+                .setValue(GLASS, Glass.NORMAL)
         );
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, OPEN, PIECE, SILL, SILL_ENABLED, GLASS);
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        World world = ctx.getWorld();
-        BlockPos pos = ctx.getBlockPos();
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        Level world = ctx.getLevel();
+        BlockPos pos = ctx.getClickedPos();
 
         // Default: player-based
-        Direction facing = ctx.getHorizontalPlayerFacing().getOpposite();
-        boolean open = world.isReceivingRedstonePower(pos);
+        Direction facing = ctx.getHorizontalDirection().getOpposite();
+        boolean open = world.hasNeighborSignal(pos);
 
         // If we are placing against an existing arch window, inherit its cluster identity.
-        BlockPos clickedPos = pos.offset(ctx.getSide().getOpposite());
+        BlockPos clickedPos = pos.relative(ctx.getClickedFace().getOpposite());
         BlockState clicked = world.getBlockState(clickedPos);
 
         BlockState inherit = null;
-        if (clicked.isOf(this)) {
+        if (clicked.is(this)) {
             inherit = clicked;
         } else {
             // Fallback: any adjacent arch window
             for (Direction d : Direction.values()) {
-                BlockState n = world.getBlockState(pos.offset(d));
-                if (n.isOf(this)) {
+                BlockState n = world.getBlockState(pos.relative(d));
+                if (n.is(this)) {
                     inherit = n;
                     break;
                 }
@@ -120,40 +119,41 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         }
 
         if (inherit != null) {
-            facing = inherit.get(FACING);
-            open = inherit.get(OPEN);
+            facing = inherit.getValue(FACING);
+            open = inherit.getValue(OPEN);
         }
 
-        return this.getDefaultState()
-                .with(FACING, facing)
-                .with(OPEN, open)
-                .with(SILL_ENABLED, inherit == null || inherit.get(SILL_ENABLED))
-                .with(GLASS, inherit == null ? Glass.NORMAL : inherit.get(GLASS));
+        return this.defaultBlockState()
+                .setValue(FACING, facing)
+                .setValue(OPEN, open)
+                .setValue(SILL_ENABLED, inherit == null || inherit.getValue(SILL_ENABLED))
+                .setValue(GLASS, inherit == null ? Glass.NORMAL : inherit.getValue(GLASS));
 
     }
 
     @Override
-    public void onPlaced(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
-        super.onPlaced(world, pos, state, placer, itemStack);
-        if (world.isClient()) return;
+    public void setPlacedBy(Level world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
+        super.setPlacedBy(world, pos, state, placer, itemStack);
+        if (world.isClientSide()) return;
 
         clearManualLock(world, pos);
         reflowConnectedAutoComponent(world, pos);
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        super.onStateReplaced(state, world, pos, newState, moved);
-        if (world.isClient()) return;
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
+        if (world.isClientSide()) return;
 
-        if (!state.isOf(newState.getBlock())) {
+        if (!state.is(newState.getBlock())) {
             clearManualLock(world, pos);
             Set<BlockPos> processed = new HashSet<>();
-            for (BlockPos n : planeNeighbours(pos, state.get(FACING))) {
+            for (BlockPos n : planeNeighbours(pos, state.getValue(FACING))) {
                 if (processed.contains(n)) continue;
                 BlockState ns = world.getBlockState(n);
-                if (ns.isOf(this)) {
-                    Set<BlockPos> component = collectPlaneComponent(world, n, ns.get(FACING));
+                if (ns.is(this)) {
+                    Set<BlockPos> component = collectPlaneComponent(world, n, ns.getValue(FACING));
                     processed.addAll(component);
                     reflowConnectedAutoComponent(world, n, component);
                 }
@@ -162,17 +162,17 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     }
 
     @Override
-    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
-        super.onBlockAdded(state, world, pos, oldState, notify);
-        if (world.isClient()) return;
+    public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
+        super.onPlace(state, world, pos, oldState, notify);
+        if (world.isClientSide()) return;
 
         // Placement is handled in onPlaced(); this hook is mainly for single-block state edits (e.g. debug stick).
-        if (!oldState.isOf(this)) return;
+        if (!oldState.is(this)) return;
         if (isSyncing()) return;
 
-        boolean openChanged = state.get(OPEN) != oldState.get(OPEN);
-        boolean glassChanged = state.get(GLASS) != oldState.get(GLASS);
-        boolean sillEnabledChanged = state.get(SILL_ENABLED) != oldState.get(SILL_ENABLED);
+        boolean openChanged = state.getValue(OPEN) != oldState.getValue(OPEN);
+        boolean glassChanged = state.getValue(GLASS) != oldState.getValue(GLASS);
+        boolean sillEnabledChanged = state.getValue(SILL_ENABLED) != oldState.getValue(SILL_ENABLED);
         if (!openChanged && !glassChanged && !sillEnabledChanged) {
             return;
         }
@@ -180,13 +180,13 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         boolean started = beginSync();
         try {
             if (openChanged) {
-                applyOpenToCluster(world, pos, state.get(OPEN));
+                applyOpenToCluster(world, pos, state.getValue(OPEN));
             }
             if (glassChanged) {
-                applyGlassToCluster(world, pos, state.get(GLASS));
+                applyGlassToCluster(world, pos, state.getValue(GLASS));
             }
             if (sillEnabledChanged) {
-                applySillEnabledToCluster(world, pos, state.get(SILL_ENABLED));
+                applySillEnabledToCluster(world, pos, state.getValue(SILL_ENABLED));
             }
         } finally {
             endSync(started);
@@ -194,98 +194,98 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     }
 
     @Override
-    public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos,
-                             PlayerEntity player, Hand hand, BlockHitResult hit) {
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
+                             Player player, InteractionHand hand, BlockHitResult hit) {
 
-        ItemStack held = player.getStackInHand(hand);
+        ItemStack held = player.getItemInHand(hand);
 
-        if (held.isOf(Items.DEBUG_STICK)) {
+        if (held.is(Items.DEBUG_STICK)) {
             // Let vanilla handle visible property selection and cycling.
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
-        boolean placementClick = player.isSneaking() || hit.getSide().getAxis() == Direction.Axis.Y;
+        boolean placementClick = player.isShiftKeyDown() || hit.getDirection().getAxis() == Direction.Axis.Y;
 
         if (placementClick && held.getItem() instanceof BlockItem bi && bi.getBlock() == this) {
-            if (!world.isClient) {
+            if (!world.isClientSide()) {
                 if (tryPlaceAdjacentOnPlane(world, player, hand, pos, state, hit)) {
-                    return ItemActionResult.CONSUME;
+                    return InteractionResult.CONSUME;
                 }
             }
-            return ItemActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
 
         if (placementClick) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
         // Normal side-click interaction: toggle OPEN across the connected component.
-        if (world.isClient) return ItemActionResult.SUCCESS;
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
 
-        boolean newOpen = !state.get(OPEN);
-        world.setBlockState(pos, state.with(OPEN, newOpen), Block.NOTIFY_ALL);
+        boolean newOpen = !state.getValue(OPEN);
+        world.setBlock(pos, state.setValue(OPEN, newOpen), Block.UPDATE_ALL);
 
-        world.playSound(null, pos, newOpen ? SoundEvents.BLOCK_WOODEN_DOOR_OPEN : SoundEvents.BLOCK_WOODEN_DOOR_CLOSE,
-                SoundCategory.BLOCKS, 1.0F, world.random.nextFloat() * 0.1F + 0.9F);
+        world.playSound(null, pos, newOpen ? SoundEvents.WOODEN_DOOR_OPEN : SoundEvents.WOODEN_DOOR_CLOSE,
+                SoundSource.BLOCKS, 1.0F, world.getRandom().nextFloat() * 0.1F + 0.9F);
 
-        world.emitGameEvent(player, newOpen ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, pos);
-        return ItemActionResult.CONSUME;
+        world.gameEvent(player, newOpen ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, pos);
+        return InteractionResult.CONSUME;
     }
 
     @Override
-    public void neighborUpdate(BlockState state, World world, BlockPos pos,
-                               Block block, BlockPos fromPos, boolean notify) {
-        if (world.isClient()) return;
+    public void neighborChanged(BlockState state, Level world, BlockPos pos,
+                                Block block, net.minecraft.world.level.redstone.Orientation orientation, boolean notify) {
+        if (world.isClientSide()) return;
 
         // Match existing one-way behavior: power can force open, but dropping power does not force-close.
-        if (world.isReceivingRedstonePower(pos) && !state.get(OPEN)) {
+        if (world.hasNeighborSignal(pos) && !state.getValue(OPEN)) {
             applyOpenToCluster(world, pos, true);
         }
     }
 
     // --- Collision/outline/raycast ---
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return getWindowShape(state);
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return getWindowShape(state);
     }
 
     private VoxelShape getWindowShape(BlockState state) {
-        return WindowArchShapes.shapeFor(state.get(PIECE), state.get(OPEN), hasSill(state), state.get(FACING));
+        return WindowArchShapes.shapeFor(state.getValue(PIECE), state.getValue(OPEN), hasSill(state), state.getValue(FACING));
     }
 
     public VoxelShape getBreakParticleShape(BlockState state) {
-        return WindowArchShapes.particleShapeFor(state.get(PIECE), state.get(OPEN), hasSill(state), state.get(FACING));
+        return WindowArchShapes.particleShapeFor(state.getValue(PIECE), state.getValue(OPEN), hasSill(state), state.getValue(FACING));
     }
 
     public static boolean hasSill(BlockState state) {
-        return state.get(SILL) && state.get(SILL_ENABLED);
+        return state.getValue(SILL) && state.getValue(SILL_ENABLED);
     }
 
     // --- Cluster sync operations (AUTO must self-heal) ---
-    private void applyOpenToCluster(World world, BlockPos anchor, boolean open) {
+    private void applyOpenToCluster(Level world, BlockPos anchor, boolean open) {
         boolean started = beginSync();
         try {
             BlockState anchorState = world.getBlockState(anchor);
-            if (!anchorState.isOf(this)) return;
+            if (!anchorState.is(this)) return;
 
-            Direction facing = anchorState.get(FACING);
+            Direction facing = anchorState.getValue(FACING);
 
             // Open/closed is cluster-level (door-like), even if some blocks are MANUAL.
             Set<BlockPos> component = collectPlaneComponentAnyMode(world, anchor, facing);
 
             for (BlockPos p : component) {
                 BlockState s = world.getBlockState(p);
-                if (!s.isOf(this)) continue;
-                if (s.get(FACING) != facing) continue;
+                if (!s.is(this)) continue;
+                if (s.getValue(FACING) != facing) continue;
 
-                BlockState ns = s.with(OPEN, open);
+                BlockState ns = s.setValue(OPEN, open);
                 if (!Objects.equals(ns, s)) {
-                    world.setBlockState(p, ns, Block.NOTIFY_ALL);
+                    world.setBlock(p, ns, Block.UPDATE_ALL);
                 }
             }
         } finally {
@@ -294,16 +294,16 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     }
 
     // --- Auto layout: collect component (AUTO only), partition to rects, apply layout per rect ---
-    private void applyGlassToCluster(World world, BlockPos anchor, Glass glass) {
+    private void applyGlassToCluster(Level world, BlockPos anchor, Glass glass) {
         boolean started = beginSync();
         try {
             BlockState anchorState = world.getBlockState(anchor);
-            if (!anchorState.isOf(this)) return;
-            Direction facing = anchorState.get(FACING);
+            if (!anchorState.is(this)) return;
+            Direction facing = anchorState.getValue(FACING);
             for (BlockPos p : collectPlaneComponentAnyMode(world, anchor, facing)) {
                 BlockState state = world.getBlockState(p);
-                if (state.isOf(this) && state.get(FACING) == facing && state.get(GLASS) != glass) {
-                    world.setBlockState(p, state.with(GLASS, glass), Block.NOTIFY_LISTENERS);
+                if (state.is(this) && state.getValue(FACING) == facing && state.getValue(GLASS) != glass) {
+                    world.setBlock(p, state.setValue(GLASS, glass), Block.UPDATE_CLIENTS);
                 }
             }
         } finally {
@@ -311,23 +311,23 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         }
     }
 
-    private void applySillEnabledToCluster(World world, BlockPos anchor, boolean enabled) {
+    private void applySillEnabledToCluster(Level world, BlockPos anchor, boolean enabled) {
         BlockState anchorState = world.getBlockState(anchor);
-        if (!anchorState.isOf(this)) return;
-        Direction facing = anchorState.get(FACING);
+        if (!anchorState.is(this)) return;
+        Direction facing = anchorState.getValue(FACING);
         for (BlockPos pos : collectPlaneComponentAnyMode(world, anchor, facing)) {
             BlockState state = world.getBlockState(pos);
-            if (state.isOf(this) && state.get(SILL_ENABLED) != enabled) {
-                world.setBlockState(pos, state.with(SILL_ENABLED, enabled), Block.NOTIFY_LISTENERS);
+            if (state.is(this) && state.getValue(SILL_ENABLED) != enabled) {
+                world.setBlock(pos, state.setValue(SILL_ENABLED, enabled), Block.UPDATE_CLIENTS);
             }
         }
     }
 
-    private void reflowConnectedAutoComponent(World world, BlockPos seed) {
+    private void reflowConnectedAutoComponent(Level world, BlockPos seed) {
         reflowConnectedAutoComponent(world, seed, null);
     }
 
-    private void reflowConnectedAutoComponent(World world, BlockPos seed, Set<BlockPos> component) {
+    private void reflowConnectedAutoComponent(Level world, BlockPos seed, Set<BlockPos> component) {
         boolean started = beginSync();
         try {
             ClusterPartition partition = partitionComponent(world, seed, component);
@@ -340,13 +340,13 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this)) {
+        if (!seedState.is(this)) {
             return ClusterRecalcResult.none();
         }
 
-        Direction facing = seedState.get(FACING);
+        Direction facing = seedState.getValue(FACING);
         if (isManualLocked(world, seed)) {
             Set<BlockPos> lockedComponent = collectPlaneComponentWithLock(world, seed, facing, true);
             if (lockedComponent.isEmpty()) {
@@ -377,29 +377,29 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        Direction facing = state.get(FACING);
-        Piece piece = state.get(PIECE);
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        Direction facing = state.getValue(FACING);
+        Piece piece = state.getValue(PIECE);
 
         // Reflection reverses local handedness even when it also reverses FACING.
-        if (mirror != BlockMirror.NONE) {
+        if (mirror != Mirror.NONE) {
             piece = piece.mirrored();
         }
 
-        return rotate(state, mirror.getRotation(facing)).with(PIECE, piece);
+        return rotate(state, mirror.getRotation(facing)).setValue(PIECE, piece);
     }
 
-    private void applyRectLayout(World world, Rect rect) {
+    private void applyRectLayout(Level world, Rect rect) {
         BlockState seedState = world.getBlockState(rect.bottomLeft);
-        if (!seedState.isOf(this)) return;
+        if (!seedState.is(this)) return;
 
-        boolean open = seedState.get(OPEN);
-        Glass glass = seedState.get(GLASS);
+        boolean open = seedState.getValue(OPEN);
+        Glass glass = seedState.getValue(GLASS);
 
         int w = rect.width;
         int h = rect.height;
@@ -410,22 +410,22 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
             boolean isTop = dy == (h - 1);
 
             for (int dx = 0; dx < w; dx++) {
-                BlockPos p = rect.bottomLeft.offset(rect.rightDir, dx).withY(y);
+                BlockPos p = rect.bottomLeft.relative(rect.rightDir, dx).atY(y);
 
                 BlockState s = world.getBlockState(p);
-                if (!s.isOf(this)) continue;
+                if (!s.is(this)) continue;
 
                 Piece piece = computePiece(w, isTop, dx);
 
                 BlockState ns = s
-                        .with(OPEN, open)
-                        .with(GLASS, glass)
-                        .with(PIECE, piece)
-                        .with(SILL, isBottom)
-                        .with(FACING, rect.facing);
+                        .setValue(OPEN, open)
+                        .setValue(GLASS, glass)
+                        .setValue(PIECE, piece)
+                        .setValue(SILL, isBottom)
+                        .setValue(FACING, rect.facing);
 
                 if (!Objects.equals(ns, s)) {
-                    world.setBlockState(p, ns, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                    world.setBlock(p, ns, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
                 }
             }
         }
@@ -452,17 +452,17 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     }
 
     // --- Component collection ---
-    private Set<BlockPos> collectPlaneComponent(World world, BlockPos start, Direction facing) {
+    private Set<BlockPos> collectPlaneComponent(Level world, BlockPos start, Direction facing) {
         return collectPlaneComponentWithLock(world, start, facing, false);
     }
 
-    private Set<BlockPos> collectPlaneComponentAnyMode(World world, BlockPos start, Direction facing) {
+    private Set<BlockPos> collectPlaneComponentAnyMode(Level world, BlockPos start, Direction facing) {
         Set<BlockPos> out = new HashSet<>();
         ArrayDeque<BlockPos> q = new ArrayDeque<>();
 
         BlockState startState = ClusterRecalcSafety.getBlockState(world, start);
-        if (!startState.isOf(this)) return out;
-        if (startState.get(FACING) != facing) return out;
+        if (!startState.is(this)) return out;
+        if (startState.getValue(FACING) != facing) return out;
 
         if (!ClusterRecalcSafety.claim(start)) return out;
         out.add(start);
@@ -473,8 +473,8 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
             for (BlockPos n : planeNeighbours(p, facing)) {
                 if (out.contains(n)) continue;
                 BlockState s = ClusterRecalcSafety.getBlockState(world, n);
-                if (!s.isOf(this)) continue;
-                if (s.get(FACING) != facing) continue;
+                if (!s.is(this)) continue;
+                if (s.getValue(FACING) != facing) continue;
                 if (!ClusterRecalcSafety.claim(n)) return out;
                 out.add(n);
                 q.add(n);
@@ -484,13 +484,13 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         return out;
     }
 
-    private Set<BlockPos> collectPlaneComponentWithLock(World world, BlockPos start, Direction facing, boolean locked) {
+    private Set<BlockPos> collectPlaneComponentWithLock(Level world, BlockPos start, Direction facing, boolean locked) {
         Set<BlockPos> out = new HashSet<>();
         ArrayDeque<BlockPos> q = new ArrayDeque<>();
 
         BlockState startState = ClusterRecalcSafety.getBlockState(world, start);
-        if (!startState.isOf(this)) return out;
-        if (startState.get(FACING) != facing) return out;
+        if (!startState.is(this)) return out;
+        if (startState.getValue(FACING) != facing) return out;
         if (isManualLocked(world, start) != locked) return out;
 
         if (!ClusterRecalcSafety.claim(start)) return out;
@@ -502,8 +502,8 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
             for (BlockPos n : planeNeighbours(p, facing)) {
                 if (out.contains(n)) continue;
                 BlockState s = ClusterRecalcSafety.getBlockState(world, n);
-                if (!s.isOf(this)) continue;
-                if (s.get(FACING) != facing) continue;
+                if (!s.is(this)) continue;
+                if (s.getValue(FACING) != facing) continue;
                 if (isManualLocked(world, n) != locked) continue;
                 if (!ClusterRecalcSafety.claim(n)) return out;
                 out.add(n);
@@ -515,14 +515,14 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     }
 
     private static List<BlockPos> planeNeighbours(BlockPos pos, Direction facing) {
-        Direction right = facing.rotateYCounterclockwise();
+        Direction right = facing.getCounterClockWise();
         Direction left = right.getOpposite();
 
         return List.of(
-                pos.up(),
-                pos.down(),
-                pos.offset(left),
-                pos.offset(right)
+                pos.above(),
+                pos.below(),
+                pos.relative(left),
+                pos.relative(right)
         );
     }
 
@@ -539,7 +539,7 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
             this.width = width;
             this.height = height;
             this.facing = facing;
-            this.rightDir = facing.rotateYCounterclockwise();
+            this.rightDir = facing.getCounterClockWise();
         }
     }
 
@@ -552,16 +552,16 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         }
     }
 
-    private ClusterPartition partitionComponent(World world, BlockPos seed) {
+    private ClusterPartition partitionComponent(Level world, BlockPos seed) {
         return partitionComponent(world, seed, null);
     }
 
-    private ClusterPartition partitionComponent(World world, BlockPos seed, Set<BlockPos> discoveredComponent) {
+    private ClusterPartition partitionComponent(Level world, BlockPos seed, Set<BlockPos> discoveredComponent) {
         BlockState seedState = world.getBlockState(seed);
-        if (!seedState.isOf(this)) return new ClusterPartition(List.of(), Direction.NORTH);
+        if (!seedState.is(this)) return new ClusterPartition(List.of(), Direction.NORTH);
 
-        Direction facing   = seedState.get(FACING);
-        Direction rightDir = facing.rotateYCounterclockwise();
+        Direction facing   = seedState.getValue(FACING);
+        Direction rightDir = facing.getCounterClockWise();
 
         Set<BlockPos> component = discoveredComponent == null
                 ? collectPlaneComponent(world, seed, facing)
@@ -571,11 +571,11 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         }
 
         // Project to a 2D grid using dot-product coords (same approach as WindowFrenchGeorgianBlock)
-        int dx = rightDir.getOffsetX();
-        int dz = rightDir.getOffsetZ();
+        int dx = rightDir.getStepX();
+        int dz = rightDir.getStepZ();
 
-        int fx = facing.getOffsetX();
-        int fz = facing.getOffsetZ();
+        int fx = facing.getStepX();
+        int fz = facing.getStepZ();
 
         int minY    = Integer.MAX_VALUE;
         int maxY    = Integer.MIN_VALUE;
@@ -657,43 +657,43 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         return new ClusterPartition(rects, facing);
     }
 // --- Placement helper (extend cluster by placing an adjacent block on the plane) ---
-    private boolean tryPlaceAdjacentOnPlane(World world, PlayerEntity player, Hand hand,
+    private boolean tryPlaceAdjacentOnPlane(Level world, Player player, InteractionHand hand,
                                             BlockPos pos, BlockState state, BlockHitResult hit) {
 
-        Direction facing = state.get(FACING);
+        Direction facing = state.getValue(FACING);
 
         // Only allow extending on-plane sides (not into/out of the wall).
-        Direction side = hit.getSide();
-        Direction right = facing.rotateYCounterclockwise();
+        Direction side = hit.getDirection();
+        Direction right = facing.getCounterClockWise();
         Direction left = right.getOpposite();
 
         boolean onPlane = (side == Direction.UP || side == Direction.DOWN || side == left || side == right);
         if (!onPlane) return false;
 
-        BlockPos target = pos.offset(side);
+        BlockPos target = pos.relative(side);
         if (!world.getBlockState(target).isAir()) return false;
 
         // Create a placement context that places at target but inherits our facing.
-        ItemPlacementContext ctx = new ItemPlacementContext(player, hand, player.getStackInHand(hand),
-                new BlockHitResult(hit.getPos(), side, target, false));
+        BlockPlaceContext ctx = new BlockPlaceContext(player, hand, player.getItemInHand(hand),
+                new BlockHitResult(hit.getLocation(), side, target, false));
 
-        BlockState placeState = this.getPlacementState(ctx);
+        BlockState placeState = this.getStateForPlacement(ctx);
         if (placeState == null) return false;
 
         // Ensure it matches the cluster facing.
-        placeState = placeState.with(FACING, facing).with(GLASS, state.get(GLASS));
+        placeState = placeState.setValue(FACING, facing).setValue(GLASS, state.getValue(GLASS));
 
-        if (!world.setBlockState(target, placeState, Block.NOTIFY_ALL)) return false;
+        if (!world.setBlock(target, placeState, Block.UPDATE_ALL)) return false;
 
         reflowConnectedAutoComponent(world, target);
-        if (world instanceof ServerWorld server) {
-            PickedBlockProperties.restoreSettings(server, target, player.getStackInHand(hand));
+        if (world instanceof ServerLevel server) {
+            PickedBlockProperties.restoreSettings(server, target, player.getItemInHand(hand));
         }
 
         return true;
     }
 
-    private void handleManualLockChanged(World world, BlockPos pos, Direction facing, boolean locked) {
+    private void handleManualLockChanged(Level world, BlockPos pos, Direction facing, boolean locked) {
         if (!locked) {
             reflowConnectedAutoComponent(world, pos);
             return;
@@ -701,7 +701,7 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
 
         for (BlockPos neighbourPos : planeNeighbours(pos, facing)) {
             BlockState neighbourState = world.getBlockState(neighbourPos);
-            if (!neighbourState.isOf(this) || neighbourState.get(FACING) != facing) {
+            if (!neighbourState.is(this) || neighbourState.getValue(FACING) != facing) {
                 continue;
             }
             if (isManualLocked(world, neighbourPos)) {
@@ -711,15 +711,15 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         }
     }
 
-    private static boolean isManualLocked(World world, BlockPos pos) {
+    private static boolean isManualLocked(Level world, BlockPos pos) {
         return ClusterManualLockState.isLocked(world, MANUAL_LOCK_SCOPE, pos);
     }
 
-    private static boolean toggleManualLock(World world, BlockPos pos) {
+    private static boolean toggleManualLock(Level world, BlockPos pos) {
         return ClusterManualLockState.toggleLocked(world, MANUAL_LOCK_SCOPE, pos);
     }
 
-    private static void clearManualLock(World world, BlockPos pos) {
+    private static void clearManualLock(Level world, BlockPos pos) {
         if (ClusterManualLockState.isPreservedForSwap(pos)) {
             return;
         }
@@ -727,7 +727,7 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     }
 
     // --- Enums ---
-    public enum Glass implements StringIdentifiable {
+    public enum Glass implements StringRepresentable {
         NORMAL("normal"),
         TWO_WAY("two_way"),
         TWO_WAY_REVERSED("two_way_reversed");
@@ -737,7 +737,7 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         Glass(String id) { this.id = id; }
 
         @Override
-        public String asString() { return id; }
+        public String getSerializedName() { return id; }
 
         public boolean isTwoWay() { return this != NORMAL; }
 
@@ -748,7 +748,7 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         }
     }
 
-    public enum Piece implements StringIdentifiable {
+    public enum Piece implements StringRepresentable {
         // Top row
         UPPER_SINGLE("upper_single"),
         UPPER_LEFT("upper_left"),
@@ -772,7 +772,7 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
                 default -> this;
             };
         }
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
     }
 
 }

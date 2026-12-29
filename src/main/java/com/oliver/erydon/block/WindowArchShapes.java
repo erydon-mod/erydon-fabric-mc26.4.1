@@ -1,10 +1,10 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.block.WindowArchBlock.Piece;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 import java.util.EnumMap;
 
 /** Shared geometry for every arch-window material; independent of world and registry state. */
@@ -166,14 +166,14 @@ final class WindowArchShapes {
 
         // Lowers (closed)
         register(ShapeKey.CLOSED_LOWER_GLASS, glassLower);
-        register(ShapeKey.CLOSED_LOWER_LEFT, VoxelShapes.union(wall, glassLower).simplify());
-        register(ShapeKey.CLOSED_LOWER_RIGHT, VoxelShapes.union(glassLower, wall180).simplify());
-        register(ShapeKey.CLOSED_LOWER_SINGLE, VoxelShapes.union(wall, glassLower, wall180).simplify());
+        register(ShapeKey.CLOSED_LOWER_LEFT, Shapes.or(wall, glassLower).optimize());
+        register(ShapeKey.CLOSED_LOWER_RIGHT, Shapes.or(glassLower, wall180).optimize());
+        register(ShapeKey.CLOSED_LOWER_SINGLE, Shapes.or(wall, glassLower, wall180).optimize());
 
         // Lowers (open) - opening is handled by returning null for Piece.LOWER_GLASS in shapeKeyForState()
         register(ShapeKey.OPEN_LOWER_LEFT, wall);
         register(ShapeKey.OPEN_LOWER_RIGHT, wall180);
-        register(ShapeKey.OPEN_LOWER_SINGLE, VoxelShapes.union(wall, wall180).simplify());
+        register(ShapeKey.OPEN_LOWER_SINGLE, Shapes.or(wall, wall180).optimize());
 
         // Sill
         register(ShapeKey.SILL, makeSillShape());
@@ -183,11 +183,11 @@ final class WindowArchShapes {
             VoxelShape[] sillParticles = new VoxelShape[4];
             for (int i = 0; i < 4; i++) {
                 VoxelShape base = SHAPES.get(key)[i];
-                withSill[i] = VoxelShapes.combine(base, SHAPES.get(ShapeKey.SILL)[i], BooleanBiFunction.OR);
+                withSill[i] = Shapes.joinUnoptimized(base, SHAPES.get(ShapeKey.SILL)[i], BooleanOp.OR);
                 // Vanilla emits at least eight particles per box. Detail belongs in collision,
                 // not thousands of debris particles; a single box emits at most 64.
-                particles[i] = VoxelShapes.cuboid(base.getBoundingBox());
-                sillParticles[i] = VoxelShapes.cuboid(withSill[i].getBoundingBox());
+                particles[i] = Shapes.create(base.bounds());
+                sillParticles[i] = Shapes.create(withSill[i].bounds());
             }
             SILL_SHAPES.put(key, withSill);
             PARTICLE_SHAPES.put(key, particles);
@@ -197,40 +197,40 @@ final class WindowArchShapes {
 
     private static void register(ShapeKey key, VoxelShape base) {
         VoxelShape[] arr = new VoxelShape[4];
-        arr[0] = base.simplify();
-        arr[1] = rotateYClockwise(arr[0]); // EAST
-        arr[2] = rotateYClockwise(arr[1]); // SOUTH
-        arr[3] = rotateYClockwise(arr[2]); // WEST
+        arr[0] = base.optimize();
+        arr[1] = getClockWise(arr[0]); // EAST
+        arr[2] = getClockWise(arr[1]); // SOUTH
+        arr[3] = getClockWise(arr[2]); // WEST
         SHAPES.put(key, arr);
     }
 
     private static VoxelShape makeShape(double[][] boxes) {
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
         for (double[] box : boxes) {
-            shape = VoxelShapes.combine(
+            shape = Shapes.joinUnoptimized(
                     shape,
-                    VoxelShapes.cuboid(box[0] / 16, box[1] / 16, box[2] / 16, box[3] / 16, box[4] / 16, box[5] / 16),
-                    BooleanBiFunction.OR
+                    Shapes.create(box[0] / 16, box[1] / 16, box[2] / 16, box[3] / 16, box[4] / 16, box[5] / 16),
+                    BooleanOp.OR
             );
         }
-        return shape.simplify();
+        return shape.optimize();
     }
 
-    static VoxelShape rotateYClockwise(VoxelShape shape) {
-        final VoxelShape[] acc = new VoxelShape[]{ VoxelShapes.empty() };
-        shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
+    static VoxelShape getClockWise(VoxelShape shape) {
+        final VoxelShape[] acc = new VoxelShape[]{ Shapes.empty() };
+        shape.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
             // 90° clockwise around Y: (x,z) -> (1 - z, x)
             double nMinX = 1.0 - maxZ;
             double nMaxX = 1.0 - minZ;
             double nMinZ = minX;
             double nMaxZ = maxX;
-            acc[0] = VoxelShapes.combine(acc[0], VoxelShapes.cuboid(nMinX, minY, nMinZ, nMaxX, maxY, nMaxZ), BooleanBiFunction.OR);
+            acc[0] = Shapes.joinUnoptimized(acc[0], Shapes.create(nMinX, minY, nMinZ, nMaxX, maxY, nMaxZ), BooleanOp.OR);
         });
-        return acc[0].simplify();
+        return acc[0].optimize();
     }
 
     static VoxelShape rotateY180(VoxelShape shape) {
-        return rotateYClockwise(rotateYClockwise(shape));
+        return getClockWise(getClockWise(shape));
     }
 
     private static int facingIndex(Direction facing) {
@@ -270,14 +270,14 @@ final class WindowArchShapes {
     static VoxelShape shapeFor(Piece piece, boolean open, boolean sill, Direction facing) {
         int idx = facingIndex(facing);
         ShapeKey key = shapeKeyForState(piece, open);
-        if (key == null) return sill ? SHAPES.get(ShapeKey.SILL)[idx] : VoxelShapes.empty();
+        if (key == null) return sill ? SHAPES.get(ShapeKey.SILL)[idx] : Shapes.empty();
         return (sill ? SILL_SHAPES : SHAPES).get(key)[idx];
     }
 
     static VoxelShape particleShapeFor(Piece piece, boolean open, boolean sill, Direction facing) {
         int idx = facingIndex(facing);
         ShapeKey key = shapeKeyForState(piece, open);
-        if (key == null) return sill ? PARTICLE_SHAPES.get(ShapeKey.SILL)[idx] : VoxelShapes.empty();
+        if (key == null) return sill ? PARTICLE_SHAPES.get(ShapeKey.SILL)[idx] : Shapes.empty();
         return (sill ? SILL_PARTICLE_SHAPES : PARTICLE_SHAPES).get(key)[idx];
     }
 

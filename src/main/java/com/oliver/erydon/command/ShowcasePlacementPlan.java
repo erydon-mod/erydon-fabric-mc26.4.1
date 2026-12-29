@@ -1,7 +1,7 @@
 package com.oliver.erydon.command;
 
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
 
 interface ShowcasePlacementPlan {
     int width();
@@ -12,5 +12,5 @@ interface ShowcasePlacementPlan {
 
     int displayCount();
 
-    void place(ServerWorld world, BlockPos outerMin);
+    void place(ServerLevel world, BlockPos outerMin);
 }

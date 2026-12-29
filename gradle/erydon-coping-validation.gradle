@@ -9,7 +9,7 @@ tasks.register('verifyCopingPlacement', JavaExec) {
     // Optional compatibility proof against an existing companion JAR; never packages or installs one.
     def legacyCapitalJar = providers.gradleProperty('erydon.capitalCompat.legacyJar')
     mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotClient'
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     maxHeapSize = '2G'
     doFirst {
         def root = fixture.get().asFile
@@ -27,31 +27,24 @@ tasks.register('verifyCopingPlacement', JavaExec) {
         // Gradle shortens long Windows classpaths to a manifest JAR. Loader's
         // game discovery needs the actual game archive in that configuration.
         def gameJar = classpath.files.find { candidate ->
-            if (!candidate.name.startsWith('minecraft-merged-') || !candidate.name.endsWith('.jar')) return false
+            if (!candidate.name.startsWith('minecraft-') || !candidate.name.endsWith('.jar')) return false
             def archive = new java.util.jar.JarFile(candidate)
             try { return archive.getEntry('net/minecraft/client/main/Main.class') != null }
             finally { archive.close() }
         }
         if (gameJar == null) throw new GradleException('The named Minecraft client archive is missing from the probe classpath')
         systemProperty 'fabric.gameJarPath', gameJar.absolutePath
+        // The standalone trim checks also read this file on Linux and macOS.
+        def argumentFile = new File(root, 'launch-classpath.args')
+        argumentFile.setText('-classpath\n"' + classpath.asPath.replace('\\', '\\\\').replace('"', '\\"') + '"\n', 'UTF-8')
         if (System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT).contains('windows')) {
             // A manifest-only classpath also gives Knot an incomplete parent
-            // classpath and can load Fabric interfaces twice. Java 21 argument
+            // classpath and can load Fabric interfaces twice. Java 25 argument
             // files keep the real classpath visible without the command limit.
-            def argumentFile = new File(root, 'launch-classpath.args')
-            argumentFile.setText('-classpath\n"' + classpath.asPath.replace('\\', '\\\\').replace('"', '\\"') + '"\n', 'UTF-8')
             classpath = files()
             jvmArgs '@' + argumentFile.absolutePath
         }
         def extraMods = []
-        // Only this probe sees the existing intermediary EMI dependency.
-        // Loader remaps it into its cache; other Fabric probes retain their classpaths.
-        def viewerEmi = configurations.viewerProbeEmi.singleFile
-        if (!viewerEmi.isFile()) {
-            throw new GradleException('The existing full EMI test dependency is missing')
-        }
-        extraMods.add(viewerEmi.absolutePath)
-        systemProperty 'fabric.remapClasspathFile', file('.gradle/loom-cache/remapClasspath.txt').absolutePath
         if (legacyCapitalJar.isPresent()) {
             def companion = file(legacyCapitalJar.get())
             if (!companion.isFile() || !companion.name.endsWith('.jar')) {
@@ -60,10 +53,10 @@ tasks.register('verifyCopingPlacement', JavaExec) {
             extraMods.add(companion.absolutePath)
             systemProperty 'erydon.capitalCompat.legacyProof', 'true'
             systemProperty 'mixin.debug.export', 'true'
-            systemProperty 'mixin.debug.export.filter', 'net.minecraft.item.DebugStickItem'
+            systemProperty 'mixin.debug.export.filter', 'net.minecraft.world.item.DebugStickItem'
         }
         systemProperty 'fabric.addMods', extraMods.join(File.pathSeparator)
-        args '--gameDir', root.absolutePath, '--version', '1.21.1', '--accessToken', '0'
+        args '--gameDir', root.absolutePath, '--version', '26.4.1', '--accessToken', '0'
     }
 }
 tasks.named('check') { dependsOn tasks.named('verifyCopingPlacement') }

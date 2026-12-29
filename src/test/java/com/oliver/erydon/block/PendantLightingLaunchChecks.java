@@ -1,9 +1,10 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.oliver.erydon.ErydonConfig;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
 
 /** Complete saved pendant-state matrix, including changes to already-created states. */
 public final class PendantLightingLaunchChecks {
@@ -14,24 +15,24 @@ public final class PendantLightingLaunchChecks {
         boolean mirrored = ErydonConfig.hasServerSettingsMirror();
         boolean editable = ErydonConfig.canEditServerSettings();
         int checked = 0;
-        var pendant = new LightPendantBlock(Block.Settings.copy(Blocks.STONE).nonOpaque()
-                .luminance(LightPendantBlock::luminance));
-        var halo = new LightPendantHaloBlock(Block.Settings.copy(Blocks.LIGHT)
-                .luminance(LightPendantHaloBlock::luminance));
+        var pendant = new LightPendantBlock(FixtureProperties.copy(Blocks.STONE).noOcclusion()
+                .lightLevel(LightPendantBlock::luminance));
+        var halo = new LightPendantHaloBlock(FixtureProperties.copy(Blocks.LIGHT)
+                .lightLevel(LightPendantHaloBlock::luminance));
         try {
             for (int level : new int[]{0, 1, 7, 15}) {
                 ErydonConfig.installServerSettingsMirror(snapshot.withPendantLightLevel(level), false);
-                for (BlockState state : pendant.getStateManager().getStates()) {
-                    var part = state.get(LightPendantBlock.PART);
+                for (BlockState state : pendant.getStateDefinition().getPossibleStates()) {
+                    var part = state.getValue(LightPendantBlock.PART);
                     boolean body = part == LightPendantBlock.Part.SINGLE || part == LightPendantBlock.Part.BOTTOM;
-                    int expected = body && state.get(LightPendantBlock.LIT) ? level : 0;
+                    int expected = body && state.getValue(LightPendantBlock.LIT) ? level : 0;
                     require(LightPendantBlock.luminance(state) == expected, "Wrong pendant callback: " + state);
-                    require(state.getLuminance() == expected, "Existing pendant state retained stale emission: " + state);
+                    require(state.getLightEmission() == expected, "Existing pendant state retained stale emission: " + state);
                     checked++;
                 }
-                for (BlockState state : halo.getStateManager().getStates()) {
-                    int expected = state.get(LightPendantHaloBlock.LIT) ? level : 0;
-                    require(state.getLuminance() == expected, "Large body halo changed: " + state);
+                for (BlockState state : halo.getStateDefinition().getPossibleStates()) {
+                    int expected = state.getValue(LightPendantHaloBlock.LIT) ? level : 0;
+                    require(state.getLightEmission() == expected, "Large body halo changed: " + state);
                 }
             }
         } finally {

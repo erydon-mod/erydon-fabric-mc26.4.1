@@ -4,29 +4,24 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.block.CeilingBlock;
 import com.oliver.erydon.block.CofferedCeilingStyle;
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedModel {
+public final class CeilingCofferedBakedModel implements ErydonModel {
     private static final String MODEL_ROOT = "block/ceiling/coffered/";
     private static final String CORNICE_ROOT = "block/cornice/";
 
@@ -39,12 +34,12 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
     private static final int OUTER_SW_MASK = 1 << 6;
     private static final int OUTER_NW_MASK = 1 << 7;
 
-    private final BakedModel wrapped;
-    private final Sprite particle;
+    private final ErydonModel wrapped;
+    private final TextureAtlasSprite particle;
 
-    public CeilingCofferedBakedModel(BakedModel wrapped) {
+    public CeilingCofferedBakedModel(ErydonModel wrapped) {
         this.wrapped = wrapped;
-        this.particle = wrapped.getParticleSprite();
+        this.particle = wrapped.getParticleIcon();
     }
 
     @Override
@@ -54,19 +49,19 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
 
     @Override
     @SuppressWarnings("removal")
-    public void emitBlockQuads(BlockRenderView view,
+    public void emitBlockQuads(BlockAndTintGetter view,
                                BlockState state,
                                BlockPos pos,
-                               Supplier<Random> randomSupplier,
+                               Supplier<RandomSource> randomSupplier,
                                RenderContext context) {
         if (!(state.getBlock() instanceof CeilingBlock)
-                || !state.contains(CeilingBlock.FINISH)
-                || !state.contains(CeilingBlock.UNUSED)) {
+                || !state.hasProperty(CeilingBlock.FINISH)
+                || !state.hasProperty(CeilingBlock.UNUSED)) {
             context.fallbackConsumer().accept(wrapped);
             return;
         }
 
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (blockId == null || !Erydon.MOD_ID.equals(blockId.getNamespace())) {
             context.fallbackConsumer().accept(wrapped);
             return;
@@ -78,8 +73,8 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
             return;
         }
 
-        String finish = state.get(CeilingBlock.FINISH).asString();
-        int mask = state.get(CeilingBlock.UNUSED).mask();
+        String finish = state.getValue(CeilingBlock.FINISH).getSerializedName();
+        int mask = state.getValue(CeilingBlock.UNUSED).mask();
 
         emitModel(context, panelModelId(blockId.getPath(), finish), 0);
         emitIf(context, mask, NORTH_WALL_MASK, stemModelId(blockId.getPath(), finish, false), 0);
@@ -109,7 +104,7 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
 
     @Override
     @SuppressWarnings("removal")
-    public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
+    public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
         context.fallbackConsumer().accept(wrapped);
     }
 
@@ -121,13 +116,13 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
 
     private static void emitCorniceIf(RenderContext context, int mask, int bit, Identifier modelId, int degrees) {
         if ((mask & bit) != 0) {
-            BakedModel model = MinecraftClient.getInstance().getBakedModelManager().getModel(modelId);
+            ErydonModel model = ModelParts.get(modelId);
             WorldAlignedYRotation.emit(context, model, degrees);
         }
     }
 
     private static void emitModel(RenderContext context, Identifier modelId, int degrees) {
-        BakedModel model = MinecraftClient.getInstance().getBakedModelManager().getModel(modelId);
+        ErydonModel model = ModelParts.get(modelId);
         if (model != null) {
             emitTransformed(context, model, degrees);
         }
@@ -159,14 +154,14 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
     public static Identifier panelModelId(String blockPath, String finish) {
         String resourcePath = ErydonIdMigration.legacyResourcePath(blockPath);
         CofferedCeilingStyle style = CofferedCeilingStyle.fromBlockPath(resourcePath);
-        return Identifier.of(Erydon.MOD_ID, MODEL_ROOT + style.path() + "/" + resourcePath + "_" + finish);
+        return Identifier.fromNamespaceAndPath(Erydon.MOD_ID, MODEL_ROOT + style.path() + "/" + resourcePath + "_" + finish);
     }
 
     private static Identifier stemModelId(String blockPath, String finish, boolean outer) {
         String resourcePath = ErydonIdMigration.legacyResourcePath(blockPath);
         CofferedCeilingStyle style = CofferedCeilingStyle.fromBlockPath(resourcePath);
         String genericPath = genericCeilingPath(resourcePath);
-        return Identifier.of(Erydon.MOD_ID,
+        return Identifier.fromNamespaceAndPath(Erydon.MOD_ID,
                 MODEL_ROOT + style.path() + "/" + genericPath + "_" + finish + (outer ? "_stem_outer" : "_stem"));
     }
 
@@ -178,7 +173,7 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
             return null;
         }
 
-        return Identifier.of(Erydon.MOD_ID,
+        return Identifier.fromNamespaceAndPath(Erydon.MOD_ID,
                 CORNICE_ROOT + style.path() + "/" + prefix + "_cornice_" + style.path() + "_" + style.corniceSuffix(outer));
     }
 
@@ -187,7 +182,7 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
         return index >= 0 ? blockPath.substring(index) : blockPath;
     }
 
-    private static void emitTransformed(RenderContext context, BakedModel model, int degrees) {
+    private static void emitTransformed(RenderContext context, ErydonModel model, int degrees) {
         int turns = Math.floorMod(degrees / 90, 4);
         if (turns == 0) {
             SharedGeometryChildModel.emit(context, model);
@@ -273,95 +268,95 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
 
             Direction rotated = face;
             for (int i = 0; i < turns; i++) {
-                rotated = rotated.rotateYClockwise();
+                rotated = rotated.getClockWise();
             }
             return rotated;
         }
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
         if (!(state != null
                 && state.getBlock() instanceof CeilingBlock
-                && state.contains(CeilingBlock.FINISH)
-                && state.contains(CeilingBlock.UNUSED))) {
-            return wrapped.getQuads(state, face, random);
+                && state.hasProperty(CeilingBlock.FINISH)
+                && state.hasProperty(CeilingBlock.UNUSED))) {
+            return wrapped.getQuads(state, face, getRandom);
         }
 
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (blockId == null || !Erydon.MOD_ID.equals(blockId.getNamespace())) {
-            return wrapped.getQuads(state, face, random);
+            return wrapped.getQuads(state, face, getRandom);
         }
 
         CofferedCeilingStyle style = CofferedCeilingStyle.fromBlockPath(blockId.getPath());
         if (style == null) {
-            return wrapped.getQuads(state, face, random);
+            return wrapped.getQuads(state, face, getRandom);
         }
 
-        String finish = state.get(CeilingBlock.FINISH).asString();
-        int mask = state.get(CeilingBlock.UNUSED).mask();
-        List<BakedQuad> quads = new ArrayList<>();
+        String finish = state.getValue(CeilingBlock.FINISH).getSerializedName();
+        int mask = state.getValue(CeilingBlock.UNUSED).mask();
+        List<GeometryQuad> quads = new ArrayList<>();
 
-        addModelQuads(quads, panelModelId(blockId.getPath(), finish), 0, face, random);
-        addIfQuads(quads, mask, NORTH_WALL_MASK, stemModelId(blockId.getPath(), finish, false), 0, face, random);
-        addIfQuads(quads, mask, EAST_WALL_MASK, stemModelId(blockId.getPath(), finish, false), 90, face, random);
-        addIfQuads(quads, mask, SOUTH_WALL_MASK, stemModelId(blockId.getPath(), finish, false), 180, face, random);
-        addIfQuads(quads, mask, WEST_WALL_MASK, stemModelId(blockId.getPath(), finish, false), 270, face, random);
+        addModelQuads(quads, panelModelId(blockId.getPath(), finish), 0, face, getRandom);
+        addIfQuads(quads, mask, NORTH_WALL_MASK, stemModelId(blockId.getPath(), finish, false), 0, face, getRandom);
+        addIfQuads(quads, mask, EAST_WALL_MASK, stemModelId(blockId.getPath(), finish, false), 90, face, getRandom);
+        addIfQuads(quads, mask, SOUTH_WALL_MASK, stemModelId(blockId.getPath(), finish, false), 180, face, getRandom);
+        addIfQuads(quads, mask, WEST_WALL_MASK, stemModelId(blockId.getPath(), finish, false), 270, face, getRandom);
 
-        addIfQuads(quads, mask, OUTER_NE_MASK, stemModelId(blockId.getPath(), finish, true), 0, face, random);
-        addIfQuads(quads, mask, OUTER_SE_MASK, stemModelId(blockId.getPath(), finish, true), 90, face, random);
-        addIfQuads(quads, mask, OUTER_SW_MASK, stemModelId(blockId.getPath(), finish, true), 180, face, random);
-        addIfQuads(quads, mask, OUTER_NW_MASK, stemModelId(blockId.getPath(), finish, true), 270, face, random);
+        addIfQuads(quads, mask, OUTER_NE_MASK, stemModelId(blockId.getPath(), finish, true), 0, face, getRandom);
+        addIfQuads(quads, mask, OUTER_SE_MASK, stemModelId(blockId.getPath(), finish, true), 90, face, getRandom);
+        addIfQuads(quads, mask, OUTER_SW_MASK, stemModelId(blockId.getPath(), finish, true), 180, face, getRandom);
+        addIfQuads(quads, mask, OUTER_NW_MASK, stemModelId(blockId.getPath(), finish, true), 270, face, getRandom);
 
         Identifier straightCornice = corniceModelId(blockId.getPath(), false);
         Identifier outerCornice = corniceModelId(blockId.getPath(), true);
         if (straightCornice != null && outerCornice != null) {
-            addCorniceIfQuads(quads, mask, NORTH_WALL_MASK, straightCornice, 0, face, random);
-            addCorniceIfQuads(quads, mask, EAST_WALL_MASK, straightCornice, 90, face, random);
-            addCorniceIfQuads(quads, mask, SOUTH_WALL_MASK, straightCornice, 180, face, random);
-            addCorniceIfQuads(quads, mask, WEST_WALL_MASK, straightCornice, 270, face, random);
+            addCorniceIfQuads(quads, mask, NORTH_WALL_MASK, straightCornice, 0, face, getRandom);
+            addCorniceIfQuads(quads, mask, EAST_WALL_MASK, straightCornice, 90, face, getRandom);
+            addCorniceIfQuads(quads, mask, SOUTH_WALL_MASK, straightCornice, 180, face, getRandom);
+            addCorniceIfQuads(quads, mask, WEST_WALL_MASK, straightCornice, 270, face, getRandom);
 
-            addCorniceIfQuads(quads, mask, OUTER_NE_MASK, outerCornice, style.outerCornerRotation(0), face, random);
-            addCorniceIfQuads(quads, mask, OUTER_SE_MASK, outerCornice, style.outerCornerRotation(90), face, random);
-            addCorniceIfQuads(quads, mask, OUTER_SW_MASK, outerCornice, style.outerCornerRotation(180), face, random);
-            addCorniceIfQuads(quads, mask, OUTER_NW_MASK, outerCornice, style.outerCornerRotation(270), face, random);
+            addCorniceIfQuads(quads, mask, OUTER_NE_MASK, outerCornice, style.outerCornerRotation(0), face, getRandom);
+            addCorniceIfQuads(quads, mask, OUTER_SE_MASK, outerCornice, style.outerCornerRotation(90), face, getRandom);
+            addCorniceIfQuads(quads, mask, OUTER_SW_MASK, outerCornice, style.outerCornerRotation(180), face, getRandom);
+            addCorniceIfQuads(quads, mask, OUTER_NW_MASK, outerCornice, style.outerCornerRotation(270), face, getRandom);
         }
 
         return quads;
     }
 
-    private static void addIfQuads(List<BakedQuad> quads,
+    private static void addIfQuads(List<GeometryQuad> quads,
                                    int mask,
                                    int bit,
                                    Identifier modelId,
                                    int degrees,
                                    Direction face,
-                                   Random random) {
+                                   RandomSource getRandom) {
         if ((mask & bit) != 0) {
-            addModelQuads(quads, modelId, degrees, face, random);
+            addModelQuads(quads, modelId, degrees, face, getRandom);
         }
     }
 
-    private static void addCorniceIfQuads(List<BakedQuad> quads,
+    private static void addCorniceIfQuads(List<GeometryQuad> quads,
                                           int mask,
                                           int bit,
                                           Identifier modelId,
                                           int degrees,
                                           Direction face,
-                                          Random random) {
+                                          RandomSource getRandom) {
         if ((mask & bit) != 0) {
-            BakedModel model = MinecraftClient.getInstance().getBakedModelManager().getModel(modelId);
-            AxiomFallbackQuads.add(quads, model, degrees, face, random, true);
+            ErydonModel model = ModelParts.get(modelId);
+            AxiomFallbackQuads.add(quads, model, degrees, face, getRandom, true);
         }
     }
 
-    private static void addModelQuads(List<BakedQuad> quads,
+    private static void addModelQuads(List<GeometryQuad> quads,
                                       Identifier modelId,
                                       int degrees,
                                       Direction face,
-                                      Random random) {
-        BakedModel model = MinecraftClient.getInstance().getBakedModelManager().getModel(modelId);
-        AxiomFallbackQuads.add(quads, model, degrees, face, random);
+                                      RandomSource getRandom) {
+        ErydonModel model = ModelParts.get(modelId);
+        AxiomFallbackQuads.add(quads, model, degrees, face, getRandom);
     }
 
     @Override
@@ -370,32 +365,32 @@ public final class CeilingCofferedBakedModel implements BakedModel, FabricBakedM
     }
 
     @Override
-    public boolean hasDepth() {
-        return wrapped.hasDepth();
+    public boolean isGui3d() {
+        return wrapped.isGui3d();
     }
 
     @Override
-    public boolean isSideLit() {
-        return wrapped.isSideLit();
+    public boolean usesBlockLight() {
+        return wrapped.usesBlockLight();
     }
 
     @Override
-    public boolean isBuiltin() {
-        return wrapped.isBuiltin();
+    public boolean isCustomRenderer() {
+        return wrapped.isCustomRenderer();
     }
 
     @Override
-    public Sprite getParticleSprite() {
+    public TextureAtlasSprite getParticleIcon() {
         return particle;
     }
 
     @Override
-    public ModelTransformation getTransformation() {
-        return wrapped.getTransformation();
+    public ItemTransforms getTransform() {
+        return wrapped.getTransform();
     }
 
     @Override
-    public ModelOverrideList getOverrides() {
+    public ItemOverrides getOverrides() {
         return wrapped.getOverrides();
     }
 }

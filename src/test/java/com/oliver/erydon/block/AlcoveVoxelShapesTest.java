@@ -1,8 +1,8 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -17,15 +17,15 @@ class AlcoveVoxelShapesTest {
                 new double[]{-.015625, .0467, .05984, .178165, .71875, 1.046875},
                 new double[]{.1, .64147, .125, .9, 1.09375, 1.03},
                 new double[]{.6148, .25, .03978, 1.016, 1, .9});
-        var reference = VoxelShapes.empty();
+        var reference = Shapes.empty();
         for (var box : boxes) {
-            reference = VoxelShapes.union(reference,
-                    VoxelShapes.cuboid(box[0], box[1], box[2], box[3], box[4], box[5]));
+            reference = Shapes.or(reference,
+                    Shapes.create(box[0], box[1], box[2], box[3], box[4], box[5]));
         }
         var actual = AlcoveVoxelShapes.fromBoxes(boxes);
-        assertFalse(VoxelShapes.matchesAnywhere(reference, actual, BooleanBiFunction.NOT_SAME));
-        assertEquals(reference.getBoundingBox(), actual.getBoundingBox());
-        assertSame(actual.getBoundingBoxes(), actual.getBoundingBoxes(), "Outlines are reused for cached rotations");
+        assertFalse(Shapes.joinIsNotEmpty(reference, actual, BooleanOp.NOT_SAME));
+        assertEquals(reference.bounds(), actual.bounds());
+        assertSame(actual.toAabbs(), actual.toAabbs(), "Outlines are reused for cached rotations");
     }
 
     @Test
@@ -45,12 +45,12 @@ class AlcoveVoxelShapesTest {
         assertFalse(expected.isEmpty());
         assertEquals(expected, edgesOf(cached));
         assertEquals(expected, edgesOf(cached));
-        assertEquals(original.getBoundingBoxes(), cached.getBoundingBoxes());
+        assertEquals(original.toAabbs(), cached.toAabbs());
     }
 
     private static List<List<Double>> edgesOf(VoxelShape shape) {
         var edges = new ArrayList<List<Double>>();
-        shape.forEachEdge((x0, y0, z0, x1, y1, z1) -> edges.add(List.of(x0, y0, z0, x1, y1, z1)));
+        shape.forAllEdges((x0, y0, z0, x1, y1, z1) -> edges.add(List.of(x0, y0, z0, x1, y1, z1)));
         return edges;
     }
 }

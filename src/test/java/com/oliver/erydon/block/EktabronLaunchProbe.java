@@ -1,46 +1,47 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.oliver.erydon.util.BlockStateTagHelper;
 
 import com.oliver.erydon.state.ArchShapeCaches;
-import com.oliver.erydon.state.ArchStateTransitions;
 import com.oliver.erydon.item.EktabronBlockItem;
 import com.mojang.authlib.GameProfile;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.player.PlayerAbilities;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.DebugStickItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.ItemUsageContext;
-import net.minecraft.item.Items;
-import net.minecraft.client.render.block.BlockModels;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.Hand;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.EmptyBlockView;
-import net.minecraft.world.World;
-import net.minecraft.text.Text;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.entity.player.Abilities;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.DebugStickItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.item.Items;
+import com.oliver.erydon.client.model.BlockModelId;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.network.chat.Component;
 
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
@@ -56,12 +57,12 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
 
     @Override public void onPreLaunch() {
         try {
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
-            block = Registry.register(Registries.BLOCK, Identifier.of("erydon_ektabron_probe", "first"),
-                    new EktabronBlock(AbstractBlock.Settings.copy(Blocks.STONE).nonOpaque()));
-            otherMaterial = Registry.register(Registries.BLOCK, Identifier.of("erydon_ektabron_probe", "second"),
-                    new EktabronBlock(AbstractBlock.Settings.copy(Blocks.STONE).nonOpaque()));
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+            block = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon_ektabron_probe", "first"),
+                    new EktabronBlock(FixtureProperties.copy(Blocks.STONE).noOcclusion()));
+            otherMaterial = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon_ektabron_probe", "second"),
+                    new EktabronBlock(FixtureProperties.copy(Blocks.STONE).noOcclusion()));
             layoutsAndTransforms();
             compactTransitions();
             sharedShapes();
@@ -77,7 +78,7 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
             com.oliver.erydon.client.model.ArchContinuityLaunchChecks.run();
             System.out.println("ERYDON_EKTABRON_OK cases=" + cases
                     + " parts=" + EktabronLayout.PART_COUNT
-                    + " states=" + block.getStateManager().getStates().size()
+                    + " states=" + block.getStateDefinition().getPossibleStates().size()
                     + " sharedShapeCaches=" + ArchShapeCaches.size());
             System.exit(0);
         } catch (Throwable failure) {
@@ -105,20 +106,20 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
                 require(part.diameter() == diameter && part.x() == x && part.z() == z,
                         "Saved part index does not decode to its original cell");
                 for (var section : EktabronBlock.Section.values()) {
-                    BlockState state = block.getDefaultState().with(EktabronBlock.PART, index).with(EktabronBlock.SECTION, section);
-                    for (var rotation : BlockRotation.values()) {
+                    BlockState state = block.defaultBlockState().setValue(EktabronBlock.PART, index).setValue(EktabronBlock.SECTION, section);
+                    for (var rotation : Rotation.values()) {
                         BlockState rotated = state.rotate(rotation);
-                        var transformed = EktabronLayout.part(rotated.get(EktabronBlock.PART));
+                        var transformed = EktabronLayout.part(rotated.getValue(EktabronBlock.PART));
                         BlockPos expectedCell = new BlockPos(x, 0, z).rotate(rotation);
                         require(transformed.diameter() == diameter && transformed.x() == expectedCell.getX()
                                         && transformed.z() == expectedCell.getZ(), "Rotation moved the plinth centre");
-                        require(rotated.get(EktabronBlock.SECTION) == section, "Horizontal rotation changed an end role");
+                        require(rotated.getValue(EktabronBlock.SECTION) == section, "Horizontal rotation changed an end role");
                     }
-                    for (var mirror : BlockMirror.values()) {
+                    for (var mirror : Mirror.values()) {
                         BlockState mirrored = state.mirror(mirror);
-                        var transformed = EktabronLayout.part(mirrored.get(EktabronBlock.PART));
-                        int expectedX = mirror == BlockMirror.FRONT_BACK ? -x : x;
-                        int expectedZ = mirror == BlockMirror.LEFT_RIGHT ? -z : z;
+                        var transformed = EktabronLayout.part(mirrored.getValue(EktabronBlock.PART));
+                        int expectedX = mirror == Mirror.FRONT_BACK ? -x : x;
+                        int expectedZ = mirror == Mirror.LEFT_RIGHT ? -z : z;
                         require(transformed.x() == expectedX && transformed.z() == expectedZ,
                                 "Mirror moved the plinth centre");
                         require(mirrored.mirror(mirror) == state, "Mirror lost its canonical saved state");
@@ -129,55 +130,50 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
             require(independentCount == expected[diameter] && EktabronLayout.parts(diameter).size() == expected[diameter],
                     "Wrong occupied circle count for diameter " + diameter);
         }
-        require(all.size() == 224 && block.getStateManager().getStates().size() == 1792,
+        require(all.size() == 224 && block.getStateDefinition().getPossibleStates().size() == 1792,
                 "Ektabron state domain includes impossible layouts or extra dimensions");
     }
 
     private void compactTransitions() throws Exception {
-        var field = net.minecraft.state.State.class.getDeclaredField("withTable");
-        field.setAccessible(true);
-        Object table = field.get(block.getDefaultState());
-        if (Boolean.getBoolean("erydon.ektabron.foreignInitializer")) {
-            require(table instanceof com.oliver.erydon.compat.state.ForeignArchStateTable,
-                    "Ektabron replaced a foreign optimizer's initialized lookup");
-        } else if (FabricLoader.getInstance().isModLoaded("ferritecore")) {
-            require(table != null && !(table instanceof ArchStateTransitions), "Ektabron bypassed FerriteCore initialization");
-            require(block.getDefaultState().getClass().getMethod("getStateMap").invoke(block.getDefaultState()) != null,
-                    "FerriteCore lookup was not initialized");
-        } else require(table instanceof ArchStateTransitions, "Ektabron allocated dense per-state transition tables");
-        for (BlockState state : block.getStateManager().getStates()) {
+        // 26.4 stores transitions in per-owner arrays, eliminating the old withTable hook.
+        var stateHolder = net.minecraft.world.level.block.state.StateHolder.class;
+        var neighbors = stateHolder.getDeclaredField("neighbors");
+        neighbors.setAccessible(true);
+        require(neighbors.get(block.defaultBlockState()) instanceof Object[][],
+                "Missing vanilla state transitions");
+        for (BlockState state : block.getStateDefinition().getPossibleStates()) {
             for (int part = 0; part < 224; part++) {
-                BlockState changed = state.with(EktabronBlock.PART, part);
-                require(changed.get(EktabronBlock.PART) == part
-                                && changed.with(EktabronBlock.PART, state.get(EktabronBlock.PART)) == state,
+                BlockState changed = state.setValue(EktabronBlock.PART, part);
+                require(changed.getValue(EktabronBlock.PART) == part
+                                && changed.setValue(EktabronBlock.PART, state.getValue(EktabronBlock.PART)) == state,
                         "Part transition lost a canonical state");
             }
             for (var section : EktabronBlock.Section.values()) {
-                require(state.with(EktabronBlock.SECTION, section).get(EktabronBlock.SECTION) == section
-                                && state.with(EktabronBlock.SECTION, section).with(EktabronBlock.SECTION,
-                                state.get(EktabronBlock.SECTION)) == state, "Section transition lost a canonical state");
+                require(state.setValue(EktabronBlock.SECTION, section).getValue(EktabronBlock.SECTION) == section
+                                && state.setValue(EktabronBlock.SECTION, section).setValue(EktabronBlock.SECTION,
+                                state.getValue(EktabronBlock.SECTION)) == state, "Section transition lost a canonical state");
             }
             cases++;
         }
     }
 
     private void sharedShapes() throws Exception {
-        var cacheField = AbstractBlock.AbstractBlockState.class.getDeclaredField("shapeCache");
+        var cacheField = BlockBehaviour.BlockStateBase.class.getDeclaredField("cache");
         cacheField.setAccessible(true);
-        for (BlockState state : block.getStateManager().getStates()) {
-            state.initShapeCache();
+        for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+            state.initCache();
             Object shared = cacheField.get(state);
             require(shared != null && shared == ArchShapeCaches.create(state), "Ektabron shape cache was not shared");
-            BlockState material = otherMaterial.getDefaultState().with(EktabronBlock.PART, state.get(EktabronBlock.PART))
-                    .with(EktabronBlock.SECTION, state.get(EktabronBlock.SECTION))
-                    .with(EktabronBlock.WATERLOGGED, state.get(EktabronBlock.WATERLOGGED));
-            material.initShapeCache();
+            BlockState material = otherMaterial.defaultBlockState().setValue(EktabronBlock.PART, state.getValue(EktabronBlock.PART))
+                    .setValue(EktabronBlock.SECTION, state.getValue(EktabronBlock.SECTION))
+                    .setValue(EktabronBlock.WATERLOGGED, state.getValue(EktabronBlock.WATERLOGGED));
+            material.initCache();
             require(cacheField.get(material) == shared, "Identical Ektabron geometry duplicated a cache for another stone");
-            VoxelShape collision = state.getCollisionShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+            VoxelShape collision = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             require(!collision.isEmpty(), "A registered Ektabron piece has invisible/empty collision");
-            for (var axis : Direction.Axis.values()) require(collision.getMin(axis) >= -1e-7 && collision.getMax(axis) <= 1 + 1e-7,
+            for (var axis : Direction.Axis.values()) require(collision.min(axis) >= -1e-7 && collision.max(axis) <= 1 + 1e-7,
                     "Collision escaped its owning block cell");
-            require(!state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN).isEmpty(), "A piece cannot be selected");
+            require(!state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty(), "A piece cannot be selected");
             var constructor = shared.getClass().getDeclaredConstructor(BlockState.class);
             constructor.setAccessible(true);
             Object vanilla;
@@ -194,12 +190,12 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
                 } else if (b instanceof VoxelShape shape) require(a instanceof VoxelShape && same(shape, (VoxelShape) a), "Shared collision changed");
                 else require(java.util.Objects.equals(a, b), "Shared shape/light metadata changed: " + field.getName());
             }
-            var modelId = BlockModels.getModelId(state);
-            require(modelId.getVariant().isEmpty() && modelId == BlockModels.getModelId(block.getDefaultState()),
+            var modelId = BlockModelId.of(state);
+            require(modelId.variant().isEmpty() && modelId == BlockModelId.of(block.defaultBlockState()),
                     "Ektabron allocated a model ID for every saved piece");
             cases++;
         }
-        require(!BlockModels.getModelId(Blocks.OAK_LOG.getDefaultState()).getVariant().isEmpty(),
+        require(!BlockModelId.owned(Blocks.OAK_LOG.defaultBlockState()),
                 "Shared identifiers leaked to an unrelated block family");
     }
 
@@ -212,15 +208,15 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
             int part = EktabronLayout.partIndex(d, cellX, 0);
             double localX = x - cellX;
             for (var section : EktabronBlock.Section.values()) {
-                var state = block.getDefaultState().with(EktabronBlock.PART, part).with(EktabronBlock.SECTION, section);
-                var shape = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
-                var boxes = shape.getBoundingBoxes();
+                var state = block.defaultBlockState().setValue(EktabronBlock.PART, part).setValue(EktabronBlock.SECTION, section);
+                var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+                var boxes = shape.toAabbs();
                 require(boxes.stream().noneMatch(b -> b.contains(localX, .5, .504)), "Filled carved flute");
                 require(boxes.stream().anyMatch(b -> b.contains(localX - .06, .5, .504)), "Missing carved body");
                 require(boxes.stream().anyMatch(b -> b.contains(localX, .06, .504)) == section.bottom(), "Bottom lip");
                 require(boxes.stream().anyMatch(b -> b.contains(localX, .94, .504)) == section.top(), "Top lip");
-                require(shape == state.getRaycastShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN)
-                                && shape == block.getCollisionShape(state, EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent()),
+                require(shape == state.getInteractionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+                                && shape == block.getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()),
                         "Picking and collision use different Ektabron profiles");
                 cases++;
             }
@@ -228,7 +224,7 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
     }
 
     private static boolean same(VoxelShape a, VoxelShape b) {
-        return !VoxelShapes.matchesAnywhere(a, b, BooleanBiFunction.NOT_SAME);
+        return !Shapes.joinIsNotEmpty(a, b, BooleanOp.NOT_SAME);
     }
 
     private void resizingAndLayers() {
@@ -243,7 +239,7 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         assertLayers(world, centre, 8, 4, 5, Set.of());
         EktabronPlacement.addLayer(world, centre, Direction.DOWN);
         assertLayers(world, centre, 8, 3, 5, Set.of());
-        EktabronPlacement.resize(world, centre.add(4, 1, 0), 3);
+        EktabronPlacement.resize(world, centre.offset(4, 1, 0), 3);
         assertLayers(world, centre, 3, 3, 5, Set.of());
         require(world.states.size() == 27, "Shrinking retained obsolete owned edge cells");
         for (int diameter = 8; diameter >= 1; diameter--) {
@@ -252,11 +248,10 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
             cases++;
         }
         // Remove a whole top layer, then settle the real neighbour callback in a fixture world.
-        for (var part : EktabronLayout.parts(1)) world.states.remove(centre.add(part.x(), 1, part.z()));
-        BlockState updated = block.getStateForNeighborUpdate(world.state(centre), Direction.UP,
-                Blocks.AIR.getDefaultState(), access(world), centre, centre.up());
+        for (var part : EktabronLayout.parts(1)) world.states.remove(centre.offset(part.x(), 1, part.z()));
+        BlockState updated = block.updateShape(world.state(centre), access(world), access(world), centre, Direction.UP, centre.above(), Blocks.AIR.defaultBlockState(), net.minecraft.util.RandomSource.create(0));
         world.states.put(centre, updated);
-        require(updated.get(EktabronBlock.SECTION) == EktabronBlock.Section.TOP,
+        require(updated.getValue(EktabronBlock.SECTION) == EktabronBlock.Section.TOP,
                 "Removing the top did not restore the exposed top lip");
         cases++;
     }
@@ -265,24 +260,24 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         BlockPos centre = new BlockPos(8, 6, -8);
         Fixture world = seed(centre);
         Map<BlockPos, BlockState> preserved = Map.of(
-                centre.east(2), Blocks.STONE.getDefaultState(),
-                centre.west(2), Blocks.OAK_SLAB.getDefaultState(),
-                centre.south(2), otherMaterial.getDefaultState(),
-                centre.north(2), block.getDefaultState());
+                centre.east(2), Blocks.STONE.defaultBlockState(),
+                centre.west(2), Blocks.OAK_SLAB.defaultBlockState(),
+                centre.south(2), otherMaterial.defaultBlockState(),
+                centre.north(2), block.defaultBlockState());
         world.states.putAll(preserved);
         EktabronPlacement.resize(world, centre, 8);
         assertLayers(world, centre, 8, 6, 6, preserved.keySet());
         preserved.forEach((pos, state) -> require(world.state(pos) == state, "Growth changed a foreign block: " + pos));
-        EktabronPlacement.resize(world, centre.add(4, 0, 0), 1);
+        EktabronPlacement.resize(world, centre.offset(4, 0, 0), 1);
         require(world.states.size() == preserved.size() + 1, "Shrink removed a foreign owner or retained old pieces");
         preserved.forEach((pos, state) -> require(world.state(pos) == state, "Shrink changed a foreign block: " + pos));
         // A fitted new layer must still be created when one cell contains an obstacle.
-        world.states.put(centre.up().east(), Blocks.GLASS.getDefaultState());
+        world.states.put(centre.above().east(), Blocks.GLASS.defaultBlockState());
         EktabronPlacement.resize(world, centre, 4);
         EktabronPlacement.addLayer(world, centre, Direction.UP);
-        require(world.state(centre.up().east()).isOf(Blocks.GLASS), "Adding a fitted layer overwrote glass");
-        require(world.state(centre.up()).isOf(block), "An obstruction rejected the entire new layer");
-        require(world.state(centre.east()).get(EktabronBlock.SECTION) == EktabronBlock.Section.SINGLE,
+        require(world.state(centre.above().east()).is(Blocks.GLASS), "Adding a fitted layer overwrote glass");
+        require(world.state(centre.above()).is(block), "An obstruction rejected the entire new layer");
+        require(world.state(centre.east()).getValue(EktabronBlock.SECTION) == EktabronBlock.Section.SINGLE,
                 "An uncovered lower piece lost its exposed lip");
         cases += 4;
     }
@@ -309,13 +304,13 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
     private void entityClearanceAndBlockedShrink() {
         BlockPos centre = new BlockPos(0, 3, 0);
         Fixture copied = seed(centre);
-        copied.states.put(centre.down(), block.getDefaultState());
-        copied.states.put(centre.east(), Blocks.STONE.getDefaultState());
+        copied.states.put(centre.below(), block.defaultBlockState());
+        copied.states.put(centre.east(), Blocks.STONE.defaultBlockState());
         var copiedPlan = EktabronPlacement.planSeedDiameter(copied, centre, block, 4);
         require(copiedPlan.apply(copied).success()
-                        && EktabronLayout.part(copied.state(centre).get(EktabronBlock.PART)).diameter() == 4
-                        && copied.state(centre.down()).get(EktabronBlock.PART) == 0
-                        && copied.state(centre.east()).isOf(Blocks.STONE) && copied.state(centre.down().east()).isAir(),
+                        && EktabronLayout.part(copied.state(centre).getValue(EktabronBlock.PART)).diameter() == 4
+                        && copied.state(centre.below()).getValue(EktabronBlock.PART) == 0
+                        && copied.state(centre.east()).is(Blocks.STONE) && copied.state(centre.below().east()).isAir(),
                 "Copied diameter resized a neighbouring column or displaced an obstacle");
         cases++;
         Fixture fitted = seed(centre);
@@ -343,14 +338,14 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
 
         Fixture blocked = seed(centre);
         EktabronPlacement.resize(blocked, centre, 8);
-        blocked.states.put(centre, Blocks.STONE.getDefaultState());
+        blocked.states.put(centre, Blocks.STONE.defaultBlockState());
         before = Map.copyOf(blocked.states);
         int writes = blocked.writes;
         require(EktabronPlacement.resize(blocked, centre.east(4), 1).status() == EktabronPlacement.Status.NO_CHANGE
                         && blocked.states.equals(before) && blocked.writes == writes,
                 "A fully obstructed smaller footprint deleted every editable plinth piece");
-        require(blocked.states.values().stream().filter(state -> state.isOf(block)).count() == 68
-                        && blocked.state(centre).isOf(Blocks.STONE),
+        require(blocked.states.values().stream().filter(state -> state.is(block)).count() == 68
+                        && blocked.state(centre).is(Blocks.STONE),
                 "Blocked shrink changed the surviving 68 owners or replaced their central obstruction");
         cases += 4;
     }
@@ -360,7 +355,7 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         Fixture stale = seed(centre);
         var plan = EktabronPlacement.planResize(stale, centre, 4);
         BlockPos changedCell = centre.east();
-        stale.states.put(changedCell, Blocks.GLASS.getDefaultState());
+        stale.states.put(changedCell, Blocks.GLASS.defaultBlockState());
         Map<BlockPos, BlockState> before = Map.copyOf(stale.states);
         require(plan.apply(stale).status() == EktabronPlacement.Status.CONFLICT
                         && stale.states.equals(before) && stale.writes == 0,
@@ -372,8 +367,8 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
                         && failed.states.equals(before), "A failed write left a partially resized circle");
         Fixture tall = seed(centre);
         tall.maxY = 160;
-        for (int y = 3; y < 130; y++) tall.states.put(centre.withY(y), block.getDefaultState());
-        EktabronPlacement.resize(tall, centre.up(63), 4);
+        for (int y = 3; y < 130; y++) tall.states.put(centre.atY(y), block.defaultBlockState());
+        EktabronPlacement.resize(tall, centre.above(63), 4);
         assertLayers(tall, centre, 4, 2, 129, Set.of());
         require(tall.states.size() == 21 * 128, "A tall stack acquired a height/state limit");
         cases += 3;
@@ -383,19 +378,19 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         for (boolean fitted : new boolean[]{false, true}) {
             var world = CorniceAssemblyLaunchChecks.world();
             BlockPos centre = new BlockPos(8, 3, 8);
-            world.states.put(centre, block.getDefaultState());
+            world.states.put(centre, block.defaultBlockState());
             var access = EktabronPlacement.access(world, null);
             EktabronPlacement.resize(access, centre, 8);
             EktabronPlacement.addLayer(access, centre, Direction.UP);
-            EktabronPlacement.addLayer(access, centre.up(), Direction.UP);
-            if (fitted) world.states.put(centre.east(), Blocks.STONE.getDefaultState());
+            EktabronPlacement.addLayer(access, centre.above(), Direction.UP);
+            if (fitted) world.states.put(centre.east(), Blocks.STONE.defaultBlockState());
             Set<BlockPos> processed = new HashSet<>();
             var result = com.oliver.erydon.util.ClusterRecalcSupport.recalcAt(world, centre.east(4), processed);
             require(result.seenClusters() == 1 && result.rebuiltClusters() == 1
                             && result.touchedBlocks() == 69 * 3 - (fitted ? 1 : 0),
                     "An unchanged admin recalc failed to report every owned stack piece");
-            if (fitted) require(world.getBlockState(centre.east()).isOf(Blocks.STONE), "Admin recalc replaced a fitted obstacle");
-            for (var entry : world.states.entrySet()) if (entry.getValue().isOf(block)) {
+            if (fitted) require(world.getBlockState(centre.east()).is(Blocks.STONE), "Admin recalc replaced a fitted obstacle");
+            for (var entry : world.states.entrySet()) if (entry.getValue().is(block)) {
                 require(com.oliver.erydon.util.ClusterRecalcSupport.recalcAt(world, entry.getKey(), processed).seenClusters() == 0,
                         "A bulk recalc repeatedly rescanned the same settled stack");
             }
@@ -403,11 +398,11 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         }
         var oversized = CorniceAssemblyLaunchChecks.world();
         BlockPos centre = new BlockPos(8, 3, 8);
-        oversized.states.put(centre, block.getDefaultState());
+        oversized.states.put(centre, block.defaultBlockState());
         var access = EktabronPlacement.access(oversized, null);
         EktabronPlacement.resize(access, centre, 8);
         for (int layer = 1; layer < 8; layer++) {
-            EktabronPlacement.addLayer(access, centre.up(layer - 1), Direction.UP);
+            EktabronPlacement.addLayer(access, centre.above(layer - 1), Direction.UP);
         }
         Map<BlockPos, BlockState> before = Map.copyOf(oversized.states);
         Set<BlockPos> processed = new HashSet<>();
@@ -417,7 +412,7 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
                 "An oversized admin recalc failed to report its complete known membership");
         require(oversized.states.equals(before), "Oversized admin recalc partially changed the stack");
         int reads = oversized.reads;
-        for (var entry : oversized.states.entrySet()) if (entry.getValue().isOf(block)) {
+        for (var entry : oversized.states.entrySet()) if (entry.getValue().is(block)) {
             require(com.oliver.erydon.util.ClusterRecalcSupport.recalcAt(oversized, entry.getKey(), processed).seenClusters() == 0,
                     "A bulk recalc repeatedly rediscovered an oversized stack");
         }
@@ -426,35 +421,41 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
     }
 
     private void debugAndPaidLayers() throws Exception {
-        EktabronBlockItem item = Registry.register(Registries.ITEM, Identifier.of("erydon_ektabron_probe", "first"),
-                new EktabronBlockItem(block, new Item.Settings()));
+        EktabronBlockItem item = Registry.register(BuiltInRegistries.ITEM, Identifier.fromNamespaceAndPath("erydon_ektabron_probe", "first"),
+                new EktabronBlockItem(block, FixtureProperties.item(Identifier.fromNamespaceAndPath("erydon_ektabron_probe", "first"))));
+        FixtureProperties.bindComponents();
         var world = CorniceAssemblyLaunchChecks.world();
         TestPlayer player = DoubleColumnRepairLaunchProbe.allocate(TestPlayer.class);
         player.fixture = world;
-        player.abilities = new PlayerAbilities();
-        player.abilities.allowModifyWorld = true;
-        player.abilities.creativeMode = true;
+        // The vanilla placed-block trigger checks listeners even in this no-save fixture.
+        player.tracker = DoubleColumnRepairLaunchProbe.allocate(PlayerAdvancements.class);
+        var listeners = PlayerAdvancements.class.getDeclaredField("activeTriggers");
+        listeners.setAccessible(true);
+        listeners.set(player.tracker, new java.util.IdentityHashMap<>());
+        player.abilities = new Abilities();
+        player.abilities.mayBuild = true;
+        player.abilities.instabuild = true;
         player.op = true;
-        player.inventory = new PlayerInventory(player);
+        player.inventory = new Inventory(player, new net.minecraft.world.entity.EntityEquipment());
         player.messages = new java.util.ArrayList<>();
         BlockPos centre = new BlockPos(15, 4, 15);
-        world.states.put(centre, block.getDefaultState());
-        var use = DebugStickItem.class.getDeclaredMethod("use", PlayerEntity.class, BlockState.class,
-                net.minecraft.world.WorldAccess.class, BlockPos.class, boolean.class, ItemStack.class);
+        world.states.put(centre, block.defaultBlockState());
+        var use = DebugStickItem.class.getDeclaredMethod("handleInteraction", net.minecraft.server.level.ServerPlayer.class, BlockState.class,
+                net.minecraft.world.level.LevelAccessor.class, BlockPos.class, boolean.class, ItemStack.class);
         use.setAccessible(true);
         ItemStack stick = new ItemStack(Items.DEBUG_STICK);
         // The virtual diameter selection lives in custom data.
         BlockStateTagHelper.selectProperty(stick, block, EktabronBlock.PART);
         use.invoke(Items.DEBUG_STICK, player, world.getBlockState(centre), world, centre, false, stick);
-        require(BlockStateTagHelper.customData(stick).getString("erydon:ektabron_control").equals("diameter")
+        require(BlockStateTagHelper.customData(stick).getString("erydon:ektabron_control").orElseThrow().equals("diameter")
                         && player.messages.size() == 1
-                        && player.messages.getFirst().getContent() instanceof net.minecraft.text.TranslatableTextContent selected
+                        && player.messages.getFirst().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents selected
                         && selected.getKey().equals("message.erydon.ektabron.diameter")
                         && selected.getArgs()[0].equals(1) && world.writes.isEmpty(),
                 "Debug selection exposed an internal part or edited the structure");
         for (int diameter = 2; diameter <= 8; diameter++) {
             use.invoke(Items.DEBUG_STICK, player, world.getBlockState(centre), world, centre, true, stick);
-            require(EktabronLayout.part(world.getBlockState(centre).get(EktabronBlock.PART)).diameter() == diameter,
+            require(EktabronLayout.part(world.getBlockState(centre).getValue(EktabronBlock.PART)).diameter() == diameter,
                     "Real debug-stick update did not grow the complete plinth");
         }
         Map<BlockPos, BlockState> before = Map.copyOf(world.states);
@@ -463,7 +464,7 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         player.sneaking = true;
         for (int diameter = 7; diameter >= 1; diameter--) {
             use.invoke(Items.DEBUG_STICK, player, world.getBlockState(centre), world, centre, true, stick);
-            require(EktabronLayout.part(world.getBlockState(centre).get(EktabronBlock.PART)).diameter() == diameter,
+            require(EktabronLayout.part(world.getBlockState(centre).getValue(EktabronBlock.PART)).diameter() == diameter,
                     "Sneak debug-stick update did not shrink the complete plinth");
         }
         player.op = false;
@@ -473,52 +474,53 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         player.op = true;
         var blockedWorld = CorniceAssemblyLaunchChecks.world();
         player.fixture = blockedWorld;
-        blockedWorld.states.put(centre, block.getDefaultState());
+        blockedWorld.states.put(centre, block.defaultBlockState());
         EktabronPlacement.resize(EktabronPlacement.access(blockedWorld, player), centre, 2);
-        blockedWorld.states.put(centre, Blocks.STONE.getDefaultState());
+        blockedWorld.states.put(centre, Blocks.STONE.defaultBlockState());
         before = Map.copyOf(blockedWorld.states);
         use.invoke(Items.DEBUG_STICK, player, blockedWorld.getBlockState(centre.east()), blockedWorld,
                 centre.east(), true, stick);
-        Text reported = player.messages.get(player.messages.size() - 1);
+        Component reported = player.messages.get(player.messages.size() - 1);
         require(blockedWorld.states.equals(before)
-                        && reported.getContent() instanceof net.minecraft.text.TranslatableTextContent content
+                        && reported.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents content
                         && content.getKey().equals("message.erydon.ektabron.diameter")
                         && content.getArgs()[0].equals(2),
                 "A blocked shrink reported a requested diameter instead of the unchanged actual diameter");
         player.fixture = world;
         player.sneaking = false;
         EktabronPlacement.resize(EktabronPlacement.access(world, player), centre, 4);
-        world.states.put(centre.up().east(), Blocks.GLASS.getDefaultState());
+        world.states.put(centre.above().east(), Blocks.GLASS.defaultBlockState());
         // D4 has21 owners; one glass obstruction leaves20 paid new cells.
-        player.abilities.creativeMode = false;
+        player.abilities.instabuild = false;
         player.held = new ItemStack(item, 2);
-        player.inventory.main.set(0, player.held);
-        player.inventory.main.set(1, new ItemStack(item, 18));
-        BlockHitResult hit = new BlockHitResult(Vec3d.ofCenter(centre).add(0, .5, 0), Direction.UP, centre, false);
-        ActionResult result = item.useOnBlock(new ItemUsageContext(world, player, Hand.MAIN_HAND, player.held, hit));
-        require(result.isAccepted() && player.held.isEmpty() && player.inventory.main.get(1).isEmpty(),
+        player.inventory.setItem(0, player.held);
+        player.inventory.setItem(1, new ItemStack(item, 18));
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(centre).add(0, .5, 0), Direction.UP, centre, false);
+        InteractionResult result = item.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
+        require(result.consumesAction() && player.held.isEmpty() && player.inventory.getItem(1).isEmpty(),
                 "A fitted Survival layer did not consume exactly its 20 created pieces across inventory stacks");
-        require(world.getBlockState(centre.up().east()).isOf(Blocks.GLASS), "Paid layer replaced a decoration");
-        require(world.states.entrySet().stream().filter(e -> e.getKey().getY() == 5 && e.getValue().isOf(block)).count() == 20,
+        require(player.usedItems == 1, "Placing a fitted layer should record one item-use event");
+        require(world.getBlockState(centre.above().east()).is(Blocks.GLASS), "Paid layer replaced a decoration");
+        require(world.states.entrySet().stream().filter(e -> e.getKey().getY() == 5 && e.getValue().is(block)).count() == 20,
                 "Paid layer did not create the complete fitted circle");
-        require(world.getBlockState(centre).get(EktabronBlock.SECTION) == EktabronBlock.Section.BOTTOM
-                        && world.getBlockState(centre.up()).get(EktabronBlock.SECTION) == EktabronBlock.Section.TOP,
+        require(world.getBlockState(centre).getValue(EktabronBlock.SECTION) == EktabronBlock.Section.BOTTOM
+                        && world.getBlockState(centre.above()).getValue(EktabronBlock.SECTION) == EktabronBlock.Section.TOP,
                 "Paid item placement repeated its lips through the middle");
         player.held = new ItemStack(item, 1);
-        player.inventory.main.set(0, player.held);
+        player.inventory.setItem(0, player.held);
         before = Map.copyOf(world.states);
-        result = item.useOnBlock(new ItemUsageContext(world, player, Hand.MAIN_HAND, player.held,
-                new BlockHitResult(Vec3d.ofCenter(centre.up()).add(0, .5, 0), Direction.UP, centre.up(), false)));
-        require(!result.isAccepted() && world.states.equals(before) && player.held.getCount() == 1,
+        result = item.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atCenterOf(centre.above()).add(0, .5, 0), Direction.UP, centre.above(), false)));
+        require(!result.consumesAction() && world.states.equals(before) && player.held.getCount() == 1,
                 "Insufficient items partially created a free layer");
         // The real World adapter delegates entity clearance to canPlace. No candidate
         // is created or charged when that shape check rejects the entire upper layer.
         player.held = new ItemStack(item, 32);
-        player.inventory.main.set(0, player.held);
+        player.inventory.setItem(0, player.held);
         world.placementAllowed = false;
         before = Map.copyOf(world.states);
-        item.useOnBlock(new ItemUsageContext(world, player, Hand.MAIN_HAND, player.held,
-                new BlockHitResult(Vec3d.ofCenter(centre.up()).add(0, .5, 0), Direction.UP, centre.up(), false)));
+        item.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atCenterOf(centre.above()).add(0, .5, 0), Direction.UP, centre.above(), false)));
         require(world.states.equals(before) && player.held.getCount() == 32,
                 "An entity-blocked layer mutated the world or consumed paid pieces");
         world.placementAllowed = true;
@@ -527,13 +529,13 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
 
     private Fixture seed(BlockPos centre) {
         Fixture world = new Fixture();
-        world.states.put(centre, block.getDefaultState().with(EktabronBlock.PART, EktabronLayout.partIndex(1, 0, 0))
-                .with(EktabronBlock.SECTION, EktabronBlock.Section.SINGLE));
+        world.states.put(centre, block.defaultBlockState().setValue(EktabronBlock.PART, EktabronLayout.partIndex(1, 0, 0))
+                .setValue(EktabronBlock.SECTION, EktabronBlock.Section.SINGLE));
         return world;
     }
 
     private BlockPos anyOwned(Fixture world, BlockPos centre) {
-        return world.states.entrySet().stream().filter(entry -> entry.getValue().isOf(block))
+        return world.states.entrySet().stream().filter(entry -> entry.getValue().is(block))
                 .map(Map.Entry::getKey).max(java.util.Comparator.comparingInt(BlockPos::getX)).orElse(centre);
     }
 
@@ -544,32 +546,32 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
             if (holes.contains(pos)) continue;
             expected.add(pos);
             BlockState state = world.state(pos);
-            require(state.isOf(block), "A complete layer is missing a visible circle piece at " + pos);
-            var actual = EktabronLayout.part(state.get(EktabronBlock.PART));
+            require(state.is(block), "A complete layer is missing a visible circle piece at " + pos);
+            var actual = EktabronLayout.part(state.getValue(EktabronBlock.PART));
             require(actual.diameter() == diameter && actual.x() == part.x() && actual.z() == part.z(),
                     "Resizing shifted its fixed centre or changed saved offsets");
-            boolean below = y > minY && !holes.contains(pos.down());
-            boolean above = y < maxY && !holes.contains(pos.up());
+            boolean below = y > minY && !holes.contains(pos.below());
+            boolean above = y < maxY && !holes.contains(pos.above());
             var end = above ? below ? EktabronBlock.Section.MIDDLE : EktabronBlock.Section.BOTTOM
                     : below ? EktabronBlock.Section.TOP : EktabronBlock.Section.SINGLE;
-            require(state.get(EktabronBlock.SECTION) == end, "Stack lip repeats inside the drum at " + pos);
+            require(state.getValue(EktabronBlock.SECTION) == end, "Stack lip repeats inside the drum at " + pos);
         }
         for (var entry : world.states.entrySet()) {
-            if (!entry.getValue().isOf(block) || holes.contains(entry.getKey())) continue;
+            if (!entry.getValue().is(block) || holes.contains(entry.getKey())) continue;
             require(expected.contains(entry.getKey()), "Obsolete owned piece survived a resize at " + entry.getKey());
         }
     }
 
-    private static net.minecraft.world.WorldAccess access(Fixture world) {
-        return (net.minecraft.world.WorldAccess) java.lang.reflect.Proxy.newProxyInstance(
-                EktabronLaunchProbe.class.getClassLoader(), new Class<?>[]{net.minecraft.world.WorldAccess.class},
+    private static net.minecraft.world.level.LevelAccessor access(Fixture world) {
+        return (net.minecraft.world.level.LevelAccessor) java.lang.reflect.Proxy.newProxyInstance(
+                EktabronLaunchProbe.class.getClassLoader(), new Class<?>[]{net.minecraft.world.level.LevelAccessor.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getBlockState" -> world.state((BlockPos) args[0]);
                     case "getFluidState" -> world.state((BlockPos) args[0]).getFluidState();
-                    case "getBottomY" -> world.bottomY();
+                    case "getMinY" -> world.bottomY();
                     case "getHeight" -> world.topY() - world.bottomY();
-                    case "isClient" -> false;
-                    case "isOutOfHeightLimit" -> args[0] instanceof BlockPos pos
+                    case "isClientSide" -> false;
+                    case "isOutsideBuildHeight" -> args[0] instanceof BlockPos pos
                             ? pos.getY() < world.bottomY() || pos.getY() >= world.topY()
                             : (int) args[0] < world.bottomY() || (int) args[0] >= world.topY();
                     default -> {
@@ -592,7 +594,7 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         int writes;
         int failWriteNumber = -1;
         int maxY = 32;
-        @Override public BlockState state(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.getDefaultState()); }
+        @Override public BlockState state(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.defaultBlockState()); }
         @Override public boolean loaded(BlockPos pos) { return Math.floorDiv(pos.getX(), 16) != unloadedChunkX; }
         @Override public boolean writable(BlockPos pos) {
             return pos.getY() >= bottomY() && pos.getY() < topY() && !protectedCells.contains(pos);
@@ -603,31 +605,40 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
             writes++;
             if (writes == failWriteNumber) return false;
             if (state.isAir()) states.remove(pos);
-            else states.put(pos.toImmutable(), state);
+            else states.put(pos.immutable(), state);
             return true;
         }
         @Override public int bottomY() { return 0; }
         @Override public int topY() { return maxY; }
     }
 
-    private static final class TestPlayer extends PlayerEntity {
-        World fixture;
+    private static final class TestPlayer extends net.minecraft.server.level.ServerPlayer {
+        net.minecraft.server.level.ServerLevel fixture;
         ItemStack held;
-        PlayerAbilities abilities;
-        PlayerInventory inventory;
-        java.util.List<Text> messages;
+        Abilities abilities;
+        Inventory inventory;
+        PlayerAdvancements tracker;
+        @Override public PlayerAdvancements getAdvancements() { return tracker; }
+        java.util.List<Component> messages;
         boolean sneaking, op;
-        private TestPlayer() { super(null, BlockPos.ORIGIN, 0, new GameProfile(java.util.UUID.randomUUID(), "fixture")); }
-        @Override public World getWorld() { return fixture; }
-        @Override public ItemStack getStackInHand(Hand hand) { return held; }
-        @Override public ItemStack getMainHandStack() { return held; }
-        @Override public boolean isSneaking() { return sneaking; }
-        @Override public boolean shouldCancelInteraction() { return sneaking; }
-        @Override public PlayerAbilities getAbilities() { return abilities; }
-        @Override public PlayerInventory getInventory() { return inventory; }
-        @Override public boolean isCreative() { return abilities.creativeMode; }
+        int usedItems;
+        @Override public void awardStat(net.minecraft.stats.Stat<?> stat, int amount) {
+            if (stat.getType() == net.minecraft.stats.Stats.ITEM_USED) usedItems += amount;
+        }
+        private TestPlayer() { super(null, null, null, null); }
+        @Override public net.minecraft.world.level.GameType gameMode() {
+            return isCreative() ? net.minecraft.world.level.GameType.CREATIVE : net.minecraft.world.level.GameType.SURVIVAL;
+        }
+        @Override public net.minecraft.server.level.ServerLevel level() { return fixture; }
+        @Override public ItemStack getItemInHand(InteractionHand hand) { return held; }
+        @Override public ItemStack getMainHandItem() { return held; }
+        @Override public boolean isShiftKeyDown() { return sneaking; }
+        @Override public boolean isSecondaryUseActive() { return sneaking; }
+        @Override public Abilities getAbilities() { return abilities; }
+        @Override public Inventory getInventory() { return inventory; }
+        @Override public boolean isCreative() { return abilities.instabuild; }
         @Override public boolean isSpectator() { return false; }
-        @Override public boolean isCreativeLevelTwoOp() { return op; }
-        @Override public void sendMessage(Text message, boolean overlay) { messages.add(message); }
+        @Override public boolean canUseGameMasterBlocks() { return op; }
+        @Override public void sendOverlayMessage(Component message) { messages.add(message); }
     }
 }

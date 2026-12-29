@@ -2,49 +2,47 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.EktabronBlock;
 import com.oliver.erydon.block.EktabronLayout;
-import net.fabricmc.fabric.api.renderer.v1.Renderer;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Supplier;
 
 /** Replays immutable cell-owned meshes; no geometry calculation on chunk rebuilds. */
-public final class EktabronBakedModel implements BakedModel, FabricBakedModel {
-    private static final ThreadLocal<BlockPos.Mutable> NEIGHBOUR_CURSOR = ThreadLocal.withInitial(BlockPos.Mutable::new);
-    private final BakedModel wrapped;
+public final class EktabronBakedModel implements ErydonModel {
+    private static final ThreadLocal<BlockPos.MutableBlockPos> NEIGHBOUR_CURSOR = ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);
+    private final ErydonModel wrapped;
     private final EktabronMeshGeometry geometry;
     private final EktabronMeshGeometry.Prepared meshes;
     private final RenderContext.QuadTransform texture;
-    private final AtomicReferenceArray<List<BakedQuad>> fallback = new AtomicReferenceArray<>(EktabronLayout.PART_COUNT * EktabronMeshGeometry.ROLE_COUNT);
+    private final AtomicReferenceArray<List<GeometryQuad>> fallback = new AtomicReferenceArray<>(EktabronLayout.PART_COUNT * EktabronMeshGeometry.ROLE_COUNT);
 
-    EktabronBakedModel(BakedModel wrapped, EktabronMeshGeometry geometry) {
+    EktabronBakedModel(ErydonModel wrapped, EktabronMeshGeometry geometry) {
         this.wrapped = wrapped;
         this.geometry = geometry;
-        Sprite sprite = wrapped.getParticleSprite();
-        this.texture = quad -> { quad.spriteBake(sprite, MutableQuadView.BAKE_NORMALIZED); return true; };
-        Renderer renderer = RendererAccess.INSTANCE.getRenderer();
+        Material.Baked material = new Material.Baked(wrapped.getParticleIcon(), false);
+        this.texture = quad -> {
+            quad.materialBake(material, MutableQuadView.BAKE_NORMALIZED);
+            return true;
+        };
+        Renderer renderer = Renderer.get();
         this.meshes = renderer == null ? null : geometry.prepare(renderer);
     }
 
     @Override public boolean isVanillaAdapter() { return false; }
 
     private static EktabronMeshGeometry.Role role(BlockState state) {
-        return switch (state.get(EktabronBlock.SECTION)) {
+        return switch (state.getValue(EktabronBlock.SECTION)) {
             case SINGLE -> EktabronMeshGeometry.Role.SINGLE;
             case BOTTOM -> EktabronMeshGeometry.Role.BOTTOM;
             case MIDDLE -> EktabronMeshGeometry.Role.MIDDLE;
@@ -52,15 +50,15 @@ public final class EktabronBakedModel implements BakedModel, FabricBakedModel {
         };
     }
 
-    @Override public void emitBlockQuads(BlockRenderView view, BlockState state, BlockPos pos,
-                                         Supplier<Random> randomSupplier, RenderContext context) {
+    @Override public void emitBlockQuads(BlockAndTintGetter view, BlockState state, BlockPos pos,
+                                         Supplier<RandomSource> randomSupplier, RenderContext context) {
         if (!(state.getBlock() instanceof EktabronBlock)) return;
         if (meshes == null) { context.fallbackConsumer().accept(this); return; }
-        int part = state.get(EktabronBlock.PART);
+        int part = state.getValue(EktabronBlock.PART);
         EktabronMeshGeometry.Role role = role(state);
         EktabronMeshGeometry.Cell cell = meshes.cell(part, role);
         EktabronMeshGeometry.Faces faces = geometry.faces(part, role);
-        BlockPos.Mutable cursor = view == null || pos == null ? null : NEIGHBOUR_CURSOR.get();
+        BlockPos.MutableBlockPos cursor = view == null || pos == null ? null : NEIGHBOUR_CURSOR.get();
         int lighting = ColumnMeshLighting.pushPlinth(view, pos);
         context.pushTransform(texture);
         try {
@@ -69,10 +67,10 @@ public final class EktabronBakedModel implements BakedModel, FabricBakedModel {
                 if (faces.cuts().get(side).isEmpty()) continue;
                 Direction direction = EktabronMeshGeometry.horizontal(side);
                 BlockState neighbour = cursor == null ? null : view.getBlockState(cursor.set(
-                        pos.getX() + direction.getOffsetX(), pos.getY(), pos.getZ() + direction.getOffsetZ()));
+                        pos.getX() + direction.getStepX(), pos.getY(), pos.getZ() + direction.getStepZ()));
                 // Differently exposed stack ends need the step's closing face.
                 if (neighbour != null && EktabronBlock.matchesNeighbour(state, neighbour, direction)
-                        && state.get(EktabronBlock.SECTION) == neighbour.get(EktabronBlock.SECTION)) continue;
+                        && state.getValue(EktabronBlock.SECTION) == neighbour.getValue(EktabronBlock.SECTION)) continue;
                 cell.cuts()[side].outputTo(context.getEmitter());
             }
         } finally {
@@ -81,7 +79,7 @@ public final class EktabronBakedModel implements BakedModel, FabricBakedModel {
         }
     }
 
-    @Override public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
+    @Override public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
         if (meshes == null) { context.fallbackConsumer().accept(this); return; }
         context.pushTransform(texture);
         try {
@@ -91,17 +89,17 @@ public final class EktabronBakedModel implements BakedModel, FabricBakedModel {
         } finally { context.popTransform(); }
     }
 
-    @Override public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    @Override public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
         if (face != null) return List.of();
-        int part = state == null ? 0 : state.getBlock() instanceof EktabronBlock ? state.get(EktabronBlock.PART) : -1;
+        int part = state == null ? 0 : state.getBlock() instanceof EktabronBlock ? state.getValue(EktabronBlock.PART) : -1;
         if (part < 0) return List.of();
         EktabronMeshGeometry.Role role = state == null ? EktabronMeshGeometry.Role.SINGLE : role(state);
         int key = EktabronMeshGeometry.key(part, role);
-        List<BakedQuad> result = fallback.get(key);
+        List<GeometryQuad> result = fallback.get(key);
         if (result == null) synchronized (fallback) {
             result = fallback.get(key);
             if (result == null) {
-                result = EktabronMeshGeometry.baked(geometry.faces(part, role).complete(), wrapped.getParticleSprite());
+                result = EktabronMeshGeometry.baked(geometry.faces(part, role).complete(), wrapped.getParticleIcon());
                 fallback.set(key, result);
             }
         }
@@ -109,10 +107,10 @@ public final class EktabronBakedModel implements BakedModel, FabricBakedModel {
     }
 
     @Override public boolean useAmbientOcclusion() { return false; }
-    @Override public boolean hasDepth() { return wrapped.hasDepth(); }
-    @Override public boolean isSideLit() { return wrapped.isSideLit(); }
-    @Override public boolean isBuiltin() { return false; }
-    @Override public Sprite getParticleSprite() { return wrapped.getParticleSprite(); }
-    @Override public ModelTransformation getTransformation() { return wrapped.getTransformation(); }
-    @Override public ModelOverrideList getOverrides() { return wrapped.getOverrides(); }
+    @Override public boolean isGui3d() { return wrapped.isGui3d(); }
+    @Override public boolean usesBlockLight() { return wrapped.usesBlockLight(); }
+    @Override public boolean isCustomRenderer() { return false; }
+    @Override public TextureAtlasSprite getParticleIcon() { return wrapped.getParticleIcon(); }
+    @Override public ItemTransforms getTransform() { return wrapped.getTransform(); }
+    @Override public ItemOverrides getOverrides() { return wrapped.getOverrides(); }
 }

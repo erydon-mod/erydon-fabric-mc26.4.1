@@ -16,7 +16,7 @@ class GeorgianAlcoveInteractionShapesTest {
                     assertTrue(shape.isEmpty());
                 } else {
                     assertFalse(shape.isEmpty(), part + "/" + span);
-                    var bounds = shape.getBoundingBox();
+                    var bounds = shape.bounds();
                     assertEquals(0, bounds.minY, .000001);
                     assertEquals(1, bounds.maxY, .000001);
                     assertTrue(bounds.maxZ > 1, "The projecting jamb must be targetable");
@@ -31,10 +31,10 @@ class GeorgianAlcoveInteractionShapesTest {
             for (var span : AlcoveSpan.values()) {
                 var shape = GeorgianAlcoveInteractionShapes.details(part, span);
                 assertFalse(shape.isEmpty(), part + "/" + span);
-                assertTrue(shape.getBoundingBox().maxZ > 1);
+                assertTrue(shape.bounds().maxZ > 1);
             }
             var center = GeorgianAlcoveInteractionShapes.details(part, AlcoveSpan.TRIPLE_CENTER);
-            assertTrue(center.getBoundingBox().maxY > 1, "Keystone projects above the crown");
+            assertTrue(center.bounds().maxY > 1, "Keystone projects above the crown");
         }
     }
 
@@ -51,7 +51,7 @@ class GeorgianAlcoveInteractionShapesTest {
     }
 
     private static boolean contains(AlcovePart part, AlcoveSpan span, double x, double y, double z) {
-        return GeorgianAlcoveInteractionShapes.details(part, span).getBoundingBoxes().stream()
+        return GeorgianAlcoveInteractionShapes.details(part, span).toAabbs().stream()
                 .anyMatch(box -> box.contains(x / 16, y / 16, z / 16));
     }
 }

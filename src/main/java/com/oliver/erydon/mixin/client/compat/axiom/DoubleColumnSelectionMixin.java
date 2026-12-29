@@ -1,7 +1,7 @@
 package com.oliver.erydon.mixin.client.compat.axiom;
 
 import com.oliver.erydon.client.compat.AxiomColumnSelection;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
@@ -65,7 +65,7 @@ abstract class DoubleColumnSelectionMixin {
     }
 
     @Unique private void erydon$completeSelection() {
-        var world = MinecraftClient.getInstance().world;
+        var world = Minecraft.getInstance().level;
         if (world == null) return;
         erydon$restoringSelection = true;
         try {

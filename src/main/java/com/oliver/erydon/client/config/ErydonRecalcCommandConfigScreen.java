@@ -3,10 +3,10 @@ package com.oliver.erydon.client.config;
 import com.oliver.erydon.ErydonConfig;
 import com.oliver.erydon.client.ErydonConfigNetworkingClient;
 import com.oliver.erydon.network.ErydonConfigNetworking;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.network.chat.Component;
 
 import java.util.function.IntConsumer;
 
@@ -33,7 +33,7 @@ public final class ErydonRecalcCommandConfigScreen extends ErydonServerConfigScr
     }
 
     private ErydonRecalcCommandConfigScreen(Screen parent, boolean shortCommandEnabled, int defaultRadius, int maxRadius) {
-        super(parent, Text.translatable("screen.erydon.recalc_command.title"));
+        super(parent, Component.translatable("screen.erydon.recalc_command.title"));
         this.shortCommandEnabled = shortCommandEnabled;
         this.maxRadius = ErydonConfig.clampRecalcRadius(maxRadius);
         this.defaultRadius = Math.min(ErydonConfig.clampRecalcRadius(defaultRadius), this.maxRadius);
@@ -51,45 +51,45 @@ public final class ErydonRecalcCommandConfigScreen extends ErydonServerConfigScr
                 ErydonConfigUi.DESCRIPTION_TEXT_SCALE).size();
         formLayout = FormLayout.measure(ErydonConfigUi.FORM_PANEL_HEIGHT,
                 ErydonConfigUi.PAGE_TITLE_Y_OFFSET + DESCRIPTION_TOP_OFFSET, wrappedLines,
-                ErydonConfigUi.lineHeight(ErydonConfigUi.DESCRIPTION_TEXT_SCALE), textRenderer.fontHeight,
+                ErydonConfigUi.lineHeight(ErydonConfigUi.DESCRIPTION_TEXT_SCALE), font.lineHeight,
                 ErydonConfigUi.STATUS_STRIP_HEIGHT);
         descriptionTruncated = wrappedLines > formLayout.descriptionLines();
 
-        shortcutToggle = addDrawableChild(new ErydonConfigUi.Toggle(
+        shortcutToggle = addRenderableWidget(new ErydonConfigUi.Toggle(
                 contentLeft,
                 shortcutToggleTop(),
                 contentWidth,
                 TOGGLE_HEIGHT,
-                Text.translatable("option.erydon.recalc.short_command"),
-                Text.translatable("option.erydon.recalc.short_command.description"),
+                Component.translatable("option.erydon.recalc.short_command"),
+                Component.translatable("option.erydon.recalc.short_command.description"),
                 () -> shortCommandEnabled,
                 value -> shortCommandEnabled = value
         ));
-        shortcutToggle.setTooltip(Tooltip.of(Text.translatable("option.erydon.recalc.short_command.description")
+        shortcutToggle.setTooltip(Tooltip.create(Component.translatable("option.erydon.recalc.short_command.description")
                 .append("\n\n").append(description())));
 
-        defaultRadiusSlider = addDrawableChild(new RadiusSlider(
+        defaultRadiusSlider = addRenderableWidget(new RadiusSlider(
                 contentLeft,
                 defaultRadiusSliderTop(),
                 contentWidth,
                 SLIDER_HEIGHT,
-                Text.translatable("option.erydon.recalc.default_radius"),
+                Component.translatable("option.erydon.recalc.default_radius"),
                 defaultRadius,
                 this::onDefaultRadiusChanged
         ));
-        maxRadiusSlider = addDrawableChild(new RadiusSlider(
+        maxRadiusSlider = addRenderableWidget(new RadiusSlider(
                 contentLeft,
                 maxRadiusSliderTop(),
                 contentWidth,
                 SLIDER_HEIGHT,
-                Text.translatable("option.erydon.recalc.max_radius"),
+                Component.translatable("option.erydon.recalc.max_radius"),
                 maxRadius,
                 this::onMaxRadiusChanged
         ));
-        defaultRadiusSlider.setTooltip(Tooltip.of(Text.translatable("hint.erydon.default_radius")));
-        maxRadiusSlider.setTooltip(Tooltip.of(Text.translatable("hint.erydon.max_radius")));
+        defaultRadiusSlider.setTooltip(Tooltip.create(Component.translatable("hint.erydon.default_radius")));
+        maxRadiusSlider.setTooltip(Tooltip.create(Component.translatable("hint.erydon.max_radius")));
 
-        resetButton = addDrawableChild(new ErydonConfigUi.Button(contentLeft, buttonY, buttonWidth, 20, Text.translatable("button.erydon.reset"), 16, 42, button -> {
+        resetButton = addRenderableWidget(new ErydonConfigUi.Button(contentLeft, buttonY, buttonWidth, 20, Component.translatable("button.erydon.reset"), 16, 42, button -> {
             shortCommandEnabled = true;
             maxRadius = ErydonConfig.DEFAULT_RECALC_MAX_RADIUS;
             defaultRadius = Math.min(ErydonConfig.DEFAULT_RECALC_RADIUS, maxRadius);
@@ -101,23 +101,23 @@ public final class ErydonRecalcCommandConfigScreen extends ErydonServerConfigScr
             }
         }).withStyle(ErydonConfigUi.Button.Style.QUIET));
 
-        cancelButton = addDrawableChild(new ErydonConfigUi.Button(
+        cancelButton = addRenderableWidget(new ErydonConfigUi.Button(
                 contentLeft + buttonWidth + 8,
                 buttonY,
                 buttonWidth,
                 20,
-                Text.translatable("gui.cancel"),
+                Component.translatable("gui.cancel"),
                 146,
                 172,
-                button -> close()
+                button -> onClose()
         ));
 
-        doneButton = addDrawableChild(new ErydonConfigUi.Button(
+        doneButton = addRenderableWidget(new ErydonConfigUi.Button(
                 contentLeft + (buttonWidth + 8) * 2,
                 buttonY,
                 buttonWidth,
                 20,
-                Text.translatable("gui.done"),
+                Component.translatable("gui.done"),
                 188,
                 306,
                 button -> saveAndClose()
@@ -126,23 +126,24 @@ public final class ErydonRecalcCommandConfigScreen extends ErydonServerConfigScr
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX(), mouseY = context.mouseY();
         ErydonConfigUi.drawBlackBackground(context, width, height);
         drawPanel(context);
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context);
         int left = ErydonConfigUi.panelLeft(width) + 24;
         int contentWidth = ErydonConfigUi.panelWidth(width) - 48;
         if (mouseX >= left && mouseX < left + contentWidth) {
             if (descriptionTruncated && mouseY >= descriptionTop()
                     && mouseY < descriptionTop() + descriptionHeight()) {
-                context.drawOrderedTooltip(textRenderer, textRenderer.wrapLines(description(), contentWidth), mouseX, mouseY);
+                context.setTooltipForNextFrame(font, font.split(description(), contentWidth), mouseX, mouseY);
             } else if (mouseY >= statusTop() && mouseY < statusTop() + ErydonConfigUi.STATUS_STRIP_HEIGHT) {
-                context.drawOrderedTooltip(textRenderer, textRenderer.wrapLines(super.getNarratedTitle(), contentWidth), mouseX, mouseY);
+                context.setTooltipForNextFrame(font, font.split(super.getNarrationMessage(), contentWidth), mouseX, mouseY);
             }
         }
     }
 
-    private void drawPanel(DrawContext context) {
+    private void drawPanel(GuiGraphicsExtractor context) {
         int left = ErydonConfigUi.panelLeft(width);
         int top = ErydonConfigUi.panelTop(height, ErydonConfigUi.FORM_PANEL_HEIGHT);
         int right = left + ErydonConfigUi.panelWidth(width);
@@ -197,10 +198,10 @@ public final class ErydonRecalcCommandConfigScreen extends ErydonServerConfigScr
 
     private int formTop() { return ErydonConfigUi.panelTop(height, ErydonConfigUi.FORM_PANEL_HEIGHT); }
     private int statusTop() { return formTop() + formLayout.statusTop(); }
-    private Text description() { return Text.translatable("option.erydon.recalc.description"); }
+    private Component description() { return Component.translatable("option.erydon.recalc.description"); }
 
-    @Override public Text getNarratedTitle() {
-        return super.getNarratedTitle().copy().append(". ").append(description());
+    @Override public Component getNarrationMessage() {
+        return super.getNarrationMessage().copy().append(". ").append(description());
     }
 
     /** Measured body text and the actual controls share one height budget. */
@@ -240,7 +241,7 @@ public final class ErydonRecalcCommandConfigScreen extends ErydonServerConfigScr
 
     private void saveAndClose() {
         int savedMaxRadius = currentMaxRadius();
-        ErydonConfig.ServerSnapshot snapshot = ErydonConfigNetworkingClient.settings()
+        ErydonConfig.ServerSnapshot snapshot = ErydonConfigNetworkingClient.properties()
                 .withRecalcShortCommandEnabled(shortCommandEnabled)
                 .withRecalcMaxRadius(savedMaxRadius)
                 .withRecalcDefaultRadius(Math.min(currentDefaultRadius(), savedMaxRadius));
@@ -283,12 +284,12 @@ public final class ErydonRecalcCommandConfigScreen extends ErydonServerConfigScr
     }
 
     private static final class RadiusSlider extends ErydonConfigUi.Slider {
-        private final Text label;
+        private final Component label;
         private final IntConsumer changeListener;
         private int radius;
 
-        private RadiusSlider(int x, int y, int width, int height, Text label, int radius, IntConsumer changeListener) {
-            super(x, y, width, height, Text.empty(), normalizedValue(radius));
+        private RadiusSlider(int x, int y, int width, int height, Component label, int radius, IntConsumer changeListener) {
+            super(x, y, width, height, Component.empty(), normalizedValue(radius));
             this.label = label;
             this.changeListener = changeListener;
             this.radius = ErydonConfig.clampRecalcRadius(radius);
@@ -307,7 +308,7 @@ public final class ErydonRecalcCommandConfigScreen extends ErydonServerConfigScr
 
         @Override
         protected void updateMessage() {
-            setMessage(Text.translatable("option.erydon.recalc.radius.value", label, radius));
+            setMessage(Component.translatable("option.erydon.recalc.radius.value", label, radius));
         }
 
         @Override

@@ -9,41 +9,40 @@ import com.oliver.erydon.block.GlazingVerticalSlopeBlock;
 import com.oliver.erydon.block.SlopeVerticalBlock;
 import com.oliver.erydon.block.SlopeVerticalShallowBroadBlock;
 import com.oliver.erydon.block.SlopeVerticalShallowNarrowBlock;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.fluid.Fluid;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.AutomaticItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import com.mojang.math.Quadrant;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.DirectionalPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.EmptyBlockGetter;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import sun.misc.Unsafe;
@@ -62,35 +61,40 @@ public final class VerticalSlopeGeometryLaunchChecks {
     private static final Map<String, JsonObject> RESOURCES = new HashMap<>();
     private static final String[] FINISHES = {"tinted", "silver", "crystal", "bronze"};
 
+    private static BlockBehaviour.Properties properties(Block source, String name) {
+        Identifier id = Identifier.fromNamespaceAndPath("erydon", "probe/" + name);
+        return BlockBehaviour.Properties.ofFullCopy(source).setId(ResourceKey.create(Registries.BLOCK, id));
+    }
+
     public static void run() throws Exception {
         int verticalStates = 0, glassStates = 0, mirrorRays = 0;
-        List<Block> walls = List.of(new SlopeVerticalBlock(AbstractBlock.Settings.copy(Blocks.STONE)),
-                new SlopeVerticalShallowBroadBlock(AbstractBlock.Settings.copy(Blocks.STONE)),
-                new SlopeVerticalShallowNarrowBlock(AbstractBlock.Settings.copy(Blocks.STONE)));
-        try (SpriteContents contents = new SpriteContents(Identifier.of("erydon", "vertical_shape_probe"),
-                new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE)) {
-            Sprite sprite = new TestSprite(contents);
-            BakedModel wrapped = (BakedModel) Proxy.newProxyInstance(BakedModel.class.getClassLoader(), new Class<?>[]{BakedModel.class},
+        List<Block> walls = List.of(new SlopeVerticalBlock(properties(Blocks.STONE, "slope_vertical")),
+                new SlopeVerticalShallowBroadBlock(properties(Blocks.STONE, "slope_vertical_shallow_broad")),
+                new SlopeVerticalShallowNarrowBlock(properties(Blocks.STONE, "slope_vertical_shallow_narrow")));
+        try (SpriteContents contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "vertical_shape_probe"),
+                new FrameSize(16, 16), new NativeImage(16, 16, false))) {
+            TextureAtlasSprite sprite = new TestSprite(contents);
+            ErydonModel wrapped = (ErydonModel) Proxy.newProxyInstance(ErydonModel.class.getClassLoader(), new Class<?>[]{ErydonModel.class},
                     (proxy, method, args) -> switch (method.getName()) {
-                        case "getParticleSprite" -> sprite;
-                        case "getTransformation" -> ModelTransformation.NONE;
-                        case "getOverrides" -> ModelOverrideList.EMPTY;
+                        case "getParticleIcon" -> sprite;
+                        case "getTransform" -> ItemTransforms.NO_TRANSFORMS;
+                        case "getOverrides" -> ItemOverrides.EMPTY;
                         case "getQuads" -> List.of();
                         default -> method.getReturnType() == boolean.class ? false : null;
                     });
             for (Block wall : walls) {
                 SlopeVerticalBakedModel model = new SlopeVerticalBakedModel(wrapped);
-                for (BlockState state : wall.getStateManager().getStates()) {
+                for (BlockState state : wall.getStateDefinition().getPossibleStates()) {
                     VoxelShape shape = sameInteractionShapes(wall, state);
-                    List<Triangle> mesh = baked(model.getQuads(state, null, Random.create(0)));
+                    List<Triangle> mesh = baked(model.getQuads(state, null, RandomSource.create(0)));
                     double tolerance = wall instanceof SlopeVerticalBlock ? 1.0 / 16 : 1.0 / 32;
-                    int rayAxis = state.get(Properties.HORIZONTAL_FACING).getAxis() == Direction.Axis.X ? 2 : 0;
+                    int rayAxis = state.getValue(BlockStateProperties.HORIZONTAL_FACING).getAxis() == Direction.Axis.X ? 2 : 0;
                     // Horizontal rays hit the actual full-height wedge boundary, including near every slice edge.
                     for (int iz = 0; iz < 256; iz++) {
                         double z = (iz + .03125) / 256;
                         double first = rayAxis == 0 ? .5 : z, second = rayAxis == 0 ? z : .5;
                         double[] rendered = bounds(mesh, rayAxis, first, second);
-                        double[] solid = bounds(shape.getBoundingBoxes(), rayAxis, first, second);
+                        double[] solid = bounds(shape.toAabbs(), rayAxis, first, second);
                         if (!Double.isFinite(rendered[0])) continue;
                         require(solid[0] <= rendered[0] + EPS && solid[1] >= rendered[1] - EPS,
                                 "Vertical outline misses visible face/tip: " + state + " z=" + z);
@@ -98,18 +102,18 @@ public final class VerticalSlopeGeometryLaunchChecks {
                                 "Vertical conservative envelope grew too far: " + state);
                     }
                     // Mirrors and rotations must transform the whole cached solid, not merely its facing label.
-                    for (BlockMirror mirror : BlockMirror.values()) {
+                    for (Mirror mirror : Mirror.values()) {
                         BlockState reflected = state.mirror(mirror);
-                        VoxelShape expected = transform(shape, mirror, BlockRotation.NONE);
-                        require(!VoxelShapes.matchesAnywhere(expected, sameInteractionShapes(wall, reflected), BooleanBiFunction.NOT_SAME),
+                        VoxelShape expected = transform(shape, mirror, Rotation.NONE);
+                        require(!Shapes.joinIsNotEmpty(expected, sameInteractionShapes(wall, reflected), BooleanOp.NOT_SAME),
                                 "Vertical mirror changed the physical wedge: " + state + " " + mirror);
                     }
-                    for (BlockRotation rotation : BlockRotation.values()) {
-                        require(!VoxelShapes.matchesAnywhere(transform(shape, BlockMirror.NONE, rotation),
-                                        sameInteractionShapes(wall, state.rotate(rotation)), BooleanBiFunction.NOT_SAME),
+                    for (Rotation rotation : Rotation.values()) {
+                        require(!Shapes.joinIsNotEmpty(transform(shape, Mirror.NONE, rotation),
+                                        sameInteractionShapes(wall, state.rotate(rotation)), BooleanOp.NOT_SAME),
                                 "Vertical rotation changed the physical wedge: " + state + " " + rotation);
                     }
-                    require(shape.getMin(Direction.Axis.Y) == 0 && shape.getMax(Direction.Axis.Y) == 1,
+                    require(shape.min(Direction.Axis.Y) == 0 && shape.max(Direction.Axis.Y) == 1,
                             "Wall wedge stopped being a full-height prism");
                     verticalStates++;
                 }
@@ -117,19 +121,19 @@ public final class VerticalSlopeGeometryLaunchChecks {
         }
         int placements = placement(walls);
         for (String finish : FINISHES) {
-            for (Block glass : List.of(new GlazingSlopeBlock(AbstractBlock.Settings.copy(Blocks.GLASS)),
-                    new GlazingVerticalSlopeBlock(AbstractBlock.Settings.copy(Blocks.GLASS)))) {
+            for (Block glass : List.of(new GlazingSlopeBlock(properties(Blocks.GLASS, "glazing_slope")),
+                    new GlazingVerticalSlopeBlock(properties(Blocks.GLASS, "glazing_vertical_slope")))) {
                 String id = "glazing_framed_" + finish + (glass instanceof GlazingSlopeBlock ? "_slope" : "_vertical_diagonal");
-                for (BlockState state : glass.getStateManager().getStates()) {
+                for (BlockState state : glass.getStateDefinition().getPossibleStates()) {
                     List<Triangle> mesh = glass instanceof GlazingSlopeBlock
-                            && state.get(GlazingSlopeBlock.SHAPE) != GlazingSlopeBlock.SlopeShape.STRAIGHT
+                            && state.getValue(GlazingSlopeBlock.SHAPE) != GlazingSlopeBlock.SlopeShape.STRAIGHT
                             ? geometry(GlazingSlopeGeometry.Profile.STANDARD, state) : authored(render(id, state));
                     VoxelShape shape = sameInteractionShapes(glass, state);
                     if (glass instanceof GlazingSlopeBlock) {
                         // Both top and bottom authored variants use their full X/Y blockstate transform.
                         for (int ix = 0; ix < 16; ix++) for (int iz = 0; iz < 32; iz++) {
                             double x = (ix + .5) / 16, z = (iz + .5) / 32;
-                            compare(bounds(mesh, 1, x, z), bounds(shape.getBoundingBoxes(), 1, x, z), .065,
+                            compare(bounds(mesh, 1, x, z), bounds(shape.toAabbs(), 1, x, z), .065,
                                     "Glass slope render/outline mismatch: " + id + " " + state);
                         }
                     } else {
@@ -137,7 +141,7 @@ public final class VerticalSlopeGeometryLaunchChecks {
                             double z = (iz + .5) / 32;
                             // On a 45-degree face, a horizontal ray may cross one 1/128 cell
                             // of rounding on each horizontal axis.
-                            compare(bounds(mesh, 0, y, z), bounds(shape.getBoundingBoxes(), 0, y, z), .016,
+                            compare(bounds(mesh, 0, y, z), bounds(shape.toAabbs(), 0, y, z), .016,
                                     "Vertical glass render/outline mismatch: " + id + " " + state);
                         }
                     }
@@ -145,23 +149,23 @@ public final class VerticalSlopeGeometryLaunchChecks {
                 }
             }
             for (var variant : GlazingShallowSlopeBlock.Variant.values()) {
-                GlazingShallowSlopeBlock glass = new GlazingShallowSlopeBlock(AbstractBlock.Settings.copy(Blocks.GLASS), variant);
+                GlazingShallowSlopeBlock glass = new GlazingShallowSlopeBlock(properties(Blocks.GLASS, "glazing_shallow_slope_" + variant.name().toLowerCase(java.util.Locale.ROOT)), variant);
                 String id = "glazing_framed_" + finish + "_shallow_slope_" + variant.name().toLowerCase(java.util.Locale.ROOT);
-                for (BlockState state : glass.getStateManager().getStates()) {
-                    if (state.get(Properties.WATERLOGGED)) continue;
+                for (BlockState state : glass.getStateDefinition().getPossibleStates()) {
+                    if (state.getValue(BlockStateProperties.WATERLOGGED)) continue;
                     sameInteractionShapes(glass, state);
                     var profile = variant == GlazingShallowSlopeBlock.Variant.UPPER ? GlazingSlopeGeometry.Profile.SHALLOW_UPPER
                             : GlazingSlopeGeometry.Profile.SHALLOW_LOWER;
                     List<Triangle> original = geometry(profile, state);
-                    for (BlockMirror mirror : BlockMirror.values()) {
+                    for (Mirror mirror : Mirror.values()) {
                         BlockState reflected = glass.mirror(state, mirror);
-                        if (mirror == BlockMirror.NONE) require(reflected == state, "NONE changed saved glass state");
-                        require(reflected.get(Properties.BLOCK_HALF) == state.get(Properties.BLOCK_HALF), "Mirror changed saved section");
+                        if (mirror == Mirror.NONE) require(reflected == state, "NONE changed saved glass state");
+                        require(reflected.getValue(BlockStateProperties.HALF) == state.getValue(BlockStateProperties.HALF), "Mirror changed saved section");
                         List<Triangle> result = geometry(profile, reflected);
                         for (double x : new double[]{.15, .25, .4, .6, .75, .85}) {
                             for (double z : new double[]{.15, .25, .4, .6, .75, .85}) {
-                                double originalX = mirror == BlockMirror.FRONT_BACK ? 1 - x : x;
-                                double originalZ = mirror == BlockMirror.LEFT_RIGHT ? 1 - z : z;
+                                double originalX = mirror == Mirror.FRONT_BACK ? 1 - x : x;
+                                double originalZ = mirror == Mirror.LEFT_RIGHT ? 1 - z : z;
                                 // Smooth corner arms now share the same approved straight parent.
                                 compare(bounds(original, 1, originalX, originalZ), bounds(result, 1, x, z), .0031,
                                         "Authored shallow glass mirror points to the wrong arm: " + state + " " + mirror);
@@ -177,9 +181,9 @@ public final class VerticalSlopeGeometryLaunchChecks {
     }
 
     private static VoxelShape sameInteractionShapes(Block block, BlockState state) {
-        var outline = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent());
-        var collision = block.getCollisionShape(state, EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent());
-        require(!VoxelShapes.matchesAnywhere(outline, collision, BooleanBiFunction.NOT_SAME), "Collision differs from outline: " + state);
+        var outline = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
+        var collision = block.getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
+        require(!Shapes.joinIsNotEmpty(outline, collision, BooleanOp.NOT_SAME), "Collision differs from outline: " + state);
         return outline;
     }
 
@@ -187,16 +191,16 @@ public final class VerticalSlopeGeometryLaunchChecks {
         var field = Unsafe.class.getDeclaredField("theUnsafe"); field.setAccessible(true);
         TestWorld world = (TestWorld) ((Unsafe) field.get(null)).allocateInstance(TestWorld.class);
         int count = 0;
-        for (Block block : walls) for (Direction facing : Direction.Type.HORIZONTAL) for (Direction side : Direction.values()) {
+        for (Block block : walls) for (Direction facing : Direction.Plane.HORIZONTAL) for (Direction side : Direction.values()) {
             for (double x : new double[]{.25, .75}) for (double z : new double[]{.25, .75}) for (boolean water : new boolean[]{false, true}) {
                 world.water = water;
-                var context = new AutomaticItemPlacementContext(world, BlockPos.ORIGIN, facing, ItemStack.EMPTY, side) {
-                    @Override public Vec3d getHitPos() { return new Vec3d(x, .5, z); }
+                var context = new DirectionalPlaceContext(world, BlockPos.ZERO, facing, ItemStack.EMPTY, side) {
+                    @Override public Vec3 getClickLocation() { return new Vec3(x, .5, z); }
                 };
-                BlockState placed = block.getPlacementState(context);
-                require(placed != null && placed.get(Properties.WATERLOGGED) == water, "Wall placement lost waterlogging");
+                BlockState placed = block.getStateForPlacement(context);
+                require(placed != null && placed.getValue(BlockStateProperties.WATERLOGGED) == water, "Wall placement lost waterlogging");
                 if (side.getAxis().isHorizontal()) {
-                    require(placed.get(Properties.HORIZONTAL_FACING) == facing.getOpposite(), "Side placement changed wall facing");
+                    require(placed.getValue(BlockStateProperties.HORIZONTAL_FACING) == facing.getOpposite(), "Side placement changed wall facing");
                 } else {
                     Direction quadrant = x < .5 ? (z < .5 ? Direction.NORTH : Direction.WEST)
                             : (z < .5 ? Direction.EAST : Direction.SOUTH);
@@ -204,16 +208,16 @@ public final class VerticalSlopeGeometryLaunchChecks {
                         case NORTH -> x < .5; case SOUTH -> x >= .5; case EAST -> z < .5; case WEST -> z >= .5;
                         default -> throw new AssertionError(facing);
                     };
-                    Direction expected = block instanceof SlopeVerticalBlock || !left ? quadrant : quadrant.rotateYClockwise();
-                    require(placed.get(Properties.HORIZONTAL_FACING) == expected, "Floor/ceiling placement changed wall quadrant");
-                    if (block instanceof SlopeVerticalShallowBroadBlock) require((placed.get(SlopeVerticalShallowBroadBlock.HAND)
+                    Direction expected = block instanceof SlopeVerticalBlock || !left ? quadrant : quadrant.getClockWise();
+                    require(placed.getValue(BlockStateProperties.HORIZONTAL_FACING) == expected, "Floor/ceiling placement changed wall quadrant");
+                    if (block instanceof SlopeVerticalShallowBroadBlock) require((placed.getValue(SlopeVerticalShallowBroadBlock.HAND)
                             == SlopeVerticalShallowBroadBlock.Handedness.LEFT) == left, "Broad wall placement changed hand");
-                    if (block instanceof SlopeVerticalShallowNarrowBlock) require((placed.get(SlopeVerticalShallowNarrowBlock.HAND)
+                    if (block instanceof SlopeVerticalShallowNarrowBlock) require((placed.getValue(SlopeVerticalShallowNarrowBlock.HAND)
                             == SlopeVerticalShallowNarrowBlock.Handedness.LEFT) == left, "Narrow wall placement changed hand");
                 }
                 for (Direction neighbour : Direction.values()) {
-                    require(placed.getStateForNeighborUpdate(neighbour, block.getDefaultState(), world,
-                                    BlockPos.ORIGIN, BlockPos.ORIGIN.offset(neighbour)) == placed,
+                    require(placed.updateShape(world, world, BlockPos.ZERO, neighbour,
+                                    BlockPos.ZERO.relative(neighbour), block.defaultBlockState(), RandomSource.create(0)) == placed,
                             "Fixed wall wedge unexpectedly auto-formed a corner");
                 }
                 count++;
@@ -222,22 +226,22 @@ public final class VerticalSlopeGeometryLaunchChecks {
         return count;
     }
 
-    private static VoxelShape transform(VoxelShape shape, BlockMirror mirror, BlockRotation rotation) {
-        VoxelShape[] result = {VoxelShapes.empty()};
+    private static VoxelShape transform(VoxelShape shape, Mirror mirror, Rotation rotation) {
+        VoxelShape[] result = {Shapes.empty()};
         int turns = switch (rotation) { case NONE -> 0; case CLOCKWISE_90 -> 1; case CLOCKWISE_180 -> 2; case COUNTERCLOCKWISE_90 -> 3; };
-        for (Box box : shape.getBoundingBoxes()) {
+        for (AABB box : shape.toAabbs()) {
             double[] low = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
             double[] high = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
             for (int i = 0; i < 8; i++) {
                 double x = (i & 1) == 0 ? box.minX : box.maxX, y = (i & 2) == 0 ? box.minY : box.maxY;
                 double z = (i & 4) == 0 ? box.minZ : box.maxZ;
-                if (mirror == BlockMirror.FRONT_BACK) x = 1 - x;
-                if (mirror == BlockMirror.LEFT_RIGHT) z = 1 - z;
+                if (mirror == Mirror.FRONT_BACK) x = 1 - x;
+                if (mirror == Mirror.LEFT_RIGHT) z = 1 - z;
                 for (int j = 0; j < turns; j++) { double old = x; x = 1 - z; z = old; }
                 double[] p = {x, y, z};
                 for (int axis = 0; axis < 3; axis++) { low[axis] = Math.min(low[axis], p[axis]); high[axis] = Math.max(high[axis], p[axis]); }
             }
-            result[0] = VoxelShapes.union(result[0], VoxelShapes.cuboid(low[0], low[1], low[2], high[0], high[1], high[2]));
+            result[0] = Shapes.or(result[0], Shapes.create(low[0], low[1], low[2], high[0], high[1], high[2]));
         }
         return result[0];
     }
@@ -247,8 +251,8 @@ public final class VerticalSlopeGeometryLaunchChecks {
             boolean matches = true;
             for (String term : entry.getKey().split(",")) {
                 String[] pair = term.split("=");
-                var property = state.getBlock().getStateManager().getProperty(pair[0]);
-                if (property == null || !state.get(property).equals(property.parse(pair[1]).orElse(null))) { matches = false; break; }
+                var property = state.getBlock().getStateDefinition().getProperty(pair[0]);
+                if (property == null || !state.getValue(property).equals(property.getValue(pair[1]).orElse(null))) { matches = false; break; }
             }
             if (matches) return entry.getValue().getAsJsonObject();
         }
@@ -260,7 +264,7 @@ public final class VerticalSlopeGeometryLaunchChecks {
         while (!model.has("elements")) model = resource("models/" + model.get("parent").getAsString().substring("erydon:".length()) + ".json");
         int xRotation = render.has("x") ? render.get("x").getAsInt() : 0;
         int yRotation = render.has("y") ? render.get("y").getAsInt() : 0;
-        var matrix = ModelRotation.get(xRotation, yRotation).getRotation().getMatrix();
+        var matrix = BlockModelRotation.get(Quadrant.fromXYAngles(Quadrant.parseJson(xRotation), Quadrant.parseJson(yRotation))).transformation().getMatrix();
         List<Triangle> result = new ArrayList<>();
         for (var value : model.getAsJsonArray("elements")) {
             JsonObject element = value.getAsJsonObject(); Vector3f[] vertices = new Vector3f[8];
@@ -291,10 +295,10 @@ public final class VerticalSlopeGeometryLaunchChecks {
     }
 
     private static List<Triangle> geometry(GlazingSlopeGeometry.Profile profile, BlockState state) {
-        String shape = profile == GlazingSlopeGeometry.Profile.STANDARD ? state.get(GlazingSlopeBlock.SHAPE).asString()
-                : state.get(GlazingShallowSlopeBlock.SHAPE).asString();
+        String shape = profile == GlazingSlopeGeometry.Profile.STANDARD ? state.getValue(GlazingSlopeBlock.SHAPE).getSerializedName()
+                : state.getValue(GlazingShallowSlopeBlock.SHAPE).getSerializedName();
         List<Triangle> result = new ArrayList<>();
-        for (var face : GlazingSlopeGeometry.faces(profile, state.get(Properties.HORIZONTAL_FACING), shape, state.get(Properties.BLOCK_HALF))) {
+        for (var face : GlazingSlopeGeometry.faces(profile, state.getValue(BlockStateProperties.HORIZONTAL_FACING), shape, state.getValue(BlockStateProperties.HALF))) {
             for (int i = 1; i < face.vertices().size() - 1; i++) {
                 var a = face.vertices().get(0); var b = face.vertices().get(i); var c = face.vertices().get(i + 1);
                 result.add(new Triangle(new Vector3f((float) a.x(), (float) a.y(), (float) a.z()),
@@ -304,10 +308,10 @@ public final class VerticalSlopeGeometryLaunchChecks {
         return result;
     }
 
-    private static List<Triangle> baked(List<BakedQuad> quads) {
+    private static List<Triangle> baked(List<GeometryQuad> quads) {
         List<Triangle> result = new ArrayList<>();
-        for (BakedQuad quad : quads) {
-            Vector3f[] p = new Vector3f[4]; int[] data = quad.getVertexData();
+        for (GeometryQuad quad : quads) {
+            Vector3f[] p = new Vector3f[4]; int[] data = quad.getVertices();
             for (int i = 0; i < 4; i++) p[i] = new Vector3f(Float.intBitsToFloat(data[i * 8]), Float.intBitsToFloat(data[i * 8 + 1]), Float.intBitsToFloat(data[i * 8 + 2]));
             result.add(new Triangle(p[0], p[1], p[2])); result.add(new Triangle(p[0], p[2], p[3]));
         }
@@ -329,9 +333,9 @@ public final class VerticalSlopeGeometryLaunchChecks {
         return result;
     }
 
-    private static double[] bounds(Iterable<Box> boxes, int axis, double first, double second) {
+    private static double[] bounds(Iterable<AABB> boxes, int axis, double first, double second) {
         double[] result = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
-        for (Box box : boxes) {
+        for (AABB box : boxes) {
             boolean hit = axis == 0 ? first >= box.minY && first <= box.maxY && second >= box.minZ && second <= box.maxZ
                     : axis == 1 ? first >= box.minX && first <= box.maxX && second >= box.minZ && second <= box.maxZ
                     : first >= box.minX && first <= box.maxX && second >= box.minY && second <= box.maxY;
@@ -359,15 +363,15 @@ public final class VerticalSlopeGeometryLaunchChecks {
     }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
     private record Triangle(Vector3f a, Vector3f b, Vector3f c) {}
-    private static final class TestSprite extends Sprite {
-        TestSprite(SpriteContents contents) { super(Identifier.of("erydon", "probe_atlas"), contents, 32, 32, 0, 0); }
+    private static final class TestSprite extends TextureAtlasSprite {
+        TestSprite(SpriteContents contents) { super(Identifier.fromNamespaceAndPath("erydon", "probe_atlas"), contents, 32, 32, 0, 0, 0); }
     }
     /** Only overridden in-memory methods are called; no world is created or saved. */
-    private static final class TestWorld extends ServerWorld {
+    private static final class TestWorld extends ServerLevel {
         boolean water;
-        private TestWorld() { super(null, null, null, null, null, null, null, false, 0, List.of(), false, null); }
-        @Override public BlockState getBlockState(BlockPos pos) { return Blocks.AIR.getDefaultState(); }
-        @Override public FluidState getFluidState(BlockPos pos) { return water ? Fluids.WATER.getStill(false) : Fluids.EMPTY.getDefaultState(); }
-        @Override public void scheduleFluidTick(BlockPos pos, Fluid fluid, int delay) {}
+        private TestWorld() { super(null, null, null, null, null, null, List.of(), false); }
+        @Override public BlockState getBlockState(BlockPos pos) { return Blocks.AIR.defaultBlockState(); }
+        @Override public FluidState getFluidState(BlockPos pos) { return water ? Fluids.WATER.getSource() : Fluids.EMPTY.defaultFluidState(); }
+        @Override public void scheduleTick(BlockPos pos, Fluid fluid, int delay) {}
     }
 }

@@ -1,16 +1,16 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.state.property.Properties;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 public class ShallowStairsTopBlock extends ShallowStairsBlockBase {
 
-    public ShallowStairsTopBlock(BlockState baseBlockState, Settings settings) {
-        super(baseBlockState, settings);
-        setDefaultState(getDefaultState()
-                .with(Properties.BLOCK_HALF, BlockHalf.TOP)
-                .with(Properties.WATERLOGGED, false));
+    public ShallowStairsTopBlock(BlockState baseBlockState, Properties properties) {
+        super(baseBlockState, properties);
+        registerDefaultState(defaultBlockState()
+                .setValue(BlockStateProperties.HALF, Half.TOP)
+                .setValue(BlockStateProperties.WATERLOGGED, false));
     }
 
     @Override

@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.compat;
 
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -21,7 +21,7 @@ class ColumnSelectionCompletionTest {
     @Test
     void firstCornerWaitsForTheSecondCorner() {
         section(0, 0, 0, 2);
-        assertTrue(extras(BlockPos.ORIGIN, null, Set.of()).isEmpty());
+        assertTrue(extras(BlockPos.ZERO, null, Set.of()).isEmpty());
     }
 
     @Test
@@ -110,7 +110,7 @@ class ColumnSelectionCompletionTest {
             BlockPos to = randomPos(random);
             Set<BlockPos> selected = new HashSet<>(List.of(randomPos(random), randomPos(random)));
             Set<BlockPos> sparse = Set.copyOf(selected);
-            for (BlockPos pos : BlockPos.iterate(from, to)) selected.add(pos.toImmutable());
+            for (BlockPos pos : BlockPos.betweenClosed(from, to)) selected.add(pos.immutable());
             Set<BlockPos> expected = new HashSet<>();
             for (BlockPos pos : selected) expected.addAll(sections.getOrDefault(pos, List.of()));
             expected.removeAll(selected);
@@ -121,7 +121,7 @@ class ColumnSelectionCompletionTest {
     @Test
     void largeBoxesScanTheirSurfaceWithoutScanningTheWholeVolume() {
         AtomicInteger lookups = new AtomicInteger();
-        ColumnSelectionCompletion.extraCells(BlockPos.ORIGIN, new BlockPos(99, 99, 99), Set.of(), pos -> {
+        ColumnSelectionCompletion.extraCells(BlockPos.ZERO, new BlockPos(99, 99, 99), Set.of(), pos -> {
             lookups.incrementAndGet();
             return List.of();
         });

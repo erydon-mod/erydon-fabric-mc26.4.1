@@ -72,19 +72,25 @@ def legacy_resource_id(block_id: str) -> str:
 class SpiralStairUvSafetyTests(unittest.TestCase):
     def test_placement_uses_one_pivot_block_and_keeps_legacy_state_schema(self) -> None:
         source = BLOCK_SOURCE.read_text(encoding="utf-8")
-        self.assertIn('EnumProperty.of("part", Part.class)', source)
-        self.assertIn('BooleanProperty.of("cap")', source)
-        self.assertIn('.with(PART, Part.B)', source)
-        self.assertIn('.with(CAP, !isSpiralAnchor(above))', source)
-        self.assertIn('adjacentFacing.rotateYClockwise()', source)
-        self.assertIn('adjacentFacing.rotateYCounterclockwise()', source)
-        self.assertIn('!isSpiralAnchor(ClusterRecalcSafety.getBlockState(world, pos.up()))', source)
-        self.assertIn('sourcePos.equals(pos.up())', source)
-        self.assertIn('if (!state.get(CAP))', source)
+        self.assertIn('EnumProperty.create("part", Part.class)', source)
+        self.assertIn('BooleanProperty.create("cap")', source)
+        self.assertIn('.setValue(PART, Part.B)', source)
+        self.assertIn('.setValue(CAP, !isSpiralAnchor(above))', source)
+        self.assertIn('adjacentFacing.getClockWise()', source)
+        self.assertIn('adjacentFacing.getCounterClockWise()', source)
+        self.assertIn('!isSpiralAnchor(ClusterRecalcSafety.getBlockState(world, pos.above()))', source)
+        # 26.4.1 neighborChanged supplies an orientation, not a source position.
+        # Recompute from the cell above and publish only actual cap changes.
+        neighbor = source.split("void neighborChanged(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('state.getValue(PART) != Part.B', neighbor)
+        self.assertIn('boolean cap = !isSpiralAnchor(world.getBlockState(pos.above()))', neighbor)
+        self.assertIn('if (state.getValue(CAP) != cap)', neighbor)
+        self.assertIn('world.setBlock(pos, state.setValue(CAP, cap), Block.UPDATE_CLIENTS)', neighbor)
+        self.assertIn('if (!state.getValue(CAP))', source)
         self.assertIn('legacyHelperPositions(pos, layerFacing)', source)
         self.assertIn('REMOVING_LEGACY_LAYER.set(true)', source)
-        self.assertIn('Blocks.AIR.getDefaultState()', source)
-        self.assertNotIn('void onPlaced(', source)
+        self.assertIn('Blocks.AIR.defaultBlockState()', source)
+        self.assertNotIn('void setPlacedBy(', source)
         self.assertNotIn('syncCapForLayer', source)
         self.assertNotIn('getAllPartPositions', source)
 

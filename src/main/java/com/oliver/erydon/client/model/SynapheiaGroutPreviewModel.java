@@ -1,19 +1,15 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.client.model.SpiralStairCtmGeometry.Vertex;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,11 +17,11 @@ import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 /** Gives item icons and tools the same joint without requiring a precomposited sprite. */
-final class SynapheiaGroutPreviewModel extends ForwardingBakedModel {
+final class SynapheiaGroutPreviewModel extends ForwardingModel {
     private final SynapheiaManifest.Rule rule;
     private volatile Mesh itemMesh;
 
-    SynapheiaGroutPreviewModel(BakedModel wrapped, SynapheiaManifest.Rule rule) {
+    SynapheiaGroutPreviewModel(ErydonModel wrapped, SynapheiaManifest.Rule rule) {
         this.wrapped = wrapped;
         this.rule = rule;
     }
@@ -36,23 +32,23 @@ final class SynapheiaGroutPreviewModel extends ForwardingBakedModel {
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
-        return withGrout(wrapped.getQuads(state, face, random), rule);
+    public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
+        return withGrout(wrapped.getQuads(state, face, getRandom), rule);
     }
 
     @Override
-    public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
+    public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
         Mesh mesh = itemMesh;
         if (mesh == null) {
-            var renderer = RendererAccess.INSTANCE.getRenderer();
+            var renderer = Renderer.get();
             if (renderer == null) {
                 wrapped.emitItemQuads(stack, randomSupplier, context);
                 return;
             }
-            var builder = renderer.meshBuilder();
-            var emitter = builder.getEmitter();
-            Sprite stock = wrapped.getParticleSprite();
-            Sprite grout = rule.grout().sprite(stock.getContents().getWidth());
+            var builder = renderer.mutableMesh();
+            var emitter = builder.emitter();
+            TextureAtlasSprite stock = wrapped.getParticleIcon();
+            TextureAtlasSprite grout = rule.grout().sprite(stock.contents().width());
             context.pushTransform(quad -> {
                 Direction face = quad.nominalFace() == null ? quad.lightFace() : quad.nominalFace();
                 if (!forEachPiece(vertices(quad, stock), face, stock, grout,
@@ -67,35 +63,35 @@ final class SynapheiaGroutPreviewModel extends ForwardingBakedModel {
             } finally {
                 context.popTransform();
             }
-            mesh = builder.build();
+            mesh = builder.immutableCopy();
             itemMesh = mesh;
         }
         mesh.outputTo(context.getEmitter());
     }
 
-    static List<BakedQuad> withGrout(List<BakedQuad> source, SynapheiaManifest.Rule rule) {
+    static List<GeometryQuad> withGrout(List<GeometryQuad> source, SynapheiaManifest.Rule rule) {
         if (source.isEmpty() || rule == null) {
             return source;
         }
-        List<BakedQuad> result = new ArrayList<>(source.size() * 3);
-        for (BakedQuad quad : source) {
-            appendGrout(quad, rule.grout().sprite(quad.getSprite().getContents().getWidth()), result);
+        List<GeometryQuad> result = new ArrayList<>(source.size() * 3);
+        for (GeometryQuad quad : source) {
+            appendGrout(quad, rule.grout().sprite(quad.getSprite().contents().width()), result);
         }
         return List.copyOf(result);
     }
 
-    static void appendGrout(BakedQuad quad, Sprite grout, List<BakedQuad> output) {
-        if (!forEachPiece(vertices(quad), quad.getFace(), quad.getSprite(), grout,
+    static void appendGrout(GeometryQuad quad, TextureAtlasSprite grout, List<GeometryQuad> output) {
+        if (!forEachPiece(vertices(quad), quad.direction(), quad.getSprite(), grout,
                 (vertices, sprite) -> output.add(bake(quad, vertices, sprite)))) {
             output.add(quad);
         }
     }
 
-    private static boolean forEachPiece(List<Vertex> vertices, Direction face, Sprite stock, Sprite grout,
-                                        BiConsumer<List<Vertex>, Sprite> output) {
-        var pieces = previewPieces(vertices, face, stock.getContents().getWidth());
+    private static boolean forEachPiece(List<Vertex> vertices, Direction face, TextureAtlasSprite stock, TextureAtlasSprite grout,
+                                        BiConsumer<List<Vertex>, TextureAtlasSprite> output) {
+        var pieces = previewPieces(vertices, face, stock.contents().width());
         for (var piece : pieces) {
-            Sprite sprite = piece.grout() ? grout : stock;
+            TextureAtlasSprite sprite = piece.grout() ? grout : stock;
             var corners = piece.vertices();
             if (corners.size() == 4) {
                 output.accept(corners, sprite);
@@ -133,31 +129,31 @@ final class SynapheiaGroutPreviewModel extends ForwardingBakedModel {
                 || coordinate > 1.0F + SpiralStairCtmGeometry.CELL_SNAP_EPSILON;
     }
 
-    private static List<Vertex> vertices(MutableQuadView quad, Sprite sprite) {
+    private static List<Vertex> vertices(MutableQuadView quad, TextureAtlasSprite sprite) {
         List<Vertex> vertices = new ArrayList<>(4);
         for (int i = 0; i < 4; i++) {
             boolean normal = quad.hasNormal(i);
             vertices.add(new Vertex(quad.x(i), quad.y(i), quad.z(i), quad.color(i), quad.lightmap(i), normal,
                     normal ? quad.normalX(i) : 0, normal ? quad.normalY(i) : 0, normal ? quad.normalZ(i) : 0,
-                    normalized(quad.u(i), sprite.getMinU(), sprite.getMaxU()),
-                    normalized(quad.v(i), sprite.getMinV(), sprite.getMaxV())));
+                    normalized(quad.u(i), sprite.getU0(), sprite.getU1()),
+                    normalized(quad.v(i), sprite.getV0(), sprite.getV1())));
         }
         return vertices;
     }
 
-    private static List<Vertex> vertices(BakedQuad quad) {
-        Sprite sprite = quad.getSprite();
-        int[] data = quad.getVertexData();
+    private static List<Vertex> vertices(GeometryQuad quad) {
+        TextureAtlasSprite sprite = quad.getSprite();
+        int[] data = quad.getVertices();
         List<Vertex> vertices = new ArrayList<>(4);
         for (int i = 0; i < 4; i++) {
-            int offset = i * 8;
-            int normal = data[offset + 7];
+            int move = i * 8;
+            int normal = data[move + 7];
             vertices.add(new Vertex(
-                    value(data, offset), value(data, offset + 1), value(data, offset + 2),
-                    data[offset + 3], data[offset + 6], normal != 0,
+                    value(data, move), value(data, move + 1), value(data, move + 2),
+                    data[move + 3], data[move + 6], normal != 0,
                     (byte) normal / 127.0F, (byte) (normal >> 8) / 127.0F, (byte) (normal >> 16) / 127.0F,
-                    normalized(value(data, offset + 4), sprite.getMinU(), sprite.getMaxU()),
-                    normalized(value(data, offset + 5), sprite.getMinV(), sprite.getMaxV())));
+                    normalized(value(data, move + 4), sprite.getU0(), sprite.getU1()),
+                    normalized(value(data, move + 5), sprite.getV0(), sprite.getV1())));
         }
         return vertices;
     }
@@ -170,9 +166,9 @@ final class SynapheiaGroutPreviewModel extends ForwardingBakedModel {
         return SpiralStairCtmGeometry.clamp01((uv - min) / (max - min));
     }
 
-    private static void emit(QuadEmitter out, MutableQuadView source, List<Vertex> vertices, Sprite sprite) {
-        out.material(source.material());
-        out.colorIndex(source.colorIndex());
+    private static void emit(QuadEmitter out, MutableQuadView source, List<Vertex> vertices, TextureAtlasSprite sprite) {
+        RenderMaterial.read(source).apply(out);
+        out.tintIndex(source.tintIndex());
         out.tag(source.tag());
         out.cullFace(source.cullFace());
         out.nominalFace(source.nominalFace());
@@ -186,28 +182,28 @@ final class SynapheiaGroutPreviewModel extends ForwardingBakedModel {
                 out.normal(i, vertex.normalX(), vertex.normalY(), vertex.normalZ());
             }
         }
-        out.spriteBake(sprite, MutableQuadView.BAKE_NORMALIZED);
+        out.materialBake(new net.minecraft.client.resources.model.sprite.Material.Baked(sprite, false), MutableQuadView.BAKE_NORMALIZED);
         out.emit();
     }
 
-    private static BakedQuad bake(BakedQuad source, List<Vertex> vertices, Sprite sprite) {
+    private static GeometryQuad bake(GeometryQuad source, List<Vertex> vertices, TextureAtlasSprite sprite) {
         int[] data = new int[32];
         for (int i = 0; i < 4; i++) {
-            int offset = i * 8;
+            int move = i * 8;
             Vertex vertex = vertices.get(i);
-            data[offset] = Float.floatToRawIntBits(vertex.x());
-            data[offset + 1] = Float.floatToRawIntBits(vertex.y());
-            data[offset + 2] = Float.floatToRawIntBits(vertex.z());
-            data[offset + 3] = vertex.color();
-            data[offset + 4] = Float.floatToRawIntBits(sprite.getFrameU((vertex.sourceU() * 16.0F) / 16.0F));
-            data[offset + 5] = Float.floatToRawIntBits(sprite.getFrameV((vertex.sourceV() * 16.0F) / 16.0F));
-            data[offset + 6] = vertex.lightmap();
+            data[move] = Float.floatToRawIntBits(vertex.x());
+            data[move + 1] = Float.floatToRawIntBits(vertex.y());
+            data[move + 2] = Float.floatToRawIntBits(vertex.z());
+            data[move + 3] = vertex.color();
+            data[move + 4] = Float.floatToRawIntBits(sprite.getU((vertex.sourceU() * 16.0F) / 16.0F));
+            data[move + 5] = Float.floatToRawIntBits(sprite.getV((vertex.sourceV() * 16.0F) / 16.0F));
+            data[move + 6] = vertex.lightmap();
             if (vertex.hasNormal()) {
-                data[offset + 7] = normalByte(vertex.normalX())
+                data[move + 7] = normalByte(vertex.normalX())
                         | (normalByte(vertex.normalY()) << 8) | (normalByte(vertex.normalZ()) << 16);
             }
         }
-        return new BakedQuad(data, source.getColorIndex(), source.getFace(), sprite, source.hasShade());
+        return new GeometryQuad(data, source.getTintIndex(), source.direction(), sprite, source.isShade());
     }
 
     private static int normalByte(float normal) {

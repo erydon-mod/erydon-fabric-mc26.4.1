@@ -4,14 +4,14 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.block.BlockState;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.util.shape.ArrayVoxelShape;
-import net.minecraft.util.shape.BitSetVoxelSet;
-import net.minecraft.util.shape.VoxelSet;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.ArrayVoxelShape;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.DiscreteVoxelShape;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,10 +33,10 @@ final class CorniceInteractionShapes {
         if (shape instanceof RasterShape raster) return raster.estimatedBytes;
         if (shape instanceof CorniceAssemblyBlock.CombinedShape combined) return combined.estimatedBytes;
         if (shape.isEmpty()) return 128;
-        Box bounds = shape.getBoundingBox();
+        AABB bounds = shape.bounds();
         double cells = (Math.ceil((bounds.maxX - bounds.minX) * 32) + 2) * (Math.ceil((bounds.maxY - bounds.minY) * 32) + 2)
                 * (Math.ceil((bounds.maxZ - bounds.minZ) * 32) + 2);
-        return (int) Math.min(Integer.MAX_VALUE, 512 + cells / 8 + 80L * shape.getBoundingBoxes().size());
+        return (int) Math.min(Integer.MAX_VALUE, 512 + cells / 8 + 80L * shape.toAabbs().size());
     }
 
     /** Rolled mouldings and rotated ornaments use their actual authored element envelopes. */
@@ -209,8 +209,8 @@ final class CorniceInteractionShapes {
                 minZ = Math.min(minZ, floor(point.z())); maxZ = Math.max(maxZ, ceil(point.z()));
             }
         }
-        if (prisms.isEmpty()) return VoxelShapes.empty();
-        BitSetVoxelSet cells = new BitSetVoxelSet(maxX - minX, maxY - minY, maxZ - minZ);
+        if (prisms.isEmpty()) return Shapes.empty();
+        BitSetDiscreteVoxelShape cells = new BitSetDiscreteVoxelShape(maxX - minX, maxY - minY, maxZ - minZ);
         for (Prism prism : prisms) {
             int first = prism.polygon.stream().mapToInt(point -> floor(point.z())).min().orElseThrow();
             int last = prism.polygon.stream().mapToInt(point -> ceil(point.z())).max().orElseThrow();
@@ -221,7 +221,7 @@ final class CorniceInteractionShapes {
                 double high = strip.stream().mapToDouble(CorniceRun.Point::x).max().orElseThrow();
                 if (high - low <= .000001) continue;
                 for (int x = floor(low); x < ceil(high); x++) for (int y = prism.lowY; y < prism.highY; y++)
-                    cells.set(x - minX, y - minY, row - minZ);
+                    cells.fill(x - minX, y - minY, row - minZ);
             }
         }
         // Fill one small uniform grid instead of repeatedly unioning and
@@ -239,15 +239,15 @@ final class CorniceInteractionShapes {
     }
     private static final class RasterShape extends ArrayVoxelShape {
         private final int estimatedBytes;
-        private final List<Box> outlineBoxes;
-        private RasterShape(VoxelSet cells, double[] x, double[] y, double[] z) {
+        private final List<AABB> outlineBoxes;
+        private RasterShape(DiscreteVoxelShape cells, double[] x, double[] y, double[] z) {
             super(cells, x, y, z);
-            outlineBoxes = List.copyOf(super.getBoundingBoxes());
+            outlineBoxes = List.copyOf(super.toAabbs());
             estimatedBytes = 512 + 8 * (x.length + y.length + z.length)
                     + ((x.length - 1) * (y.length - 1) * (z.length - 1) + 7) / 8
                     + 80 * outlineBoxes.size();
         }
-        @Override public List<Box> getBoundingBoxes() { return outlineBoxes; }
+        @Override public List<AABB> toAabbs() { return outlineBoxes; }
     }
 
     private static List<CorniceRun.Point> clip(List<CorniceRun.Point> polygon, double boundary, boolean greater) {

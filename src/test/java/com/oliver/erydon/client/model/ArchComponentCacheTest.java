@@ -2,14 +2,11 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.ArchRomanesqueBlock;
 import com.oliver.erydon.block.WideArchLayout;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -22,7 +19,7 @@ class ArchComponentCacheTest {
     void childrenResolveOnceWhileRandomDrivenQuadsRemainDelegated() {
         AtomicInteger resolutions = new AtomicInteger();
         AtomicInteger calls = new AtomicInteger();
-        BakedModel model = model(calls);
+        ErydonModel model = model(calls);
         var cache = new ArchRomanesqueBakedModel.ChildModels("aganite_arch_romanesque", id -> {
             resolutions.incrementAndGet();
             return model;
@@ -36,15 +33,15 @@ class ArchComponentCacheTest {
             assertSame(model, cache.get("non_column_corner_large_lower"));
         }
         assertEquals(29, resolutions.get());
-        cache.get("corner_medium").getQuads(null, null, Random.create(1));
-        cache.get("corner_medium").getQuads(null, null, Random.create(2));
+        cache.get("corner_medium").getQuads(null, null, RandomSource.create(1));
+        cache.get("corner_medium").getQuads(null, null, RandomSource.create(2));
         assertEquals(2, calls.get());
     }
 
     @Test
     void replacementCacheResolvesTheNewResourceGeneration() {
-        BakedModel old = model(new AtomicInteger());
-        BakedModel replacement = model(new AtomicInteger());
+        ErydonModel old = model(new AtomicInteger());
+        ErydonModel replacement = model(new AtomicInteger());
         var before = new ArchRomanesqueBakedModel.ChildModels("aganite_arch_romanesque", id -> old);
         var after = new ArchRomanesqueBakedModel.ChildModels("aganite_arch_romanesque", id -> replacement);
         assertSame(old, before.get("top_large"));
@@ -149,19 +146,19 @@ class ArchComponentCacheTest {
                         .stream().map(WideArchLayout.Component::arrangement).toList());
     }
 
-    private static BakedModel model(AtomicInteger calls) {
-        return new BakedModel() {
-            @Override public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    private static ErydonModel model(AtomicInteger calls) {
+        return new ErydonModel() {
+            @Override public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
                 calls.incrementAndGet();
                 return List.of();
             }
             @Override public boolean useAmbientOcclusion() { return false; }
-            @Override public boolean hasDepth() { return false; }
-            @Override public boolean isSideLit() { return false; }
-            @Override public boolean isBuiltin() { return false; }
-            @Override public Sprite getParticleSprite() { return null; }
-            @Override public ModelTransformation getTransformation() { return null; }
-            @Override public ModelOverrideList getOverrides() { return null; }
+            @Override public boolean isGui3d() { return false; }
+            @Override public boolean usesBlockLight() { return false; }
+            @Override public boolean isCustomRenderer() { return false; }
+            @Override public TextureAtlasSprite getParticleIcon() { return null; }
+            @Override public ItemTransforms getTransform() { return null; }
+            @Override public ItemOverrides getOverrides() { return null; }
         };
     }
 }

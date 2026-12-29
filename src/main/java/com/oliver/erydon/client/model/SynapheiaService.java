@@ -2,11 +2,11 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -23,7 +23,7 @@ final class SynapheiaService {
     private static final AtomicLong NEXT_GENERATION = new AtomicLong();
     private static final boolean SPRITE_HANDLES_ENABLED =
             Boolean.parseBoolean(System.getProperty("erydon.perf.sprite_handles", "true"));
-    private static final Map<SpriteKey, List<Sprite>> SPRITES = new ConcurrentHashMap<>();
+    private static final Map<SpriteKey, List<TextureAtlasSprite>> SPRITES = new ConcurrentHashMap<>();
     private static volatile Snapshot current = Snapshot.empty();
 
     private SynapheiaService() {
@@ -40,7 +40,7 @@ final class SynapheiaService {
                         && rule.method() == SynapheiaManifest.Method.REPEAT
                         && rule.resourceId().getPath().endsWith("_diaphanes_base.properties")) continue;
                 mutable.computeIfAbsent(block, ignored -> new LinkedHashSet<>()).add(rule);
-                Identifier canonical = Identifier.of(block.getNamespace(),
+                Identifier canonical = Identifier.fromNamespaceAndPath(block.getNamespace(),
                         ErydonIdMigration.canonicalPath(block.getPath()));
                 if (!canonical.equals(block)) {
                     mutable.computeIfAbsent(canonical, ignored -> new LinkedHashSet<>()).add(rule);
@@ -59,9 +59,9 @@ final class SynapheiaService {
             plansByBlock.put(block, SynapheiaBlockPlan.create(block, compiled));
         });
 
-        ReloadSpriteHandles<SynapheiaManifest.Rule, List<Sprite>> spriteHandles = null;
+        ReloadSpriteHandles<SynapheiaManifest.Rule, List<TextureAtlasSprite>> spriteHandles = null;
         if (SPRITE_HANDLES_ENABLED) {
-            var builder = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<Sprite>>();
+            var builder = new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule, List<TextureAtlasSprite>>();
             for (SynapheiaManifest.Rule rule : prepared.rules()) {
                 List<Identifier> tiles = rule.tiles();
                 builder.bind(rule, tiles, () -> resolveSprites(tiles, rule.resourceId()));
@@ -104,7 +104,7 @@ final class SynapheiaService {
         rulesByBlock.forEach((block, layerRules) -> {
             String path = block.getPath();
             if (!Erydon.MOD_ID.equals(block.getNamespace()) || !ErydonSlopeModelClassifier.isVerticalLayerPath(path)) return;
-            Identifier original = Identifier.of(block.getNamespace(), path.replace("_slope_vertical_layer", "_slope_vertical"));
+            Identifier original = Identifier.fromNamespaceAndPath(block.getNamespace(), path.replace("_slope_vertical_layer", "_slope_vertical"));
             List<SynapheiaManifest.Rule> originalRules = rulesByBlock.getOrDefault(original, List.of());
             for (SynapheiaManifest.Rule layer : layerRules) {
                 if (layer.method() != SynapheiaManifest.Method.OVERLAY_CTM
@@ -128,7 +128,7 @@ final class SynapheiaService {
                 && first.tiles().equals(second.tiles());
     }
 
-    static List<Sprite> sprites(Snapshot snapshot, SynapheiaManifest.Rule rule) {
+    static List<TextureAtlasSprite> sprites(Snapshot snapshot, SynapheiaManifest.Rule rule) {
         if (snapshot.generation() != current.generation() || !snapshot.active()) {
             return null;
         }
@@ -139,11 +139,11 @@ final class SynapheiaService {
         return SPRITES.computeIfAbsent(key, ignored -> resolveSprites(key.tiles(), rule.resourceId()));
     }
 
-    private static List<Sprite> resolveSprites(List<Identifier> tiles, Identifier ruleId) {
-        var atlas = MinecraftClient.getInstance().getSpriteAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE);
-        List<Sprite> result = tiles.stream().map(atlas).toList();
+    private static List<TextureAtlasSprite> resolveSprites(List<Identifier> tiles, Identifier ruleId) {
+        var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS);
+        List<TextureAtlasSprite> result = tiles.stream().map(atlas::getSprite).toList();
         for (int index = 0; index < result.size(); index++) {
-            Identifier actual = result.get(index).getContents().getId();
+            Identifier actual = result.get(index).contents().name();
             if (!tiles.get(index).equals(actual)) {
                 throw new IllegalStateException("Synapheia sprite " + tiles.get(index)
                         + " is missing from the block atlas for rule " + ruleId + ".");
@@ -202,11 +202,11 @@ final class SynapheiaService {
                     int repeatRuleCount,
                     int overlayRuleCount,
                     String sourcePacks,
-                    ReloadSpriteHandles<SynapheiaManifest.Rule, List<Sprite>> spriteHandles,
+                    ReloadSpriteHandles<SynapheiaManifest.Rule, List<TextureAtlasSprite>> spriteHandles,
                     Map<SynapheiaManifest.Rule, Set<Identifier>> overlayConnections) {
         Snapshot(long generation, Map<Identifier, List<SynapheiaManifest.Rule>> rulesByBlock,
                  Map<Identifier, SynapheiaBlockPlan> plansByBlock, int repeatRuleCount, int overlayRuleCount,
-                 String sourcePacks, ReloadSpriteHandles<SynapheiaManifest.Rule, List<Sprite>> spriteHandles) {
+                 String sourcePacks, ReloadSpriteHandles<SynapheiaManifest.Rule, List<TextureAtlasSprite>> spriteHandles) {
             this(generation, rulesByBlock, plansByBlock, repeatRuleCount, overlayRuleCount, sourcePacks, spriteHandles, Map.of());
         }
 

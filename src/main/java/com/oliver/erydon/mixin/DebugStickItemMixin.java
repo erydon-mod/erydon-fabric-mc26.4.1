@@ -20,18 +20,18 @@ import com.oliver.erydon.block.WindowArchBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
 import com.oliver.erydon.block.WindowGothicBlock;
 import com.oliver.erydon.compat.daedalon.CapitalDebugControls;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.DebugStickItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.WorldAccess;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DebugStickItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -45,17 +45,17 @@ import java.util.List;
 // The later-applied lower-priority HEAD injection runs before the older companion's handler.
 @Mixin(value=DebugStickItem.class,priority=900)
 public abstract class DebugStickItemMixin {
-    @Inject(method="use",at=@At("HEAD"),cancellable=true)
-    private void erydon$companionCapitalControls(PlayerEntity player,BlockState state,WorldAccess world,
+    @Inject(method="handleInteraction",at=@At("HEAD"),cancellable=true)
+    private void erydon$companionCapitalControls(net.minecraft.server.level.ServerPlayer player,BlockState state,LevelAccessor world,
             BlockPos pos,boolean update,ItemStack stack,CallbackInfoReturnable<Boolean> callback) {
-        if (state.getBlock() instanceof EktabronBlock && world instanceof World mutableWorld) {
+        if (state.getBlock() instanceof EktabronBlock && world instanceof Level mutableWorld) {
             callback.setReturnValue(EktabronDebugControls.use(player, state, mutableWorld, pos, update, stack));
-        } else if (state.getBlock() instanceof CorniceAssemblyBlock && world instanceof World mutableWorld) {
+        } else if (state.getBlock() instanceof CorniceAssemblyBlock && world instanceof Level mutableWorld) {
             callback.setReturnValue(CorniceAssemblyDebugControls.use(player, mutableWorld, pos, update, stack));
         } else if(CapitalDebugControls.handles(state)) callback.setReturnValue(
                 CapitalDebugControls.use(player,state,world,pos,update,stack));
         else if (update && state.getBlock() instanceof ColumnBlock column && ColumnComponents.turnsTogether(state)
-                && player.isCreativeLevelTwoOp()) {
+                && player.canUseGameMasterBlocks()) {
             {
                 String name = com.oliver.erydon.util.BlockStateTagHelper.debugProperty(stack, column);
                 if (name.equals(ColumnBlock.CAPITAL_ORIENTATION.getName()) || name.equals(ColumnBlock.BASE_ORIENTATION.getName())) {
@@ -63,20 +63,20 @@ public abstract class DebugStickItemMixin {
                     callback.setReturnValue(true);
                 }
             }
-        } else if (update && player.isCreativeLevelTwoOp() && state.getBlock() instanceof ArchRomanesqueBlock arch
-                && world instanceof World mutableWorld) {
+        } else if (update && player.canUseGameMasterBlocks() && state.getBlock() instanceof ArchRomanesqueBlock arch
+                && world instanceof Level mutableWorld) {
             if (ArchRomanesqueBlock.WIDTH.getName().equals(com.oliver.erydon.util.BlockStateTagHelper.debugProperty(stack, arch))) {
-                int width = arch.cycleDebugWidth(mutableWorld, pos, player.shouldCancelInteraction());
-                player.sendMessage(Text.translatable("item.minecraft.debug_stick.update", "width", Integer.toString(width)), true);
+                int width = arch.cycleDebugWidth(mutableWorld, pos, player.isSecondaryUseActive());
+                player.sendOverlayMessage(Component.translatable("item.minecraft.debug_stick.update", "width", Integer.toString(width)));
                 callback.setReturnValue(true);
             }
         }
     }
 
-    @Redirect(method = "use", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/state/StateManager;getProperties()Ljava/util/Collection;"))
-    private Collection<Property<?>> erydon$visibleProperties(StateManager<?, ?> manager,
-            PlayerEntity player, BlockState state, WorldAccess world, BlockPos pos, boolean update, ItemStack stack) {
+    @Redirect(method = "handleInteraction", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/block/state/StateDefinition;getProperties()Ljava/util/Collection;"))
+    private Collection<Property<?>> erydon$visibleProperties(StateDefinition<?, ?> manager,
+            net.minecraft.server.level.ServerPlayer player, BlockState state, LevelAccessor world, BlockPos pos, boolean update, ItemStack stack) {
         Block block = state.getBlock();
         List<Property<?>> visible = manager.getProperties().stream()
                 .filter(property -> !erydon$isHidden(block, property))
@@ -91,26 +91,26 @@ public abstract class DebugStickItemMixin {
         return visible;
     }
 
-    @Redirect(method = "use", at = @At(value = "INVOKE",
+    @Redirect(method = "handleInteraction", at = @At(value = "INVOKE",
             target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"))
     private Object erydon$visibleSelectedProperty(java.util.Map<?, ?> properties, Object key,
-            PlayerEntity player, BlockState state, WorldAccess world, BlockPos pos, boolean update, ItemStack stack) {
+            net.minecraft.server.level.ServerPlayer player, BlockState state, LevelAccessor world, BlockPos pos, boolean update, ItemStack stack) {
         Property<?> selected = (Property<?>) properties.get(key);
         // Vanilla cycles by identity. Resolve stale selections by name before cycling.
-        Property<?> property = selected == null ? null : state.getBlock().getStateManager().getProperty(selected.getName());
+        Property<?> property = selected == null ? null : state.getBlock().getStateDefinition().getProperty(selected.getName());
         return property != null && erydon$isHidden(state.getBlock(), property) ? null : property;
     }
 
-    @org.spongepowered.asm.mixin.injection.ModifyArg(method = "use", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/WorldAccess;setBlockState(Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/block/BlockState;I)Z"), index = 2)
+    @org.spongepowered.asm.mixin.injection.ModifyArg(method = "handleInteraction", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/LevelAccessor;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"), index = 2)
     private int erydon$pilasterUpdateFlags(BlockPos pos, BlockState edited, int flags) {
         return edited.getBlock() instanceof com.oliver.erydon.block.CircularPilasterBlock
-                ? (flags & ~Block.FORCE_STATE) | Block.NOTIFY_ALL : flags;
+                ? (flags & ~Block.UPDATE_KNOWN_SHAPE) | Block.UPDATE_ALL : flags;
     }
 
     private static boolean erydon$isHidden(Block block, Property<?> property) {
         if (block instanceof ColumnBlock && property == ColumnBlock.BASE_ORIENTATION
-                && ColumnComponents.turnsTogether(block.getDefaultState())) return true;
+                && ColumnComponents.turnsTogether(block.defaultBlockState())) return true;
         if (block instanceof EktabronBlock) return true;
         if (block instanceof CeilingBlock) return property == CeilingBlock.UNUSED;
         if (block instanceof ArchRomanesqueBlock) {

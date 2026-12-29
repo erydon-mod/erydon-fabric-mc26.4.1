@@ -777,22 +777,22 @@
                                       },
                          "faces":  {
                                        "north":  {
-                                                                                                          "texture":  "#stone"
+                                                                                                          "uv":  [0, 1.48633, 0.5, 2.98633], "texture":  "#stone"
                                                  },
                                        "east":  {
                                                                                                         "texture":  "#stone"
                                                 },
                                        "south":  {
-                                                                                                          "texture":  "#stone"
+                                                                                                          "uv":  [15.5, 1.48633, 16, 2.98633], "texture":  "#stone"
                                                  },
                                        "west":  {
                                                                                                         "texture":  "#stone"
                                                 },
                                        "up":  {
-                                                                                                    "texture":  "#stone"
+                                                                                                    "uv":  [15.5, 3.001, 16, 3.8], "texture":  "#stone"
                                               },
                                        "down":  {
-                                                                                                        "texture":  "#stone"
+                                                                                                        "uv":  [15.5, 12.2, 16, 12.999], "texture":  "#stone"
                                                 }
                                    }
                      },
@@ -1392,22 +1392,22 @@
                                       },
                          "faces":  {
                                        "north":  {
-                                                                                                          "texture":  "#stone"
+                                                                                                          "uv":  [0, 5.01367, 0.5, 6.51367], "texture":  "#stone"
                                                  },
                                        "east":  {
                                                                                                         "texture":  "#stone"
                                                 },
                                        "south":  {
-                                                                                                          "texture":  "#stone"
+                                                                                                          "uv":  [15.5, 5.01367, 16, 6.51367], "texture":  "#stone"
                                                  },
                                        "west":  {
                                                                                                         "texture":  "#stone"
                                                 },
                                        "up":  {
-                                                                                                    "texture":  "#stone"
+                                                                                                    "uv":  [15.5, 3, 16, 3.8], "texture":  "#stone"
                                               },
                                        "down":  {
-                                                                                                        "texture":  "#stone"
+                                                                                                        "uv":  [15.5, 12.2, 16, 13], "texture":  "#stone"
                                                 }
                                    }
                      }

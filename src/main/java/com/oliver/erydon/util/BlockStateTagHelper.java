@@ -1,39 +1,39 @@
 package com.oliver.erydon.util;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.BlockStateComponent;
-import net.minecraft.component.type.DebugStickStateComponent;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.state.property.Property;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.BlockItemStateProperties;
+import net.minecraft.world.item.component.DebugStickState;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.block.state.properties.Property;
 
 public final class BlockStateTagHelper {
     private BlockStateTagHelper() {}
 
     public static boolean hasBlockStateTag(ItemStack stack) {
-        return stack.getItem() instanceof BlockItem && stack.contains(DataComponentTypes.BLOCK_STATE);
+        return stack.getItem() instanceof BlockItem && stack.has(DataComponents.BLOCK_STATE);
     }
 
     public static BlockState applyBlockStateTag(BlockState state, ItemStack stack) {
-        return hasBlockStateTag(stack) ? stack.get(DataComponentTypes.BLOCK_STATE).applyToState(state) : state;
+        return hasBlockStateTag(stack) ? stack.get(DataComponents.BLOCK_STATE).apply(state) : state;
     }
 
-    public static NbtCompound customData(ItemStack stack) {
-        return stack.getOrDefault(DataComponentTypes.CUSTOM_DATA, NbtComponent.DEFAULT).copyNbt();
+    public static CompoundTag customData(ItemStack stack) {
+        return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
     }
 
     public static String debugProperty(ItemStack stack, Block block) {
-        Property<?> property = stack.getOrDefault(DataComponentTypes.DEBUG_STICK_STATE,
-                DebugStickStateComponent.DEFAULT).properties().get(block.getRegistryEntry());
+        Property<?> property = stack.getOrDefault(DataComponents.DEBUG_STICK_STATE,
+                DebugStickState.EMPTY).properties().get(block.builtInRegistryHolder());
         return property == null ? "" : property.getName();
     }
 
     public static void selectProperty(ItemStack stack, Block block, Property<?> property) {
-        stack.apply(DataComponentTypes.DEBUG_STICK_STATE, DebugStickStateComponent.DEFAULT,
-                selection -> selection.with(block.getRegistryEntry(), property));
+        stack.update(DataComponents.DEBUG_STICK_STATE, DebugStickState.EMPTY,
+                selection -> selection.withProperty(block.builtInRegistryHolder(), property));
     }
 }

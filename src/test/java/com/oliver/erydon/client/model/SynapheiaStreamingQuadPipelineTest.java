@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -73,13 +73,13 @@ class SynapheiaStreamingQuadPipelineTest {
     private static SynapheiaManifest.Rule rule(String name,
                                                 SynapheiaManifest.Method method,
                                                 int tileCount) {
-        Identifier block = Identifier.of("erydon", "aganite_block");
+        Identifier block = Identifier.fromNamespaceAndPath("erydon", "aganite_block");
         List<Identifier> tiles = IntStream.range(0, tileCount)
-                .mapToObj(index -> Identifier.of(
+                .mapToObj(index -> Identifier.fromNamespaceAndPath(
                         "minecraft", "optifine/ctm/" + name + "/" + index))
                 .toList();
         return new SynapheiaManifest.Rule(
-                Identifier.of("minecraft", "synapheia/erydon/" + name + "/rule.properties"),
+                Identifier.fromNamespaceAndPath("minecraft", "synapheia/erydon/" + name + "/rule.properties"),
                 "test", method, tiles, Set.of(Direction.values()), Set.of(block),
                 Set.of(), true, 10);
     }

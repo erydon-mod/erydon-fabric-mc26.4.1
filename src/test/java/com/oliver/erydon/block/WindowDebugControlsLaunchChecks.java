@@ -1,24 +1,25 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.oliver.erydon.util.BlockStateTagHelper;
 
 import com.mojang.authlib.GameProfile;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.DebugStickItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DebugStickItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
@@ -29,85 +30,85 @@ public final class WindowDebugControlsLaunchChecks {
     private WindowDebugControlsLaunchChecks() { }
 
     public static void run(WindowFrenchGeorgianBlock french) throws Exception {
-        var arch = Registry.register(Registries.BLOCK, Identifier.of("erydon", "window_debug_probe_arch"),
-                new WindowArchBlock(Block.Settings.copy(Blocks.STONE)));
+        var arch = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon", "window_debug_probe_arch"),
+                new WindowArchBlock(FixtureProperties.copy(Blocks.STONE)));
         Map<BlockPos, BlockState> states = new HashMap<>();
-        WorldAccess world = (WorldAccess) Proxy.newProxyInstance(WorldAccess.class.getClassLoader(),
-                new Class<?>[]{WorldAccess.class}, (proxy, method, args) -> switch (method.getName()) {
+        LevelAccessor world = (LevelAccessor) Proxy.newProxyInstance(LevelAccessor.class.getClassLoader(),
+                new Class<?>[]{LevelAccessor.class}, (proxy, method, args) -> switch (method.getName()) {
                     case "getBlockState" -> states.get(args[0]);
-                    case "setBlockState" -> { states.put((BlockPos) args[0], (BlockState) args[1]); yield true; }
+                    case "setBlock" -> { states.put((BlockPos) args[0], (BlockState) args[1]); yield true; }
                     default -> throw new AssertionError("Unexpected debug-stick world call " + method.getName());
                 });
         var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
         Player player = (Player) ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(Player.class);
-        var use = DebugStickItem.class.getDeclaredMethod("use", PlayerEntity.class, BlockState.class,
-                WorldAccess.class, BlockPos.class, boolean.class, ItemStack.class);
+        var use = DebugStickItem.class.getDeclaredMethod("handleInteraction", net.minecraft.server.level.ServerPlayer.class, BlockState.class,
+                LevelAccessor.class, BlockPos.class, boolean.class, ItemStack.class);
         use.setAccessible(true);
         for (Block block : new Block[]{french, arch}) {
-            String id = Registries.BLOCK.getId(block).toString();
+            String id = BuiltInRegistries.BLOCK.getKey(block).toString();
             String[] remembered = block == french ? new String[]{"", "piece", "sill", "hinge", "corner"}
                     : new String[]{"", "piece", "sill"};
             for (String stale : remembered) {
-                states.put(BlockPos.ORIGIN, block.getDefaultState());
-                ItemStack stick = Items.DEBUG_STICK.getDefaultStack();
+                states.put(BlockPos.ZERO, block.defaultBlockState());
+                ItemStack stick = Items.DEBUG_STICK.getDefaultInstance();
                 if (!stale.isEmpty()) {
-                    var property = block.getStateManager().getProperty(stale);
+                    var property = block.getStateDefinition().getProperty(stale);
                     // Retired names cannot be decoded into a typed property, so simulate a stale selection.
                     BlockStateTagHelper.selectProperty(stick, block,
-                            property != null ? property : net.minecraft.state.property.BooleanProperty.of(stale));
+                            property != null ? property : net.minecraft.world.level.block.state.properties.BooleanProperty.create(stale));
                 }
-                use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ORIGIN), world, BlockPos.ORIGIN, false, stick);
+                use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ZERO), world, BlockPos.ZERO, false, stick);
                 require(BlockStateTagHelper.debugProperty(stick, block).equals("glass"),
                         "Glass was not the first visible window control");
-                use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ORIGIN), world, BlockPos.ORIGIN, true, stick);
-                require(states.get(BlockPos.ORIGIN).get(WindowArchBlock.GLASS) == WindowArchBlock.Glass.TWO_WAY,
+                use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ZERO), world, BlockPos.ZERO, true, stick);
+                require(states.get(BlockPos.ZERO).getValue(WindowArchBlock.GLASS) == WindowArchBlock.Glass.TWO_WAY,
                         "First window control did not enable two-way glass");
-                BlockState beforeFlip = states.get(BlockPos.ORIGIN);
-                use.invoke(Items.DEBUG_STICK, player, beforeFlip, world, BlockPos.ORIGIN, true, stick);
-                require(states.get(BlockPos.ORIGIN) == beforeFlip.with(WindowArchBlock.GLASS, WindowArchBlock.Glass.TWO_WAY_REVERSED),
+                BlockState beforeFlip = states.get(BlockPos.ZERO);
+                use.invoke(Items.DEBUG_STICK, player, beforeFlip, world, BlockPos.ZERO, true, stick);
+                require(states.get(BlockPos.ZERO) == beforeFlip.setValue(WindowArchBlock.GLASS, WindowArchBlock.Glass.TWO_WAY_REVERSED),
                         "Changing the coated side must leave all other settings intact");
-                use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ORIGIN), world, BlockPos.ORIGIN, true, stick);
-                require(states.get(BlockPos.ORIGIN) == beforeFlip.with(WindowArchBlock.GLASS, WindowArchBlock.Glass.NORMAL),
+                use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ZERO), world, BlockPos.ZERO, true, stick);
+                require(states.get(BlockPos.ZERO) == beforeFlip.setValue(WindowArchBlock.GLASS, WindowArchBlock.Glass.NORMAL),
                         "The third glass change must restore clear glass");
                 if (block == french) {
-                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ORIGIN), world, BlockPos.ORIGIN, false, stick);
+                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ZERO), world, BlockPos.ZERO, false, stick);
                     require(BlockStateTagHelper.debugProperty(stick, block).equals("sill_side"),
                             "Sill side did not follow the glass control");
-                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ORIGIN), world, BlockPos.ORIGIN, true, stick);
-                    require(states.get(BlockPos.ORIGIN).get(WindowFrenchGeorgianBlock.SILL_SIDE)
+                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ZERO), world, BlockPos.ZERO, true, stick);
+                    require(states.get(BlockPos.ZERO).getValue(WindowFrenchGeorgianBlock.SILL_SIDE)
                                     == WindowFrenchGeorgianBlock.SillSide.INWARD,
                             "The sill control did not select inward");
-                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ORIGIN), world, BlockPos.ORIGIN, true, stick);
-                    require(states.get(BlockPos.ORIGIN).get(WindowFrenchGeorgianBlock.SILL_SIDE)
+                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ZERO), world, BlockPos.ZERO, true, stick);
+                    require(states.get(BlockPos.ZERO).getValue(WindowFrenchGeorgianBlock.SILL_SIDE)
                                     == WindowFrenchGeorgianBlock.SillSide.NONE,
                             "The existing sill-side control did not reach none after inward");
                 } else {
-                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ORIGIN), world, BlockPos.ORIGIN, false, stick);
+                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ZERO), world, BlockPos.ZERO, false, stick);
                     require(BlockStateTagHelper.debugProperty(stick, block).equals("sill_enabled"),
                             "Arch sill visibility did not follow the glass control");
-                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ORIGIN), world, BlockPos.ORIGIN, true, stick);
-                    require(!states.get(BlockPos.ORIGIN).get(WindowArchBlock.SILL_ENABLED),
+                    use.invoke(Items.DEBUG_STICK, player, states.get(BlockPos.ZERO), world, BlockPos.ZERO, true, stick);
+                    require(!states.get(BlockPos.ZERO).getValue(WindowArchBlock.SILL_ENABLED),
                             "Arch sill control did not disable the sill");
                 }
             }
         }
-        ItemStack ordinaryStick = Items.DEBUG_STICK.getDefaultStack();
-        BlockState ordinary = Blocks.OAK_STAIRS.getDefaultState();
-        states.put(BlockPos.ORIGIN, ordinary);
-        use.invoke(Items.DEBUG_STICK, player, ordinary, world, BlockPos.ORIGIN, false, ordinaryStick);
+        ItemStack ordinaryStick = Items.DEBUG_STICK.getDefaultInstance();
+        BlockState ordinary = Blocks.OAK_STAIRS.defaultBlockState();
+        states.put(BlockPos.ZERO, ordinary);
+        use.invoke(Items.DEBUG_STICK, player, ordinary, world, BlockPos.ZERO, false, ordinaryStick);
         require(BlockStateTagHelper.debugProperty(ordinaryStick, ordinary.getBlock())
-                        .equals(ordinary.getBlock().getStateManager().getProperties().iterator().next().getName()),
+                        .equals(ordinary.getBlock().getStateDefinition().getProperties().iterator().next().getName()),
                 "An unrelated block's debug controls changed");
         System.out.println("ERYDON_WINDOW_DEBUG_CONTROLS_OK glass=first sillControls=second noSill=bothWindows staleInternal=reset unrelated=preserved");
     }
 
     private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }
-    private static final class Player extends ServerPlayerEntity {
-        private Player(MinecraftServer server, ServerWorld world, GameProfile profile) { super(server, world, profile, net.minecraft.network.packet.c2s.common.SyncedClientOptions.createDefault()); }
-        @Override public boolean isCreativeLevelTwoOp() { return true; }
-        @Override public boolean shouldCancelInteraction() { return false; }
-        @Override public void sendMessage(Text message, boolean overlay) { }
-        @Override public void sendMessageToClient(Text message, boolean overlay) { }
+    private static final class Player extends ServerPlayer {
+        private Player(MinecraftServer server, ServerLevel world, GameProfile profile) { super(server, world, profile, net.minecraft.server.level.ClientInformation.createDefault()); }
+        @Override public boolean canUseGameMasterBlocks() { return true; }
+        @Override public boolean isSecondaryUseActive() { return false; }
+        @Override public void sendOverlayMessage(Component message) { }
+        @Override public void sendSystemMessage(Component message, boolean overlay) { }
     }
 }

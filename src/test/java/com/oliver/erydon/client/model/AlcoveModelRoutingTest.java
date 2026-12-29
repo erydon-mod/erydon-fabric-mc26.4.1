@@ -3,7 +3,7 @@ package com.oliver.erydon.client.model;
 import com.google.gson.JsonParser;
 import com.oliver.erydon.util.ErydonIdNaming;
 import com.oliver.erydon.block.AlcoveBlock;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -51,7 +51,7 @@ class AlcoveModelRoutingTest {
                 Object component = from.invoke(null, id);
                 assertNotNull(component, id.toString());
                 assertEquals("alcove_georgian/" + suffix, modelKey.get(component));
-                assertEquals(Identifier.of("erydon", "block/" + materialFinish + "_block" + (aged ? "_aged" : "")),
+                assertEquals(Identifier.fromNamespaceAndPath("erydon", "block/" + materialFinish + "_block" + (aged ? "_aged" : "")),
                         textureId.get(component), id.toString());
             }
         }
@@ -168,7 +168,7 @@ class AlcoveModelRoutingTest {
                 Object component = from.invoke(null, id);
                 assertNotNull(component, id.toString());
                 assertEquals("alcove_modern/" + suffix, modelKey.get(component));
-                assertEquals(Identifier.of("erydon", "block/" + materialFinish + "_block" + (aged ? "_aged" : "")),
+                assertEquals(Identifier.fromNamespaceAndPath("erydon", "block/" + materialFinish + "_block" + (aged ? "_aged" : "")),
                         textureId.get(component), id.toString());
             }
         }

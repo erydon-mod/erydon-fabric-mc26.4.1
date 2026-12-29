@@ -2,7 +2,7 @@ package com.oliver.erydon.item;
 
 import com.oliver.erydon.util.ErydonIdNaming;
 import com.oliver.erydon.migration.ErydonIdMigration;
-import net.minecraft.text.Text;
+import net.minecraft.network.chat.Component;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -168,12 +168,12 @@ public final class ErydonBlockCategories {
 
         if (isStandardFinish(path)) {
             addAll(terms, "polished", "honed", "ganosis", "mirror");
-            terms.add(Text.translatable("search.erydon.standard_finish").getString());
+            terms.add(Component.translatable("search.erydon.standard_finish").getString());
         }
 
         if (isFullBlock(path)) {
             addAll(terms, "block", "blocks", "full block", "full cube");
-            terms.add(Text.translatable("search.erydon.full_block").getString());
+            terms.add(Component.translatable("search.erydon.full_block").getString());
         }
 
         if (isStairs(path)) {
@@ -194,7 +194,7 @@ public final class ErydonBlockCategories {
         }
         if (path.endsWith("_slope_vertical_layer")) {
             addAll(terms, "vertical slope layer", "diagonal layer", "diagonal wall", "diagonal cladding", "eighth");
-            terms.add(Text.translatable("search.erydon.slope_vertical_layer").getString());
+            terms.add(Component.translatable("search.erydon.slope_vertical_layer").getString());
         }
         if (isSliceOrPost(path)) {
             addAll(terms, "thin", "slice", "eighth");
@@ -213,13 +213,13 @@ public final class ErydonBlockCategories {
         }
         if (path.startsWith("glazing_framed_") && path.endsWith("_vertical_diagonal")) {
             addAll(terms, "vertical diagonal", "diagonal glazing", "upright diagonal", "vertical slope", "slope vertical");
-            terms.add(Text.translatable("search.erydon." + path).getString());
+            terms.add(Component.translatable("search.erydon." + path).getString());
         }
         if (isWindow(path)) {
             addAll(terms, "window", "frame");
             if (path.endsWith("_window_gothic")) {
                 addAll(terms, "gothic window", "pointed arch", "lancet", "tracery", "leaded glass", "diamond panes");
-                terms.add(Text.translatable("search.erydon.window_gothic").getString());
+                terms.add(Component.translatable("search.erydon.window_gothic").getString());
             }
         }
         if (isLight(path)) {
@@ -227,7 +227,7 @@ public final class ErydonBlockCategories {
         }
         if (path.endsWith("_column_circular_pilaster")) {
             addAll(terms, "pilaster", "circular pilaster", "half-round column", "attached column", "engaged column");
-            terms.add(Text.translatable("search.erydon.column_circular_pilaster").getString());
+            terms.add(Component.translatable("search.erydon.column_circular_pilaster").getString());
         }
         if (isColumn(path)) {
             addAll(terms, "pillar", "support", "capital", "column capital",
@@ -237,7 +237,7 @@ public final class ErydonBlockCategories {
             addAll(terms, "ektabron", "expandable plinth", "expanding plinth", "circular plinth",
                     "round plinth", "plinth", "pedestal", "round base", "circular base",
                     "reeded", "fluted", "carved", "stackable", "resizable", "architecture");
-            terms.add(Text.translatable("search.erydon.ektabron").getString());
+            terms.add(Component.translatable("search.erydon.ektabron").getString());
         }
         if (isArch(path)) {
             addAll(terms, "archway", "doorway");
@@ -265,7 +265,7 @@ public final class ErydonBlockCategories {
         }
         if (path.contains("_tiled_")) {
             addAll(terms, "tiled", "square tile", "stone tile", "grout", "paving");
-            terms.add(Text.translatable("search.erydon.tiled").getString());
+            terms.add(Component.translatable("search.erydon.tiled").getString());
         }
 
         return List.copyOf(terms);

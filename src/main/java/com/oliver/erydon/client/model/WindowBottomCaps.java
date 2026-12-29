@@ -2,22 +2,16 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.WindowArchBlock;
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelBakeSettings;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.render.model.json.ModelElement;
-import net.minecraft.client.render.model.json.ModelElementFace;
-import net.minecraft.client.render.model.json.ModelElementTexture;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.util.SpriteIdentifier;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.CuboidFace;
+import net.minecraft.client.resources.model.cuboid.CuboidModelElement;
+import net.minecraft.client.renderer.block.dispatch.ModelState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,15 +25,15 @@ public final class WindowBottomCaps {
 
     private WindowBottomCaps() { }
 
-    public static BakedModel wrap(BakedModel original, JsonUnbakedModel source,
-                                  Function<SpriteIdentifier, Sprite> textures,
-                                  ModelBakeSettings settings, Identifier id) {
-        return wrap(original, source, textures, settings, id, null);
+    public static ErydonModel wrap(ErydonModel original, ArchitecturalModel source,
+                                  Function<Material, TextureAtlasSprite> textures,
+                                  ModelState properties, Identifier id) {
+        return wrap(original, source, textures, properties, id, null);
     }
 
-    public static BakedModel wrap(BakedModel original, JsonUnbakedModel source,
-                                  Function<SpriteIdentifier, Sprite> textures,
-                                  ModelBakeSettings settings, Identifier id, JsonUnbakedModel siblingWall) {
+    public static ErydonModel wrap(ErydonModel original, ArchitecturalModel source,
+                                  Function<Material, TextureAtlasSprite> textures,
+                                  ModelState properties, Identifier id, ArchitecturalModel siblingWall) {
         if (!"erydon".equals(id.getNamespace())) return original;
         String path = id.getPath();
         if (path.endsWith("_aged")) path = path.substring(0, path.length() - 5);
@@ -55,38 +49,37 @@ public final class WindowBottomCaps {
         // Its fluted footprint must be known; broad rectangular guesses leave overlaps.
         if (lower && siblingWall == null) return original;
 
-        BakedQuadFactory factory = new BakedQuadFactory();
+        ArchitecturalModel factory = source;
         List<Polygon> existing = new ArrayList<>();
         List<Candidate> candidates = new ArrayList<>();
-        for (ModelElement element : source.getElements()) {
-            ModelElementFace down = element.faces.get(Direction.DOWN);
-            if (down != null) {
-                BakedQuad baked = factory.bake(element.from, element.to, down,
-                        textures.apply(source.resolveSprite(down.textureId())), Direction.DOWN,
-                        settings, element.rotation, element.shade);
+        for (CuboidModelElement element : source.getElements()) {
+            CuboidFace below = element.faces().get(Direction.DOWN);
+            if (below != null) {
+                GeometryQuad baked = factory.bake(element.from(), element.to(), below,
+                        textures.apply(source.resolveSprite(below.texture())), Direction.DOWN,
+                        properties, element.rotation(), element.shadeDirectionOverride());
                 Polygon polygon = polygon(baked);
                 if (polygon != null) existing.add(polygon);
                 continue;
             }
             // These components have authored bottoms at y=0, .001 or .01 model units.
             // Do not invent caps on a higher crossbar, a tilted element, or replacement geometry.
-            if (element.from.y < -0.00001F || element.from.y > 0.011F
-                    || element.to.x <= element.from.x || element.to.z <= element.from.z
-                    || element.rotation != null && element.rotation.angle() != 0
-                    && element.rotation.axis() != Direction.Axis.Y) continue;
-            ModelElementFace material = bottomMaterial(element);
+            if (element.from().y() < -0.00001F || element.from().y() > 0.011F
+                    || element.to().x() <= element.from().x() || element.to().z() <= element.from().z()
+                    || element.rotation() != null && (!(element.rotation().value() instanceof net.minecraft.client.resources.model.cuboid.CuboidRotation.SingleAxisRotation rotation) || rotation.axis() != Direction.Axis.Y)) continue;
+            CuboidFace material = bottomMaterial(element);
             if (material == null) continue;
-            ModelElementFace cap = new ModelElementFace(null, material.tintIndex(), material.textureId(),
-                    new ModelElementTexture(new float[]{element.from.x, 16 - element.to.z,
-                            element.to.x, 16 - element.from.z}, 0));
-            BakedQuad baked = factory.bake(element.from, element.to, cap,
-                    textures.apply(source.resolveSprite(cap.textureId())), Direction.DOWN,
-                    settings, element.rotation, element.shade);
+            CuboidFace cap = new CuboidFace(null, material.tintIndex(), material.texture(),
+                    new CuboidFace.UVs(element.from().x(), 16 - element.to().z(),
+                            element.to().x(), 16 - element.from().z()), com.mojang.math.Quadrant.R0);
+            GeometryQuad baked = factory.bake(element.from(), element.to(), cap,
+                    textures.apply(source.resolveSprite(cap.texture())), Direction.DOWN,
+                    properties, element.rotation(), element.shadeDirectionOverride());
             Polygon polygon = polygon(baked);
             if (polygon != null) candidates.add(new Candidate(baked, polygon, priority(material)));
         }
         if (candidates.isEmpty()) return original;
-        List<Polygon> rightWall = lower ? downPolygons(siblingWall, textures, settings, id, factory) : List.of();
+        List<Polygon> rightWall = lower ? downPolygons(siblingWall, textures, properties, id, factory) : List.of();
         List<Polygon> leftWall = new ArrayList<>(rightWall.size());
         for (Polygon polygon : rightWall) {
             List<Vertex> rotated = new ArrayList<>(polygon.vertices.size());
@@ -95,13 +88,13 @@ public final class WindowBottomCaps {
         }
         // Authored DOWN faces always win. Missing opaque caps win over missing pane caps.
         candidates.sort(Comparator.comparingInt(Candidate::priority).reversed());
-        List<List<BakedQuad>> variants = new ArrayList<>(lower ? 4 : 1);
+        List<List<GeometryQuad>> variants = new ArrayList<>(lower ? 4 : 1);
         boolean added = false;
         for (int wallMask = 0; wallMask < (lower ? 4 : 1); wallMask++) {
             List<Polygon> reserved = new ArrayList<>(existing);
             if ((wallMask & 1) != 0) reserved.addAll(rightWall);
             if ((wallMask & 2) != 0) reserved.addAll(leftWall);
-            List<BakedQuad> quads = new ArrayList<>();
+            List<GeometryQuad> quads = new ArrayList<>();
             for (Candidate candidate : candidates) {
                 List<List<Vertex>> pieces = List.of(candidate.polygon.vertices);
                 for (Polygon cover : reserved) {
@@ -120,39 +113,39 @@ public final class WindowBottomCaps {
         return added ? new CappedModel(original, List.copyOf(variants), arch, lower) : original;
     }
 
-    private static ModelElementFace bottomMaterial(ModelElement element) {
-        ModelElementFace selected = null;
+    private static CuboidFace bottomMaterial(CuboidModelElement element) {
+        CuboidFace selected = null;
         for (Direction face : Direction.values()) {
-            ModelElementFace material = element.faces.get(face);
+            CuboidFace material = element.faces().get(face);
             if (material != null && (selected == null || priority(material) > priority(selected))) selected = material;
         }
         return selected;
     }
 
-    private static List<Polygon> downPolygons(JsonUnbakedModel source,
-                                             Function<SpriteIdentifier, Sprite> textures,
-                                             ModelBakeSettings settings, Identifier id, BakedQuadFactory factory) {
+    private static List<Polygon> downPolygons(ArchitecturalModel source,
+                                             Function<Material, TextureAtlasSprite> textures,
+                                             ModelState properties, Identifier id, ArchitecturalModel factory) {
         List<Polygon> result = new ArrayList<>();
-        for (ModelElement element : source.getElements()) {
-            ModelElementFace face = element.faces.get(Direction.DOWN);
+        for (CuboidModelElement element : source.getElements()) {
+            CuboidFace face = element.faces().get(Direction.DOWN);
             if (face == null) continue;
-            BakedQuad baked = factory.bake(element.from, element.to, face,
-                    textures.apply(source.resolveSprite(face.textureId())), Direction.DOWN,
-                    settings, element.rotation, element.shade);
+            GeometryQuad baked = factory.bake(element.from(), element.to(), face,
+                    textures.apply(source.resolveSprite(face.texture())), Direction.DOWN,
+                    properties, element.rotation(), element.shadeDirectionOverride());
             Polygon polygon = polygon(baked);
             if (polygon != null) result.add(polygon);
         }
         return List.copyOf(result);
     }
 
-    private static int priority(ModelElementFace face) {
-        if (face.tintIndex() == 0 || face.textureId().contains("pane")) return 0;
-        return face.textureId().contains("lead") ? 1 : 2;
+    private static int priority(CuboidFace face) {
+        if (face.tintIndex() == 0 || face.texture().contains("pane")) return 0;
+        return face.texture().contains("lead") ? 1 : 2;
     }
 
-    private static Polygon polygon(BakedQuad quad) {
-        if (quad.getFace() != Direction.DOWN) return null;
-        int[] data = quad.getVertexData();
+    private static Polygon polygon(GeometryQuad quad) {
+        if (quad.direction() != Direction.DOWN) return null;
+        int[] data = quad.getVertices();
         int stride = data.length / 4;
         if (stride < 6) return null;
         List<Vertex> vertices = new ArrayList<>(4);
@@ -224,7 +217,7 @@ public final class WindowBottomCaps {
         return twice / 2;
     }
 
-    private static void addQuads(BakedQuad prototype, List<Vertex> polygon, List<BakedQuad> output) {
+    private static void addQuads(GeometryQuad prototype, List<Vertex> polygon, List<GeometryQuad> output) {
         if (polygon.size() < 3 || Math.abs(area(polygon)) <= AREA_EPS) return;
         if (polygon.size() == 4) {
             output.add(quad(prototype, polygon.get(0), polygon.get(1), polygon.get(2), polygon.get(3)));
@@ -233,11 +226,11 @@ public final class WindowBottomCaps {
         }
     }
 
-    private static BakedQuad quad(BakedQuad prototype, Vertex a, Vertex b, Vertex c, Vertex d) {
+    private static GeometryQuad quad(GeometryQuad prototype, Vertex a, Vertex b, Vertex c, Vertex d) {
         int stride = a.data.length; int[] data = new int[stride * 4];
         Vertex[] vertices = {a, b, c, d};
         for (int i = 0; i < vertices.length; i++) System.arraycopy(vertices[i].data, 0, data, i * stride, stride);
-        return new BakedQuad(data, prototype.getColorIndex(), prototype.getFace(), prototype.getSprite(), prototype.hasShade());
+        return new GeometryQuad(data, prototype.getTintIndex(), prototype.direction(), prototype.getSprite(), prototype.isShade());
     }
 
     private record Vertex(int[] data) {
@@ -257,50 +250,50 @@ public final class WindowBottomCaps {
     }
 
     private record Polygon(List<Vertex> vertices, double plane) { }
-    private record Candidate(BakedQuad quad, Polygon polygon, int priority) { }
+    private record Candidate(GeometryQuad quad, Polygon polygon, int priority) { }
 
-    static BakedModel withoutGeorgianCaps(BakedModel child) {
+    static ErydonModel withoutGeorgianCaps(ErydonModel child) {
         return child instanceof CappedModel caps && !caps.arch ? caps.original : child;
     }
 
     /** A vanilla child adapter lets the existing family renderer and CTM see these quads. */
-    private static final class CappedModel implements BakedModel {
-        private final BakedModel original;
-        private final List<List<BakedQuad>> variants;
+    private static final class CappedModel implements ErydonModel {
+        private final ErydonModel original;
+        private final List<List<GeometryQuad>> variants;
         private final boolean arch;
         private final boolean lower;
 
-        private CappedModel(BakedModel original, List<List<BakedQuad>> variants, boolean arch, boolean lower) {
+        private CappedModel(ErydonModel original, List<List<GeometryQuad>> variants, boolean arch, boolean lower) {
             this.original = original; this.variants = variants; this.arch = arch; this.lower = lower;
         }
 
-        @Override public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
-            List<BakedQuad> base = original.getQuads(state, face, random);
+        @Override public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
+            List<GeometryQuad> base = original.getQuads(state, face, getRandom);
             if (face != null || !withoutSill(state)) return base;
-            int variant = lower ? switch (state.get(WindowArchBlock.PIECE)) {
+            int variant = lower ? switch (state.getValue(WindowArchBlock.PIECE)) {
                 case LOWER_LEFT -> 1; case LOWER_RIGHT -> 2; case LOWER_SINGLE -> 3; default -> 0;
             } : 0;
-            List<BakedQuad> caps = variants.get(variant);
+            List<GeometryQuad> caps = variants.get(variant);
             if (caps.isEmpty()) return base;
-            List<BakedQuad> result = new ArrayList<>(base.size() + caps.size());
+            List<GeometryQuad> result = new ArrayList<>(base.size() + caps.size());
             result.addAll(base); result.addAll(caps);
             return result;
         }
 
         private boolean withoutSill(BlockState state) {
             if (state == null) return false;
-            if (arch) return state.getBlock() instanceof WindowArchBlock && state.get(WindowArchBlock.SILL)
-                    && !state.get(WindowArchBlock.SILL_ENABLED);
+            if (arch) return state.getBlock() instanceof WindowArchBlock && state.getValue(WindowArchBlock.SILL)
+                    && !state.getValue(WindowArchBlock.SILL_ENABLED);
             return state.getBlock() instanceof WindowFrenchGeorgianBlock
-                    && state.get(WindowFrenchGeorgianBlock.SILL_SIDE) == WindowFrenchGeorgianBlock.SillSide.NONE;
+                    && state.getValue(WindowFrenchGeorgianBlock.SILL_SIDE) == WindowFrenchGeorgianBlock.SillSide.NONE;
         }
 
         @Override public boolean useAmbientOcclusion() { return original.useAmbientOcclusion(); }
-        @Override public boolean hasDepth() { return original.hasDepth(); }
-        @Override public boolean isSideLit() { return original.isSideLit(); }
-        @Override public boolean isBuiltin() { return original.isBuiltin(); }
-        @Override public Sprite getParticleSprite() { return original.getParticleSprite(); }
-        @Override public ModelTransformation getTransformation() { return original.getTransformation(); }
-        @Override public ModelOverrideList getOverrides() { return original.getOverrides(); }
+        @Override public boolean isGui3d() { return original.isGui3d(); }
+        @Override public boolean usesBlockLight() { return original.usesBlockLight(); }
+        @Override public boolean isCustomRenderer() { return original.isCustomRenderer(); }
+        @Override public TextureAtlasSprite getParticleIcon() { return original.getParticleIcon(); }
+        @Override public ItemTransforms getTransform() { return original.getTransform(); }
+        @Override public ItemOverrides getOverrides() { return original.getOverrides(); }
     }
 }

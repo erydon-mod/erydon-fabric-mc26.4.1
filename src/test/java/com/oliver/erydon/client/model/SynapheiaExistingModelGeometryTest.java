@@ -2,8 +2,8 @@ package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -41,7 +41,7 @@ final class SynapheiaExistingModelGeometryTest {
                     "com.oliver.erydon.client.model.ErydonRawModelLoadingPlugin$RawModelData");
             Method parse = modelDataClass.getDeclaredMethod("parse", Identifier.class, JsonElement.class);
             parse.setAccessible(true);
-            Object model = parse.invoke(null, Identifier.of("erydon", modelPath), root);
+            Object model = parse.invoke(null, Identifier.fromNamespaceAndPath("erydon", modelPath), root);
             Field elementsField = modelDataClass.getDeclaredField("elements");
             elementsField.setAccessible(true);
             @SuppressWarnings("unchecked")
@@ -89,6 +89,6 @@ final class SynapheiaExistingModelGeometryTest {
         if (normal.lengthSquared() <= EPSILON) {
             return Direction.UP;
         }
-        return Direction.getFacing(normal.x, normal.y, normal.z);
+        return Direction.getApproximateNearest(normal.x, normal.y, normal.z);
     }
 }

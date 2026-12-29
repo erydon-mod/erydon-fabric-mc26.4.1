@@ -3,8 +3,8 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.ShallowStairProfile;
 import com.oliver.erydon.client.model.SynapheiaSlopeConnections.Point;
 import com.oliver.erydon.client.model.SynapheiaSlopeConnections.Surface;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,23 +16,23 @@ final class ShallowStairGeometry {
     private final List<Surface> physical;
     private final List<Surface> cells;
 
-    static List<Surface> surfaces(boolean upper, Direction facing, StairShape shape) {
+    static List<Surface> surfaces(boolean upper, Direction facing, StairsShape shape) {
         return profile(upper, facing, shape).cells;
     }
 
-    static List<Surface> physicalSurfaces(boolean upper, Direction facing, StairShape shape) {
+    static List<Surface> physicalSurfaces(boolean upper, Direction facing, StairsShape shape) {
         return profile(upper, facing, shape).physical;
     }
 
     // A right turn is a left turn viewed one quarter-turn clockwise.
-    private static ShallowStairGeometry profile(boolean upper, Direction facing, StairShape shape) {
-        int turns = (facing.getHorizontal() + 2) & 3;
+    private static ShallowStairGeometry profile(boolean upper, Direction facing, StairsShape shape) {
+        int turns = (facing.get2DDataValue() + 2) & 3;
         int family = switch (shape) {
             case STRAIGHT -> 0;
             case INNER_LEFT, INNER_RIGHT -> 1;
             case OUTER_LEFT, OUTER_RIGHT -> 2;
         };
-        if (shape == StairShape.INNER_RIGHT || shape == StairShape.OUTER_RIGHT) turns = (turns + 1) & 3;
+        if (shape == StairsShape.INNER_RIGHT || shape == StairsShape.OUTER_RIGHT) turns = (turns + 1) & 3;
         return PROFILES[(upper ? 12 : 0) + family * 4 + turns];
     }
 
@@ -40,7 +40,7 @@ final class ShallowStairGeometry {
         var result = new ShallowStairGeometry[24];
         int i = 0;
         for (boolean upper : new boolean[]{false, true}) {
-            for (var shape : List.of(StairShape.STRAIGHT, StairShape.INNER_LEFT, StairShape.OUTER_LEFT)) {
+            for (var shape : List.of(StairsShape.STRAIGHT, StairsShape.INNER_LEFT, StairsShape.OUTER_LEFT)) {
                 for (int turns = 0; turns < 4; turns++) {
                     result[i++] = new ShallowStairGeometry(upper, shape, turns);
                 }
@@ -49,10 +49,10 @@ final class ShallowStairGeometry {
         return result;
     }
 
-    private ShallowStairGeometry(boolean upper, StairShape shape, int turns) {
+    private ShallowStairGeometry(boolean upper, StairsShape shape, int turns) {
         var faces = new ArrayList<Surface>();
         int low = ShallowStairProfile.tread(upper, 4), high = ShallowStairProfile.tread(upper, 12);
-        boolean inner = shape == StairShape.INNER_LEFT, outer = shape == StairShape.OUTER_LEFT;
+        boolean inner = shape == StairsShape.INNER_LEFT, outer = shape == StairsShape.OUTER_LEFT;
         tread(faces, 0, 0, outer ? 8 : 16, 8, high);
         tread(faces, inner ? 8 : 0, 8, 16, 16, low);
         if (inner) tread(faces, 0, 8, 8, 16, high);
@@ -72,7 +72,7 @@ final class ShallowStairGeometry {
         }
 
         var split = new ArrayList<>(faces);
-        for (var face : Direction.Type.HORIZONTAL) {
+        for (var face : Direction.Plane.HORIZONTAL) {
             // Traverse each edge from the low end to the high end, if it rises.
             int x = face == Direction.WEST ? 0 : 16, z = face == Direction.NORTH ? 0 : 16;
             int dx = face.getAxis() == Direction.Axis.Z ? -1 : 0;
@@ -104,7 +104,7 @@ final class ShallowStairGeometry {
         cells = upper ? physical : rotated(split, turns);
     }
 
-    private static Point bottom(boolean upper, StairShape shape, int x, int z) {
+    private static Point bottom(boolean upper, StairsShape shape, int x, int z) {
         return point(x, ShallowStairProfile.underside(upper, ShallowStairProfile.run(shape, x, z)), z);
     }
 
@@ -121,7 +121,7 @@ final class ShallowStairGeometry {
                              float bottom, float endBottom, float top) {
         Point a = point(x, bottom, z), b = point(ex, endBottom, ez);
         Point c = point(ex, top, ez), d = point(x, top, z);
-        boolean reverse = (ex - x) * face.getOffsetZ() - (ez - z) * face.getOffsetX() < 0;
+        boolean reverse = (ex - x) * face.getStepZ() - (ez - z) * face.getStepX() < 0;
         if (endBottom == top) faces.add(reverse ? new Surface(face, a, d, b) : new Surface(face, a, b, d));
         else faces.add(reverse ? new Surface(face, a, d, c, b) : new Surface(face, a, b, c, d));
     }
@@ -133,7 +133,7 @@ final class ShallowStairGeometry {
             Point[] points = surface.points.clone();
             Direction face = surface.face;
             for (int j = 0; j < turns; j++) {
-                if (face.getAxis().isHorizontal()) face = face.rotateYClockwise();
+                if (face.getAxis().isHorizontal()) face = face.getClockWise();
                 for (int i = 0; i < points.length; i++) {
                     Point p = points[i];
                     points[i] = new Point(1 - p.z(), p.y(), p.x());

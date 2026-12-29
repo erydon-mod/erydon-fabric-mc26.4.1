@@ -3,13 +3,13 @@ package com.oliver.erydon.util;
 import com.oliver.erydon.block.ClusterRebuildableBlock;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.BlockGetter;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -31,7 +31,7 @@ public final class ClusterRecalcSafety {
     private ClusterRecalcSafety() {
     }
 
-    public static <T> T run(ServerWorld world, Supplier<T> action) {
+    public static <T> T run(ServerLevel world, Supplier<T> action) {
         Context previous = ACTIVE.get();
         Context context = new Context(world);
         ACTIVE.set(context);
@@ -51,11 +51,11 @@ public final class ClusterRecalcSafety {
     }
 
     /** Reads a state only if its chunk is already loaded while a recalc scan is active. */
-    public static BlockState getBlockState(BlockView world, BlockPos pos) {
+    public static BlockState getBlockState(BlockGetter world, BlockPos pos) {
         Context context = ACTIVE.get();
-        if (context != null && world == context.world && !context.world.isChunkLoaded(pos)) {
+        if (context != null && world == context.world && !context.world.isLoaded(pos)) {
             context.fail(ClusterRebuildableBlock.RecalcStatus.UNLOADED_EDGE);
-            return Blocks.VOID_AIR.getDefaultState();
+            return Blocks.VOID_AIR.defaultBlockState();
         }
         return world.getBlockState(pos);
     }
@@ -73,7 +73,7 @@ public final class ClusterRecalcSafety {
             context.fail(ClusterRebuildableBlock.RecalcStatus.TOO_LARGE);
             return false;
         }
-        context.claimed.add(pos.toImmutable());
+        context.claimed.add(pos.immutable());
         return true;
     }
 
@@ -109,7 +109,7 @@ public final class ClusterRecalcSafety {
                 int maxChunkZ = Math.floorDiv(pos.getZ() + READ_HALO, 16);
                 for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
                     for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-                        requiredChunks.add(ChunkPos.toLong(chunkX, chunkZ));
+                        requiredChunks.add(ChunkPos.pack(chunkX, chunkZ));
                     }
                 }
             }
@@ -117,11 +117,11 @@ public final class ClusterRecalcSafety {
             while (chunks.hasNext()) {
                 long chunkKey = chunks.nextLong();
                 BlockPos probe = new BlockPos(
-                        ChunkPos.getPackedX(chunkKey) << 4,
-                        context.world.getBottomY(),
-                        ChunkPos.getPackedZ(chunkKey) << 4
+                        ChunkPos.getX(chunkKey) << 4,
+                        context.world.getMinY(),
+                        ChunkPos.getZ(chunkKey) << 4
                 );
-                if (!context.world.isChunkLoaded(probe)) {
+                if (!context.world.isLoaded(probe)) {
                     context.fail(ClusterRebuildableBlock.RecalcStatus.UNLOADED_EDGE);
                     break;
                 }
@@ -139,15 +139,15 @@ public final class ClusterRecalcSafety {
 
     /** Suppress neighbour callbacks during a scan; all family members are rebuilt explicitly. */
     public static int updateFlags(int normalFlags) {
-        return isActive() ? Block.NOTIFY_LISTENERS : normalFlags;
+        return isActive() ? Block.UPDATE_CLIENTS : normalFlags;
     }
 
     private static final class Context {
-        private final ServerWorld world;
+        private final ServerLevel world;
         private final Set<BlockPos> claimed = new LinkedHashSet<>();
         private ClusterRebuildableBlock.RecalcStatus failure;
 
-        private Context(ServerWorld world) {
+        private Context(ServerLevel world) {
             this.world = world;
         }
 

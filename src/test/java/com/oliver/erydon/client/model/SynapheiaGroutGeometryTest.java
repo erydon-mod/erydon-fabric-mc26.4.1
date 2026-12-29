@@ -1,7 +1,7 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.client.model.SpiralStairCtmGeometry.Vertex;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

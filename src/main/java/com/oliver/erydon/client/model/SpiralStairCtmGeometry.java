@@ -1,6 +1,6 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -137,11 +137,11 @@ final class SpiralStairCtmGeometry {
         return face == Direction.UP ? localT : 1.0F - localT;
     }
 
-    static int offsetX(Direction face, Fragment fragment) {
-        return offsetX(face, fragment.cellS, fragment.cellT);
+    static int getX(Direction face, Fragment fragment) {
+        return getX(face, fragment.cellS, fragment.cellT);
     }
 
-    static int offsetX(Direction face, int cellS, int cellT) {
+    static int getX(Direction face, int cellS, int cellT) {
         return switch (face) {
             case UP, DOWN, NORTH, SOUTH -> cellS;
             default -> 0;
@@ -159,11 +159,11 @@ final class SpiralStairCtmGeometry {
         };
     }
 
-    static int offsetZ(Direction face, Fragment fragment) {
-        return offsetZ(face, fragment.cellS, fragment.cellT);
+    static int getZ(Direction face, Fragment fragment) {
+        return getZ(face, fragment.cellS, fragment.cellT);
     }
 
-    static int offsetZ(Direction face, int cellS, int cellT) {
+    static int getZ(Direction face, int cellS, int cellT) {
         return switch (face) {
             case UP, DOWN -> cellT;
             case EAST, WEST -> cellS;
@@ -186,7 +186,7 @@ final class SpiralStairCtmGeometry {
         for (ProjectedVertex current : input) {
             boolean currentInside = inside(current, axis, boundary, keepGreater);
             if (currentInside != previousInside) {
-                output.add(intersection(previous, current, axis, boundary));
+                output.add(intersect(previous, current, axis, boundary));
             }
             if (currentInside) {
                 output.add(current);
@@ -205,7 +205,7 @@ final class SpiralStairCtmGeometry {
         return keepGreater ? value >= boundary : value <= boundary;
     }
 
-    private static ProjectedVertex intersection(ProjectedVertex from,
+    private static ProjectedVertex intersect(ProjectedVertex from,
                                                 ProjectedVertex to,
                                                 Axis axis,
                                                 float boundary) {

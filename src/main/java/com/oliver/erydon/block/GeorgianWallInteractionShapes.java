@@ -3,11 +3,11 @@ package com.oliver.erydon.block;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,7 +28,7 @@ final class GeorgianWallInteractionShapes {
             new ConcurrentHashMap<>();
     private static final Map<NorthShapeKey, VoxelShape> NORTH_CACHE = new ConcurrentHashMap<>();
 
-    private static final VoxelShape NORTH_FLAT_ARM = VoxelShapes.union(
+    private static final VoxelShape NORTH_FLAT_ARM = Shapes.or(
             box(4.75D, 0.0D, 0.0D, 11.25D, 1.5D, 8.0D),
             box(5.0D, 13.5D, 0.0D, 11.0D, 15.0D, 8.0D),
             box(5.5D, 1.5D, 0.0D, 10.5D, 16.0D, 2.5D)
@@ -49,7 +49,7 @@ final class GeorgianWallInteractionShapes {
     // Level and inclined rails share this bounded, material-independent cache.
     private static final class ColumnEnds {
         private static final int REACH = GeorgianWallJunction.COLUMN_REACH;
-        private static final VoxelShape NORTH = VoxelShapes.union(
+        private static final VoxelShape NORTH = Shapes.or(
                 box(4.75, 0, -REACH, 11.25, 1.5, 0),
                 box(5.5, 13.5, -REACH, 10.5, 14, 0),
                 box(5.25, 14, -REACH, 10.75, 14.5, 0),
@@ -63,9 +63,9 @@ final class GeorgianWallInteractionShapes {
 
         private static VoxelShape join(ColumnJoin key) {
             VoxelShape joined = key.wall();
-            for (Direction side : Direction.Type.HORIZONTAL) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
                 if ((key.sides() & GeorgianWallJunction.bit(side)) != 0) {
-                    joined = VoxelShapes.union(joined, rotateNorthTo(NORTH, side));
+                    joined = Shapes.or(joined, rotateNorthTo(NORTH, side));
                 }
             }
             return joined;
@@ -92,7 +92,7 @@ final class GeorgianWallInteractionShapes {
     static VoxelShape shapeFor(GeorgianWallSlopeResolver.Mode mode, int flatArmMask, int columns, boolean pier,
                                GeorgianWallPierFooting footing) {
         if (!mode.isSlope()) {
-            return VoxelShapes.empty();
+            return Shapes.empty();
         }
         ShapeKey key = new ShapeKey(mode, flatArmMask, columns, pier, footing);
         return columns == 0 ? CACHE.computeIfAbsent(key, GeorgianWallInteractionShapes::railShape)
@@ -108,39 +108,39 @@ final class GeorgianWallInteractionShapes {
                 && mode.variant() != GeorgianWallSlopeResolver.Variant.REGULAR;
         VoxelShape shape;
         if (mode.isJunction()) {
-            shape = VoxelShapes.empty();
-            for (Direction outward : Direction.Type.HORIZONTAL) {
+            shape = Shapes.empty();
+            for (Direction outward : Direction.Plane.HORIZONTAL) {
                 GeorgianWallSlopeResolver.Mode flight = mode.flight(outward);
                 if (flight.isSlope()) {
-                    shape = VoxelShapes.union(shape, baseShape(flight, true, landingArms));
+                    shape = Shapes.or(shape, baseShape(flight, true, landingArms));
                 }
             }
         } else {
             shape = baseShape(mode, junction, landingArms);
         }
         boolean usePierStubs = key.pier() && centreRise == 0;
-        for (Direction direction : Direction.Type.HORIZONTAL) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
             if (!usePierStubs && (key.flatArmMask() & GeorgianWallJunction.bit(direction)) != 0) {
-                shape = VoxelShapes.union(shape, levelArm(direction, false, centreRise));
+                shape = Shapes.or(shape, levelArm(direction, false, centreRise));
             }
             if ((key.flatArmMask() & GeorgianWallJunction.diagonalBit(direction)) != 0) {
-                shape = VoxelShapes.union(shape, levelArm(direction, true, centreRise));
+                shape = Shapes.or(shape, levelArm(direction, true, centreRise));
             }
         }
         if (key.pier()) {
             VoxelShape centre = DiagonalWallBlock.jointPierShape(usePierStubs ? key.flatArmMask() & 15 : 0);
             double top = centreRise / 16D;
-            VoxelShape joint = VoxelShapes.union(shape, centre.offset(0, top, 0));
+            VoxelShape joint = Shapes.or(shape, centre.move(0, top, 0));
             if (key.footing().rise() == 0 && key.footing().highEdge() >= top) return joint;
             var foot = FOOTINGS.computeIfAbsent(new FootingKey(key.footing(), centreRise),
                     GeorgianWallInteractionShapes::footingShape);
-            return VoxelShapes.union(joint, foot);
+            return Shapes.or(joint, foot);
         }
-        if (mode.isJunction() || junction) return VoxelShapes.union(shape, CENTRE_POST);
+        if (mode.isJunction() || junction) return Shapes.or(shape, CENTRE_POST);
         if (mode.variant() == GeorgianWallSlopeResolver.Variant.REGULAR) {
             VoxelShape baluster = mode.profile() == GeorgianWallSlopeResolver.Profile.STEEP_45
-                    ? STEEP_BALUSTER : SHALLOW_BALUSTER.offset(0, centreRise / 16D, 0);
-            return VoxelShapes.union(shape, baluster);
+                    ? STEEP_BALUSTER : SHALLOW_BALUSTER.move(0, centreRise / 16D, 0);
+            return Shapes.or(shape, baluster);
         }
         return shape;
     }
@@ -150,22 +150,22 @@ final class GeorgianWallInteractionShapes {
         float lo = 2.13133F / 16F, hi = 1 - lo;
         float top = key.rise() / 16F;
         GeorgianWallPierFooting terrain = key.footing();
-        if (terrain.rise() == 0) return VoxelShapes.cuboid(lo, terrain.highEdge(), lo, hi, top, hi);
-        boolean corner = terrain.turn() != StairShape.STRAIGHT;
+        if (terrain.rise() == 0) return Shapes.create(lo, terrain.highEdge(), lo, hi, top, hi);
+        boolean corner = terrain.turn() != StairsShape.STRAIGHT;
         int nx = corner || terrain.uphill().getAxis() == Direction.Axis.X ? SLOPE_SLICES : 1;
         int nz = corner || terrain.uphill().getAxis() == Direction.Axis.Z ? SLOPE_SLICES : 1;
-        VoxelShape result = VoxelShapes.empty();
+        VoxelShape result = Shapes.empty();
         for (int ix = 0; ix < nx; ix++) {
             float x0 = lo + (hi - lo) * ix / nx, x1 = lo + (hi - lo) * (ix + 1) / nx;
             for (int iz = 0; iz < nz; iz++) {
                 float z0 = lo + (hi - lo) * iz / nz, z1 = lo + (hi - lo) * (iz + 1) / nz;
                 float bottom = Math.min(Math.min(terrain.height(x0, z0), terrain.height(x0, z1)),
                         Math.min(terrain.height(x1, z0), terrain.height(x1, z1)));
-                if (bottom < top) result = VoxelShapes.combine(result,
-                        VoxelShapes.cuboid(x0, bottom, z0, x1, top, z1), BooleanBiFunction.OR);
+                if (bottom < top) result = Shapes.joinUnoptimized(result,
+                        Shapes.create(x0, bottom, z0, x1, top, z1), BooleanOp.OR);
             }
         }
-        return result.simplify();
+        return result.optimize();
     }
 
     private static VoxelShape baseShape(GeorgianWallSlopeResolver.Mode mode, boolean junction, int levelArms) {
@@ -174,7 +174,7 @@ final class GeorgianWallInteractionShapes {
                         unused -> junction ? createNorthJunction(mode) : createNorthSlopeShape(mode)),
                 mode.uphill()));
         if (GeorgianWallJunction.hasShallowLandingFiller(mode, levelArms)) {
-            return VoxelShapes.union(shape, rotateNorthTo(NORTH_SHALLOW_LANDING_FILLER, mode.uphill()));
+            return Shapes.or(shape, rotateNorthTo(NORTH_SHALLOW_LANDING_FILLER, mode.uphill()));
         }
         return shape;
     }
@@ -184,18 +184,18 @@ final class GeorgianWallInteractionShapes {
             if (!diagonal && rise == 0) return rotateNorthTo(NORTH_FLAT_ARM, facing);
             VoxelShape endPost = diagonal ? box(13.5, 1.5, -1, 17, 16, 2.5)
                     : box(5.5, 1.5, 0, 10.5, 16, 2.5);
-            return rotateNorthTo(VoxelShapes.union(endPost, levelRail(0, 1.5, 3.25, diagonal, rise),
+            return rotateNorthTo(Shapes.or(endPost, levelRail(0, 1.5, 3.25, diagonal, rise),
                     levelRail(13.5, 15, 3, diagonal, rise)), facing);
         });
     }
 
     private static VoxelShape levelRail(double minY, double maxY, double halfWidth, boolean diagonal, int rise) {
         double half = diagonal ? halfWidth * Math.sqrt(0.5D) : halfWidth;
-        VoxelShape result = VoxelShapes.empty();
+        VoxelShape result = Shapes.empty();
         for (int i = 0; i < 8; i++) {
             double y0 = rise * (8 - i) / 8D;
             double y1 = rise * (7 - i) / 8D;
-            result = VoxelShapes.union(result, box(8 + (diagonal ? i : 0) - half, minY + Math.min(y0, y1),
+            result = Shapes.or(result, box(8 + (diagonal ? i : 0) - half, minY + Math.min(y0, y1),
                     7 - i - (diagonal ? half : 0), 8 + (diagonal ? i + 1 : 0) + half,
                     maxY + Math.max(y0, y1), 8 - i + (diagonal ? half : 0)));
         }
@@ -206,23 +206,23 @@ final class GeorgianWallInteractionShapes {
         if (mode.profile() == GeorgianWallSlopeResolver.Profile.SHALLOW_27) {
             // Match the model's half-block displacement of the level end.
             if (mode.part() == GeorgianWallSlopeResolver.Part.LOWER) {
-                return VoxelShapes.union(rotatedXElement(4.75, -3, -0.73, 11.25, 5.5, 17.389, 4.75, 8, 26.565, 0, -8),
+                return Shapes.or(rotatedXElement(4.75, -3, -0.73, 11.25, 5.5, 17.389, 4.75, 8, 26.565, 0, -8),
                         rotatedXElement(5, 18, 0.056, 11, 19.5, 18.215, 18.75, 8, 26.565, 0, -8),
                         box(5.5, 8, 0, 10.5, 25, 2.5));
             }
-            return VoxelShapes.union(rotatedXElement(4.75, -11, -1.12, 11.25, -2.5, 17.159, -3.25, 8, 26.565, 8, 0),
+            return Shapes.or(rotatedXElement(4.75, -11, -1.12, 11.25, -2.5, 17.159, -3.25, 8, 26.565, 8, 0),
                     rotatedXElement(5, 10, -0.014, 11, 11.5, 17.945, 10.75, 8, 26.565, 8, 0),
                     box(5.5, -8, 13.5, 10.5, 9, 16));
         }
-        VoxelShape result = VoxelShapes.empty();
+        VoxelShape result = Shapes.empty();
         if (GeorgianWallJunction.hasUphillIncline(mode)) {
-            result = VoxelShapes.union(result,
+            result = Shapes.or(result,
                     rotatedXElement(4.75, -5.5, -2.814, 11.25, 0.25, 6.503, 0.75, 8, 45),
                     rotatedXElement(5, 13.5, -3.314, 11, 15, 8.323, 14.25, 8, 45),
                     box(5.5, 5.5, 0, 10.5, 25.5, 2.5));
         }
         if (GeorgianWallJunction.hasDownhillIncline(mode)) {
-            result = VoxelShapes.union(result,
+            result = Shapes.or(result,
                     rotatedXElement(4.75, -5.5, 6.426, 11.25, 0.25, 19.813, 0.75, 8, 45),
                     rotatedXElement(5, 13.5, 7.686, 11, 15, 19.313, 14.25, 8, 45),
                     box(5.5, -10.5, 13.5, 10.5, 9.5, 16));
@@ -249,7 +249,7 @@ final class GeorgianWallInteractionShapes {
     }
 
     private static VoxelShape shallowUpper() {
-        VoxelShape shape = VoxelShapes.union(
+        VoxelShape shape = Shapes.or(
                 rotatedXElement(4.75D, -11.0D, -0.73D, 11.25D, -2.5D, 17.159D,
                         -3.25D, 8.0D, 26.565D),
                 rotatedXElement(5.0D, 10.0D, 0.056D, 11.0D, 11.5D, 17.945D,
@@ -263,7 +263,7 @@ final class GeorgianWallInteractionShapes {
     }
 
     private static VoxelShape shallowLower() {
-        VoxelShape shape = VoxelShapes.union(
+        VoxelShape shape = Shapes.or(
                 rotatedXElement(4.75D, -3.0D, -0.73D, 11.25D, 5.5D, 17.159D,
                         4.75D, 8.0D, 26.565D),
                 rotatedXElement(5.0D, 18.0D, 0.056D, 11.0D, 19.5D, 17.945D,
@@ -277,7 +277,7 @@ final class GeorgianWallInteractionShapes {
     }
 
     private static VoxelShape shallowLowerOnramp() {
-        VoxelShape shape = VoxelShapes.union(
+        VoxelShape shape = Shapes.or(
                 rotatedXElement(4.75D, -3.0D, -0.73D, 11.25D, 5.5D, 17.389D,
                         4.75D, 8.0D, 26.565D),
                 rotatedXElement(5.0D, 18.0D, 0.056D, 11.0D, 19.5D, 18.215D,
@@ -294,7 +294,7 @@ final class GeorgianWallInteractionShapes {
     }
 
     private static VoxelShape shallowUpperOfframp() {
-        VoxelShape shape = VoxelShapes.union(
+        VoxelShape shape = Shapes.or(
                 rotatedXElement(4.75D, -11.0D, -1.12D, 11.25D, -2.5D, 17.159D,
                         -3.25D, 8.0D, 26.565D),
                 rotatedXElement(5.0D, 10.0D, -0.014D, 11.0D, 11.5D, 17.945D,
@@ -312,7 +312,7 @@ final class GeorgianWallInteractionShapes {
     }
 
     private static VoxelShape steepRegular() {
-        VoxelShape shape = VoxelShapes.union(
+        VoxelShape shape = Shapes.or(
                 rotatedXElement(4.75D, -5.5D, -2.814D, 11.25D, 0.25D, 19.813D,
                         0.75D, 8.0D, 45.0D),
                 rotatedXElement(5.0D, 13.5D, -3.314D, 11.0D, 15.0D, 19.313D,
@@ -326,7 +326,7 @@ final class GeorgianWallInteractionShapes {
     }
 
     private static VoxelShape steepOnramp() {
-        VoxelShape shape = VoxelShapes.union(
+        VoxelShape shape = Shapes.or(
                 rotatedXElement(4.75D, -5.5D, -2.814D, 11.25D, 0.25D, 6.503D,
                         0.75D, 8.0D, 45.0D),
                 rotatedXElement(5.0D, 13.5D, -3.314D, 11.0D, 15.0D, 8.323D,
@@ -343,7 +343,7 @@ final class GeorgianWallInteractionShapes {
     }
 
     private static VoxelShape steepOfframp() {
-        VoxelShape shape = VoxelShapes.union(
+        VoxelShape shape = Shapes.or(
                 rotatedXElement(4.75D, -5.5D, 6.426D, 11.25D, 0.25D, 19.813D,
                         0.75D, 8.0D, 45.0D),
                 rotatedXElement(5.0D, 13.5D, 7.686D, 11.0D, 15.0D, 19.313D,
@@ -362,7 +362,7 @@ final class GeorgianWallInteractionShapes {
     private static VoxelShape addPosts(VoxelShape shape, Post... posts) {
         VoxelShape result = shape;
         for (Post post : posts) {
-            result = VoxelShapes.union(
+            result = Shapes.or(
                     result,
                     box(5.5D, post.minY(), post.minZ(), 10.5D, post.maxY(), post.maxZ())
             );
@@ -387,7 +387,7 @@ final class GeorgianWallInteractionShapes {
                                                double maxX, double maxY, double maxZ,
                                                double originY, double originZ, double angleDegrees,
                                                double startShiftZ, double endShiftZ) {
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
         double sliceDepth = (maxZ - minZ) / SLOPE_SLICES;
         double radians = Math.toRadians(angleDegrees);
         double cosine = Math.cos(radians);
@@ -414,7 +414,7 @@ final class GeorgianWallInteractionShapes {
                     transformedMaxZ = Math.max(transformedMaxZ, transformedZ);
                 }
             }
-            shape = VoxelShapes.union(
+            shape = Shapes.or(
                     shape,
                     box(minX, transformedMinY, transformedMinZ,
                             maxX, transformedMaxY, transformedMaxZ)
@@ -433,11 +433,11 @@ final class GeorgianWallInteractionShapes {
         VoxelShape result = shape;
         for (int turn = 0; turn < turns; turn++) {
             VoxelShape current = result;
-            VoxelShape[] rotated = {VoxelShapes.empty()};
-            current.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) ->
-                    rotated[0] = VoxelShapes.union(
+            VoxelShape[] rotated = {Shapes.empty()};
+            current.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) ->
+                    rotated[0] = Shapes.or(
                             rotated[0],
-                            VoxelShapes.cuboid(
+                            Shapes.create(
                                     1.0D - maxZ,
                                     minY,
                                     minX,
@@ -457,7 +457,7 @@ final class GeorgianWallInteractionShapes {
                                   double maxX,
                                   double maxY,
                                   double maxZ) {
-        return VoxelShapes.cuboid(
+        return Shapes.create(
                 minX / 16.0D,
                 minY / 16.0D,
                 minZ / 16.0D,

@@ -1,49 +1,55 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.oliver.erydon.block.entity.CorniceAssemblyBlockEntity;
 import com.oliver.erydon.block.entity.ModBlockEntities;
 import com.oliver.erydon.item.CorniceItem;
 import com.oliver.erydon.item.CoverItem;
 import com.sun.management.ThreadMXBean;
-import net.fabricmc.fabric.api.rendering.data.v1.RenderAttachedBlockView;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.ItemUsageContext;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtHelper;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
+import net.fabricmc.fabric.api.blockgetter.v2.FabricBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.core.MappedRegistry;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.data.registries.VanillaRegistries;
+import net.minecraft.world.level.block.sounds.BlockSoundSet;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.integrated.IntegratedServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Hand;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.BlockCollisionSpliterator;
-import net.minecraft.world.RaycastContext;
-import net.minecraft.world.border.WorldBorder;
-import net.minecraft.world.event.GameEvent;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.BlockCollisions;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.gameevent.GameEvent;
 
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.InvocationHandler;
@@ -74,12 +80,11 @@ public final class CorniceAssemblyLaunchChecks {
     public static CoverBlock coverBlock() { return cover; }
 
     public static void run() throws Exception {
-        registerFixtures();
         reciprocalSupportQueries();
         immutableAndMalformedNbt();
         compoundExactPlanes();
         for (String style : List.of("modern", "georgian", "byzantine", "gothic")) {
-            for (BlockRotation rotation : BlockRotation.values()) {
+            for (Rotation rotation : Rotation.values()) {
                 Scene forward = ring(style, rotation, false);
                 Scene reverse = ring(style, rotation, true);
                 sameScene(forward, reverse);
@@ -101,7 +106,7 @@ public final class CorniceAssemblyLaunchChecks {
         CorniceInnerCornerLaunchChecks.runShared();
         lightingAndAttachments();
         performance();
-        require(carrier.getStateManager().getStates().size() == 48,
+        require(carrier.getStateDefinition().getPossibleStates().size() == 48,
                 "Assembly pose/light/water state matrix grew; review state/cache budget");
         System.out.println("ERYDON_CORNICE_ASSEMBLY_OK: " + rings + " closed eight-edge rooms, " + seams
                 + " reciprocal depth seams, " + orderings + " placement-order comparisons, " + transforms
@@ -109,48 +114,48 @@ public final class CorniceAssemblyLaunchChecks {
                 + "; two distinct slope supports share a covered cell without ceiling writes");
     }
 
-    private static void registerFixtures() {
-        carrier = Registry.register(Registries.BLOCK, Identifier.of("erydon", "cornice_assembly"),
-                new CorniceAssemblyBlock(Block.Settings.copy(Blocks.STONE)));
+    static void registerFixtures() {
+        carrier = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon", "cornice_assembly"),
+                new CorniceAssemblyBlock(FixtureProperties.copy(Blocks.STONE)));
         ModBlockEntities.registerCorniceAssembly(carrier);
-        cover = Registry.register(Registries.BLOCK, Identifier.of("erydon", "glacium_cover"),
-                new CoverBlock(Block.Settings.copy(Blocks.STONE).nonOpaque().luminance(CoverBlock::luminance)));
-        Registry.register(Registries.ITEM, Identifier.of("erydon", "glacium_cover"), new CoverItem(cover, new Item.Settings()));
-        carrier.getStateManager().getStates().forEach(BlockState::initShapeCache);
-        cover.getStateManager().getStates().forEach(BlockState::initShapeCache);
+        cover = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon", "glacium_cover"),
+                new CoverBlock(FixtureProperties.copy(Blocks.STONE).noOcclusion().lightLevel(CoverBlock::luminance)));
+        Registry.register(BuiltInRegistries.ITEM, Identifier.fromNamespaceAndPath("erydon", "glacium_cover"), new CoverItem(cover, FixtureProperties.item(Identifier.fromNamespaceAndPath("erydon", "glacium_cover"))));
+        carrier.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
+        cover.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
     }
 
     private static void reciprocalSupportQueries() {
-        BlockPos owner = BlockPos.ORIGIN;
+        BlockPos owner = BlockPos.ZERO;
         MemoryWorld world = world();
-        for (Direction direction : Direction.Type.HORIZONTAL) {
-            BlockPos neighbourPos = owner.offset(direction);
-            BlockState angled = pose(cornice("modern").getDefaultState(), CorniceBlock.CorniceShape.DIAGONAL_PRIMARY, direction);
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos neighbourPos = owner.relative(direction);
+            BlockState angled = pose(cornice("modern").defaultBlockState(), CorniceBlock.CorniceShape.DIAGONAL_PRIMARY, direction);
             // Like a frieze, the neighbouring block checks the cornice while resolving its own support shape.
-            BlockState neighbour = new Block(Block.Settings.copy(Blocks.STONE).dynamicBounds()) {
-                @Override public VoxelShape getSidesShape(BlockState state, BlockView view, BlockPos pos) {
-                    return view.getBlockState(owner).isSideSolidFullSquare(view, owner, direction)
-                            ? VoxelShapes.fullCube() : VoxelShapes.empty();
+            BlockState neighbour = new Block(FixtureProperties.copy(Blocks.STONE).dynamicShape()) {
+                @Override public VoxelShape getBlockSupportShape(BlockState state, BlockGetter view, BlockPos pos) {
+                    return view.getBlockState(owner).isFaceSturdy(view, owner, direction)
+                            ? Shapes.block() : Shapes.empty();
                 }
-            }.getDefaultState();
+            }.defaultBlockState();
             world.states.put(owner, angled);
-            VoxelShape standalone = angled.getOutlineShape(world, owner);
+            VoxelShape standalone = angled.getShape(world, owner);
             world.states.put(neighbourPos, neighbour);
-            require(angled.getOutlineShape(world, owner) == standalone,
+            require(angled.getShape(world, owner) == standalone,
                     "Reciprocal support query changed the standalone cornice: " + direction);
             CollisionShapeChecks.check(standalone, angled.getCollisionShape(world, owner));
-            require(!neighbour.isSideSolidFullSquare(world, neighbourPos, direction.getOpposite()),
+            require(!neighbour.isFaceSturdy(world, neighbourPos, direction.getOpposite()),
                     "Standalone cornice was mistaken for a supporting wall: " + direction);
 
-            BlockState shared = carrier.getDefaultState();
+            BlockState shared = carrier.defaultBlockState();
             var entity = new CorniceAssemblyBlockEntity(owner, shared);
             entity.setContents(new CorniceAssembly.Contents(List.of(angled), ceiling()));
             world.states.put(owner, shared);
             world.entities.put(owner, entity);
-            require(shared.getSidesShape(world, owner) == angled.getSidesShape(world, owner),
+            require(shared.getBlockSupportShape(world, owner) == angled.getBlockSupportShape(world, owner),
                     "Shared cornice used neighbouring geometry or included the thin cover in its support shape: " + direction);
             require(!shared.getCollisionShape(world, owner).isEmpty()
-                            && !neighbour.isSideSolidFullSquare(world, neighbourPos, direction.getOpposite()),
+                            && !neighbour.isFaceSturdy(world, neighbourPos, direction.getOpposite()),
                     "Reciprocal support query broke the shared cornice: " + direction);
             world.states.remove(neighbourPos);
             world.entities.remove(owner);
@@ -162,9 +167,9 @@ public final class CorniceAssemblyLaunchChecks {
     private record Scene(MemoryWorld world, List<Paid> paid, Set<BlockPos> owners, Map<BlockPos, BlockState> ceilings) { }
 
     /** The small octagon forces two different sloped supports and one straight arm into owner (0,0). */
-    private static Scene ring(String style, BlockRotation rotation, boolean coverFirst) {
+    private static Scene ring(String style, Rotation rotation, boolean coverFirst) {
         MemoryWorld world = world();
-        BlockState cornice = cornice(style).getDefaultState();
+        BlockState cornice = cornice(style).defaultBlockState();
         List<Paid> paid = List.of(
                 new Paid(new BlockPos(0, 0, 0), pose(cornice, CorniceBlock.CorniceShape.STRAIGHT, Direction.NORTH)),
                 new Paid(new BlockPos(0, 0, 0), pose(cornice, CorniceBlock.CorniceShape.DIAGONAL_SECONDARY, Direction.EAST)),
@@ -178,14 +183,14 @@ public final class CorniceAssemblyLaunchChecks {
         Set<BlockPos> owners = new LinkedHashSet<>();
         for (Paid part : actual) {
             owners.add(part.pos);
-            BlockPos support = part.state.get(CorniceBlock.SHAPE).isAngled()
-                    ? CorniceSlopePlacement.supportPos(part.state, part.pos) : part.pos.offset(part.state.get(CorniceBlock.FACING));
-            world.states.put(support, part.state.get(CorniceBlock.SHAPE).isAngled()
-                    ? slope(part.state.get(CorniceBlock.FACING)) : Blocks.STONE.getDefaultState());
+            BlockPos support = part.state.getValue(CorniceBlock.SHAPE).isAngled()
+                    ? CorniceSlopePlacement.supportPos(part.state, part.pos) : part.pos.relative(part.state.getValue(CorniceBlock.FACING));
+            world.states.put(support, part.state.getValue(CorniceBlock.SHAPE).isAngled()
+                    ? slope(part.state.getValue(CorniceBlock.FACING)) : Blocks.STONE.defaultBlockState());
         }
         Map<BlockPos, BlockState> ceilings = new HashMap<>();
-        for (BlockPos pos : new ArrayList<>(world.states.keySet())) ceilings.put(pos.up(), Blocks.STONE.getDefaultState());
-        for (BlockPos owner : owners) ceilings.put(owner.up(), Blocks.STONE.getDefaultState());
+        for (BlockPos pos : new ArrayList<>(world.states.keySet())) ceilings.put(pos.above(), Blocks.STONE.defaultBlockState());
+        for (BlockPos owner : owners) ceilings.put(owner.above(), Blocks.STONE.defaultBlockState());
         world.states.putAll(ceilings);
         if (coverFirst) for (BlockPos owner : owners) add(world, owner, ceiling());
         for (int index = 0; index < actual.size(); index++) {
@@ -195,9 +200,9 @@ public final class CorniceAssemblyLaunchChecks {
         if (!coverFirst) for (BlockPos owner : owners) add(world, owner, ceiling());
         for (var entry : ceilings.entrySet()) require(world.states.get(entry.getKey()) == entry.getValue(), "Assembly moved/replaced a ceiling");
         require(owners.containsAll(world.writes), "Assembly mutation wrote a support or ceiling cell: " + world.writes);
-        CorniceAssembly.Contents top = CorniceAssembly.contents(world, BlockPos.ORIGIN);
+        CorniceAssembly.Contents top = CorniceAssembly.contents(world, BlockPos.ZERO);
         require(top.cornices().size() == 3 && top.cover() != null, "Closed room did not retain three paid top-cell cornices and cover");
-        require(top.cornices().stream().filter(s -> s.get(CorniceBlock.SHAPE).isAngled()).count() == 2,
+        require(top.cornices().stream().filter(s -> s.getValue(CorniceBlock.SHAPE).isAngled()).count() == 2,
                 "Closed room fixture no longer exercises two slope owners in one cell");
         return new Scene(world, actual, Set.copyOf(owners), Map.copyOf(ceilings));
     }
@@ -212,22 +217,22 @@ public final class CorniceAssemblyLaunchChecks {
             runs.add(new Located(paid.pos, segment));
             for (double u : new double[]{.2, .5, .8}) {
                 var point = segment.point(u, .125);
-                VoxelShape outline = scene.world.getBlockState(paid.pos).getOutlineShape(scene.world, paid.pos);
+                VoxelShape outline = scene.world.getBlockState(paid.pos).getShape(scene.world, paid.pos);
                 require(contains(outline, point.x(), .95, point.z()), "Carrier outline lost a real cornice body: " + paid);
             }
             var point = segment.point(.5, .125);
             double x = paid.pos.getX() + point.x(), z = paid.pos.getZ() + point.z();
-            Box query = new Box(x - .002, .941, z - .002, x + .002, .959, z + .002);
+            AABB query = new AABB(x - .002, .941, z - .002, x + .002, .959, z + .002);
             require(scene.world.getBlockCollisions(null, query).iterator().hasNext(), "Actual engine omitted a shared cornice body");
-            var owners = new BlockCollisionSpliterator<BlockPos>(scene.world, null, query, false, (pos, shape) -> pos.toImmutable());
+            var owners = new BlockCollisions<BlockPos>(scene.world, (net.minecraft.world.entity.Entity) null, query, false, (pos, shape) -> pos.immutable());
             boolean found = false; while (owners.hasNext()) found |= owners.next().equals(paid.pos);
             require(found, "Actual engine collision was provided only by a different owner");
             double nx = segment.run().normalX(), nz = segment.run().normalZ();
-            Vec3d start = new Vec3d(x + nx * .45, .95, z + nz * .45), end = new Vec3d(x - nx * .25, .95, z - nz * .25);
-            var entity = new net.minecraft.entity.MarkerEntity(net.minecraft.entity.EntityType.MARKER, null);
-            var hit = scene.world.raycast(new RaycastContext(start, end, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, entity));
+            Vec3 from = new Vec3(x + nx * .45, .95, z + nz * .45), end = new Vec3(x - nx * .25, .95, z - nz * .25);
+
+            var hit = scene.world.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty()));
             require(hit.getBlockPos().equals(paid.pos), "Actual world ray missed the owning shared cornice cell: " + paid);
-            int selected = CorniceAssembly.partIndexAt(scene.world, paid.pos, start, end);
+            int selected = CorniceAssembly.partIndexAt(scene.world, paid.pos, from, end);
             require(selected >= 0 && CorniceAssembly.contents(scene.world, paid.pos).parts().get(selected) == paid.state,
                     "Shared owner ray selected another paid component: " + paid);
         }
@@ -236,9 +241,9 @@ public final class CorniceAssemblyLaunchChecks {
         for (int index = 0; index < runs.size(); index++) {
             Located a = runs.get(index), b = runs.get((index + 1) % runs.size());
             for (double depth : new double[]{0, .0625, .1875, .3125, .5}) {
-                var end = a.segment.point(1, depth); var start = b.segment.point(0, depth);
-                require(Math.hypot(a.pos.getX() + end.x() - b.pos.getX() - start.x(),
-                        a.pos.getZ() + end.z() - b.pos.getZ() - start.z()) < .00003,
+                var end = a.segment.point(1, depth); var from = b.segment.point(0, depth);
+                require(Math.hypot(a.pos.getX() + end.x() - b.pos.getX() - from.x(),
+                        a.pos.getZ() + end.z() - b.pos.getZ() - from.z()) < .00003,
                         "Closed octagon has a profile-depth gap at edge " + index);
                 seams++;
             }
@@ -252,30 +257,30 @@ public final class CorniceAssemblyLaunchChecks {
         for (BlockPos owner : a.owners) {
             require(partKey(CorniceAssembly.contents(a.world, owner)).equals(partKey(CorniceAssembly.contents(b.world, owner))),
                     "Placement order changed the paid parts");
-            VoxelShape first = a.world.getBlockState(owner).getOutlineShape(a.world, owner);
-            VoxelShape second = b.world.getBlockState(owner).getOutlineShape(b.world, owner);
-            require(!VoxelShapes.matchesAnywhere(first, second, BooleanBiFunction.NOT_SAME), "Placement order changed physical geometry");
+            VoxelShape first = a.world.getBlockState(owner).getShape(a.world, owner);
+            VoxelShape second = b.world.getBlockState(owner).getShape(b.world, owner);
+            require(!Shapes.joinIsNotEmpty(first, second, BooleanOp.NOT_SAME), "Placement order changed physical geometry");
         }
         orderings++;
     }
 
     private static void allTopCellOrders() {
         List<List<Integer>> orders = new ArrayList<>(); permutations(new ArrayList<>(), new boolean[4], orders);
-        Scene reference = ring("modern", BlockRotation.NONE, false);
-        List<BlockState> parts = CorniceAssembly.contents(reference.world, BlockPos.ORIGIN).parts();
-        VoxelShape expected = reference.world.getBlockState(BlockPos.ORIGIN).getOutlineShape(reference.world, BlockPos.ORIGIN);
+        Scene reference = ring("modern", Rotation.NONE, false);
+        List<BlockState> parts = CorniceAssembly.contents(reference.world, BlockPos.ZERO).parts();
+        VoxelShape expected = reference.world.getBlockState(BlockPos.ZERO).getShape(reference.world, BlockPos.ZERO);
         for (List<Integer> order : orders) {
             MemoryWorld world = world(); world.states.putAll(reference.world.states);
             for (var entry : reference.world.entities.entrySet()) {
                 var original = (CorniceAssemblyBlockEntity) entry.getValue();
-                var copy = new CorniceAssemblyBlockEntity(entry.getKey(), original.getCachedState());
-                copy.readNbt(original.createNbt(net.minecraft.registry.DynamicRegistryManager.EMPTY), net.minecraft.registry.DynamicRegistryManager.EMPTY); copy.setWorld(world); world.entities.put(entry.getKey(), copy);
+                var copy = new CorniceAssemblyBlockEntity(entry.getKey(), original.getBlockState());
+                copy.loadCustomOnly(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, net.minecraft.core.RegistryAccess.EMPTY, original.saveWithoutMetadata(net.minecraft.core.RegistryAccess.EMPTY))); copy.setLevel(world); world.entities.put(entry.getKey(), copy);
             }
-            world.states.remove(BlockPos.ORIGIN); world.entities.remove(BlockPos.ORIGIN);
-            for (int index : order) add(world, BlockPos.ORIGIN, parts.get(index));
-            require(partKey(CorniceAssembly.contents(world, BlockPos.ORIGIN)).equals(partKey(CorniceAssembly.contents(reference.world, BlockPos.ORIGIN))),
+            world.states.remove(BlockPos.ZERO); world.entities.remove(BlockPos.ZERO);
+            for (int index : order) add(world, BlockPos.ZERO, parts.get(index));
+            require(partKey(CorniceAssembly.contents(world, BlockPos.ZERO)).equals(partKey(CorniceAssembly.contents(reference.world, BlockPos.ZERO))),
                     "One of 24 cover/two-slope/cardinal orders lost a part");
-            require(!VoxelShapes.matchesAnywhere(expected, world.getBlockState(BlockPos.ORIGIN).getOutlineShape(world, BlockPos.ORIGIN), BooleanBiFunction.NOT_SAME),
+            require(!Shapes.joinIsNotEmpty(expected, world.getBlockState(BlockPos.ZERO).getShape(world, BlockPos.ZERO), BooleanOp.NOT_SAME),
                     "One of 24 top-cell placement orders changed its physical outline");
             orderings++;
         }
@@ -293,52 +298,52 @@ public final class CorniceAssemblyLaunchChecks {
         for (BlockPos owner : scene.owners) {
             BlockState basis = scene.world.getBlockState(owner);
             var entity = (CorniceAssemblyBlockEntity) scene.world.getBlockEntity(owner);
-            NbtCompound saved = entity.createNbt(net.minecraft.registry.DynamicRegistryManager.EMPTY);
+            CompoundTag saved = entity.saveWithoutMetadata(net.minecraft.core.RegistryAccess.EMPTY);
             CorniceAssembly.Contents expected = CorniceAssembly.contents(scene.world, owner);
-            for (BlockRotation rotation : BlockRotation.values()) for (BlockMirror mirror : BlockMirror.values()) {
+            for (Rotation rotation : Rotation.values()) for (Mirror mirror : Mirror.values()) {
                 BlockState transformed = basis.rotate(rotation).mirror(mirror);
-                var copy = new CorniceAssemblyBlockEntity(owner, transformed); copy.readNbt(saved.copy(), net.minecraft.registry.DynamicRegistryManager.EMPTY);
+                var copy = new CorniceAssemblyBlockEntity(owner, transformed); copy.loadCustomOnly(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, net.minecraft.core.RegistryAccess.EMPTY, saved.copy()));
                 CorniceAssembly.Contents actual = copy.worldContents(transformed);
                 List<BlockState> parts = expected.parts().stream().map(p -> p.rotate(rotation).mirror(mirror)).toList();
                 require(partKey(actual).equals(parts.stream().map(Object::toString).sorted().toList()), "NBT move/rotate/mirror changed component states");
                 require(CorniceAssembly.toWorld(CorniceAssembly.toLocal(actual, transformed), transformed).equals(actual),
                         "Assembly basis conversion is not reversible");
-                require(copy.getRenderAttachmentData() == copy.getRenderAttachmentData(), "Unchanged transformed attachment was rebuilt");
+                require(copy.getRenderData() == copy.getRenderData(), "Unchanged transformed attachment was rebuilt");
                 transforms++;
             }
-            var restored = new CorniceAssemblyBlockEntity(owner, basis); restored.readNbt(entity.toInitialChunkDataNbt(net.minecraft.registry.DynamicRegistryManager.EMPTY), net.minecraft.registry.DynamicRegistryManager.EMPTY);
+            var restored = new CorniceAssemblyBlockEntity(owner, basis); restored.loadCustomOnly(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, net.minecraft.core.RegistryAccess.EMPTY, entity.getUpdateTag(net.minecraft.core.RegistryAccess.EMPTY)));
             require(restored.worldContents(basis).equals(expected), "Initial client chunk NBT lost parts/cover settings");
-            require(entity.toUpdatePacket() != null, "Assembly has no client entity update packet");
+            require(entity.getUpdatePacket() != null, "Assembly has no client entity update packet");
         }
     }
 
     private static void immutableAndMalformedNbt() {
-        List<BlockState> mutable = new ArrayList<>(List.of(cornice("modern").getDefaultState()));
+        List<BlockState> mutable = new ArrayList<>(List.of(cornice("modern").defaultBlockState()));
         var snapshot = new CorniceAssembly.Contents(mutable, ceiling()); mutable.clear();
         require(snapshot.cornices().size() == 1 && snapshot.parts().size() == 2, "Attachment retained a mutable caller list");
         try { snapshot.parts().clear(); throw new AssertionError("Attachment parts are mutable"); } catch (UnsupportedOperationException expected) { }
-        NbtCompound invalid = new NbtCompound(); NbtList entries = new NbtList();
-        for (int index = 0; index < 12; index++) entries.add(NbtHelper.fromBlockState(cornice("modern").getDefaultState()));
-        invalid.put("Cornices", entries); invalid.put("Cover", NbtHelper.fromBlockState(Blocks.STONE.getDefaultState()));
-        var entity = new CorniceAssemblyBlockEntity(BlockPos.ORIGIN, carrier.getDefaultState()); entity.readNbt(invalid, net.minecraft.registry.DynamicRegistryManager.EMPTY);
+        CompoundTag invalid = new CompoundTag(); ListTag entries = new ListTag();
+        for (int index = 0; index < 12; index++) entries.add(NbtUtils.writeBlockState(cornice("modern").defaultBlockState()));
+        invalid.put("Cornices", entries); invalid.put("Cover", NbtUtils.writeBlockState(Blocks.STONE.defaultBlockState()));
+        var entity = new CorniceAssemblyBlockEntity(BlockPos.ZERO, carrier.defaultBlockState()); entity.loadCustomOnly(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, net.minecraft.core.RegistryAccess.EMPTY, invalid));
         require(entity.contents().cornices().size() <= 4 && entity.contents().cover() == null, "Untrusted NBT escaped the four-part/type bounds");
     }
 
     private static void compoundExactPlanes() throws ReflectiveOperationException {
-        var combine = CorniceAssemblyBlock.class.getDeclaredMethod("combined", List.class); combine.setAccessible(true);
-        VoxelShape body = VoxelShapes.cuboid(-.375, .25, .0625, 1.75, 1, .4375);
-        VoxelShape ornament = VoxelShapes.cuboid(.28125, .6875, -.0625, .3125, .75, .5);
+        var joinUnoptimized = CorniceAssemblyBlock.class.getDeclaredMethod("combined", List.class); joinUnoptimized.setAccessible(true);
+        VoxelShape body = Shapes.create(-.375, .25, .0625, 1.75, 1, .4375);
+        VoxelShape ornament = Shapes.create(.28125, .6875, -.0625, .3125, .75, .5);
         for (Direction face : Direction.values()) {
-            VoxelShape thinCover = cover.getDefaultState().with(CoverBlock.ATTACH, face)
-                    .getOutlineShape(net.minecraft.world.EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+            VoxelShape thinCover = cover.defaultBlockState().setValue(CoverBlock.ATTACH, face)
+                    .getShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             List<VoxelShape> parts = List.of(body, ornament, thinCover);
-            VoxelShape actual = (VoxelShape) combine.invoke(null, parts);
-            VoxelShape reference = VoxelShapes.union(VoxelShapes.union(body, ornament), thinCover);
-            require(!VoxelShapes.matchesAnywhere(actual, reference, BooleanBiFunction.NOT_SAME),
+            VoxelShape actual = (VoxelShape) joinUnoptimized.invoke(null, parts);
+            VoxelShape reference = Shapes.or(Shapes.or(body, ornament), thinCover);
+            require(!Shapes.joinIsNotEmpty(actual, reference, BooleanOp.NOT_SAME),
                     "Compound shape rounded a thin cover or changed an ornament/overhang: " + face);
-            require(actual == combine.invoke(null, parts), "Identical compound inputs missed the immutable union cache");
-            require(actual.getBoundingBoxes() == actual.getBoundingBoxes(), "Compound ray boxes are rebuilt on every selection");
-            try { actual.getBoundingBoxes().clear(); throw new AssertionError("Compound boxes are mutable"); }
+            require(actual == joinUnoptimized.invoke(null, parts), "Identical compound inputs missed the immutable union cache");
+            require(actual.toAabbs() == actual.toAabbs(), "Compound ray boxes are rebuilt on every selection");
+            try { actual.toAabbs().clear(); throw new AssertionError("Compound boxes are mutable"); }
             catch (UnsupportedOperationException expected) { }
         }
         System.out.println("ERYDON_CORNICE_ASSEMBLY_EXACT_UNION_OK: all six off-grid thin-cover planes, ornament envelopes and negative/extended bounds match native union; immutable boxes reused");
@@ -346,48 +351,48 @@ public final class CorniceAssemblyLaunchChecks {
 
     private static void capacityAndRemoval() {
         MemoryWorld world = world(); BlockPos pos = new BlockPos(16, 0, 16);
-        world.states.put(pos.up(), Blocks.STONE.getDefaultState());
-        for (Direction facing : Direction.Type.HORIZONTAL) world.states.put(pos.offset(facing), Blocks.STONE.getDefaultState());
+        world.states.put(pos.above(), Blocks.STONE.defaultBlockState());
+        for (Direction facing : Direction.Plane.HORIZONTAL) world.states.put(pos.relative(facing), Blocks.STONE.defaultBlockState());
         VoxelShape beforeFourth = null; BlockState samePose = null; int installed = 0;
-        for (Direction facing : Direction.Type.HORIZONTAL) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
             if (installed++ == 3) { samePose = world.getBlockState(pos); beforeFourth = samePose.getCollisionShape(world, pos); }
-            add(world, pos, cornice("modern").getDefaultState().with(CorniceBlock.FACING, facing));
+            add(world, pos, cornice("modern").defaultBlockState().setValue(CorniceBlock.FACING, facing));
         }
-        require(world.getBlockState(pos) == samePose && VoxelShapes.matchesAnywhere(beforeFourth,
-                samePose.getCollisionShape(world, pos), BooleanBiFunction.NOT_SAME),
+        require(world.getBlockState(pos) == samePose && Shapes.joinIsNotEmpty(beforeFourth,
+                samePose.getCollisionShape(world, pos), BooleanOp.NOT_SAME),
                 "Unchanged carrier state cached collision instead of following its new fourth paid part");
         add(world, pos, ceiling());
         var contents = CorniceAssembly.contents(world, pos);
-        CollisionShapeChecks.check(carrier.getCollisionShape(samePose, world, pos, ShapeContext.absent()),
-                samePose.getCollisionShape(world, pos, ShapeContext.absent()));
+        CollisionShapeChecks.check(carrier.getCollisionShape(samePose, world, pos, CollisionContext.empty()),
+                samePose.getCollisionShape(world, pos, CollisionContext.empty()));
         require(contents.cornices().size() == 4 && contents.parts().size() == 5, "Four paid cornices and cover do not fit");
-        require(!CorniceAssembly.canAdd(world, pos, cornice("georgian").getDefaultState()), "Fifth paid cornice entered a full owner");
+        require(!CorniceAssembly.canAdd(world, pos, cornice("georgian").defaultBlockState()), "Fifth paid cornice entered a full owner");
         require(!CorniceAssembly.canAdd(world, pos, ceiling()), "A second cover entered the same owner");
-        require(world.getBlockState(pos).getLuminance() == 15, "Lit cover did not set carrier block light");
-        Object oldAttachment = world.getBlockEntity(pos) instanceof CorniceAssemblyBlockEntity entity ? entity.getRenderAttachmentData() : null;
+        require(world.getBlockState(pos).getLightEmission() == 15, "Lit cover did not set carrier block light");
+        Object oldAttachment = world.getBlockEntity(pos) instanceof CorniceAssemblyBlockEntity entity ? entity.getRenderData() : null;
         require(CorniceAssembly.removePart(world, pos, 4) == contents.cover(), "Removing a cover returned a different paid component");
-        require(CorniceAssembly.contents(world, pos).cornices().size() == 4 && world.getBlockState(pos).getLuminance() == 0,
+        require(CorniceAssembly.contents(world, pos).cornices().size() == 4 && world.getBlockState(pos).getLightEmission() == 0,
                 "Removing a cover removed moulding or retained its light");
         require(oldAttachment instanceof CorniceAssembly.Contents old && old.parts().size() == 5, "Publishing new contents mutated an old render snapshot");
         for (int index = 0; index < 4; index++) require(CorniceAssembly.removePart(world, pos, 0) != null, "Paid cornice disappeared during partial breaking");
         require(world.getBlockState(pos).isAir(), "Empty assembly left an invisible carrier");
-        MemoryWorld wet = world(); wet.states.put(pos, Blocks.WATER.getDefaultState()); wet.states.put(pos.up(), Blocks.STONE.getDefaultState());
-        wet.states.put(pos.north(), Blocks.STONE.getDefaultState());
-        add(wet, pos, cornice("modern").getDefaultState()); add(wet, pos, ceiling());
-        require(wet.getBlockState(pos).get(CorniceAssemblyBlock.WATERLOGGED), "Assembly lost original water");
+        MemoryWorld wet = world(); wet.states.put(pos, Blocks.WATER.defaultBlockState()); wet.states.put(pos.above(), Blocks.STONE.defaultBlockState());
+        wet.states.put(pos.north(), Blocks.STONE.defaultBlockState());
+        add(wet, pos, cornice("modern").defaultBlockState()); add(wet, pos, ceiling());
+        require(wet.getBlockState(pos).getValue(CorniceAssemblyBlock.WATERLOGGED), "Assembly lost original water");
         CorniceAssembly.removePart(wet, pos, 1); CorniceAssembly.removePart(wet, pos, 0);
-        require(wet.getBlockState(pos).isOf(Blocks.WATER), "Last removed paid part did not restore original water");
+        require(wet.getBlockState(pos).is(Blocks.WATER), "Last removed paid part did not restore original water");
     }
 
     private static void duplicateSupport() {
-        MemoryWorld world = world(); BlockPos owner = BlockPos.ORIGIN;
-        world.states.put(owner.west(), slope(Direction.NORTH)); world.states.put(owner.up(), Blocks.STONE.getDefaultState());
-        BlockState first = pose(cornice("modern").getDefaultState(), CorniceBlock.CorniceShape.DIAGONAL_PRIMARY, Direction.NORTH);
+        MemoryWorld world = world(); BlockPos owner = BlockPos.ZERO;
+        world.states.put(owner.west(), slope(Direction.NORTH)); world.states.put(owner.above(), Blocks.STONE.defaultBlockState());
+        BlockState first = pose(cornice("modern").defaultBlockState(), CorniceBlock.CorniceShape.DIAGONAL_PRIMARY, Direction.NORTH);
         add(world, owner, first); add(world, owner, ceiling());
-        BlockState otherMaterial = pose(cornice("georgian").getDefaultState(), CorniceBlock.CorniceShape.DIAGONAL_PRIMARY, Direction.NORTH);
+        BlockState otherMaterial = pose(cornice("georgian").defaultBlockState(), CorniceBlock.CorniceShape.DIAGONAL_PRIMARY, Direction.NORTH);
         require(!CorniceAssembly.canAdd(world, owner, otherMaterial), "A different style duplicated the same slope face");
         BlockPos alternate = owner.west().south();
-        BlockState alternatePose = first.with(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_SECONDARY);
+        BlockState alternatePose = first.setValue(CorniceBlock.SHAPE, CorniceBlock.CorniceShape.DIAGONAL_SECONDARY);
         require(!CorniceAssembly.canAdd(world, alternate, alternatePose), "Alternate front cell duplicated an already paid slope face");
         require(CorniceItem.target(world, owner.west(), Direction.SOUTH, first) == null, "Item target bypassed physical support duplicate rejection");
         world.states.remove(owner.west());
@@ -396,87 +401,87 @@ public final class CorniceAssemblyLaunchChecks {
 
     private static void paidItemPaths() {
         for (boolean coverFirst : new boolean[]{false, true}) {
-            MemoryWorld world = world(); BlockPos pos = BlockPos.ORIGIN;
-            world.states.put(pos.up(), Blocks.STONE.getDefaultState()); world.states.put(pos.west(), slope(Direction.NORTH));
-            BlockState initial = coverFirst ? ceiling() : pose(cornice("modern").getDefaultState(), CorniceBlock.CorniceShape.DIAGONAL_PRIMARY, Direction.NORTH);
+            MemoryWorld world = world(); BlockPos pos = BlockPos.ZERO;
+            world.states.put(pos.above(), Blocks.STONE.defaultBlockState()); world.states.put(pos.west(), slope(Direction.NORTH));
+            BlockState initial = coverFirst ? ceiling() : pose(cornice("modern").defaultBlockState(), CorniceBlock.CorniceShape.DIAGONAL_PRIMARY, Direction.NORTH);
             add(world, pos, initial);
             ItemStack stack = new ItemStack(coverFirst ? cornice("modern").asItem() : cover.asItem(), 3);
-            if (!coverFirst) stack.set(net.minecraft.component.DataComponentTypes.BLOCK_STATE,
-                    new net.minecraft.component.type.BlockStateComponent(Map.of("light", "bright", "finish", "gloss")));
+            if (!coverFirst) stack.set(net.minecraft.core.component.DataComponents.BLOCK_STATE,
+                    new net.minecraft.world.item.component.BlockItemStateProperties(Map.of("light", "bright", "finish", "gloss")));
             BlockPos clicked = coverFirst ? pos.west() : pos;
             Direction side = coverFirst ? Direction.EAST : Direction.DOWN;
-            ItemUsageContext context = new ItemUsageContext(world, null, Hand.MAIN_HAND, stack,
-                    new BlockHitResult(Vec3d.ofCenter(clicked), side, clicked, false));
-            ActionResult result = stack.getItem().useOnBlock(context);
-            require(result.isAccepted() && stack.getCount() == 2, "Actual shared item path did not consume exactly one paid item");
+            UseOnContext context = UseOnContext.nonPlayer(world, stack,
+                    new BlockHitResult(Vec3.atCenterOf(clicked), side, clicked, false));
+            InteractionResult result = stack.getItem().useOn(context);
+            require(result.consumesAction() && stack.getCount() == 2, "Actual shared item path did not consume exactly one paid item");
             var stored = CorniceAssembly.contents(world, pos);
             require(stored.cornices().size() == 1 && stored.cover() != null, "Actual cover-first/cornice-first item placement lost a component");
-            require(stored.cover().get(CoverBlock.FINISH) == CoverBlock.CoverFinish.GLOSS
+            require(stored.cover().getValue(CoverBlock.FINISH) == CoverBlock.CoverFinish.GLOSS
                     && CoverBlock.luminance(stored.cover()) == 15, "Actual item path lost cover stack settings");
-            require(world.states.get(pos.up()).isOf(Blocks.STONE), "Actual item placement replaced the ceiling");
-            require(world.sounds == 1 && world.events == 1, "Shared item placement omitted or duplicated vanilla sound/event side effects");
+            require(world.states.get(pos.above()).is(Blocks.STONE), "Actual item placement replaced the ceiling");
+            require(world.sounds == 1 && world.events == 1, "Shared item placement omitted or duplicated vanilla sound/event side effects, sounds=" + world.sounds + ", events=" + world.events + ", coverFirst=" + coverFirst);
         }
         MemoryWorld blocked = world(); blocked.placementAllowed = false;
-        blocked.states.put(BlockPos.ORIGIN.up(), Blocks.STONE.getDefaultState()); blocked.states.put(BlockPos.ORIGIN.west(), slope(Direction.NORTH));
-        add(blocked, BlockPos.ORIGIN, ceiling()); blocked.writes.clear();
+        blocked.states.put(BlockPos.ZERO.above(), Blocks.STONE.defaultBlockState()); blocked.states.put(BlockPos.ZERO.west(), slope(Direction.NORTH));
+        add(blocked, BlockPos.ZERO, ceiling()); blocked.writes.clear();
         ItemStack stack = new ItemStack(cornice("modern").asItem(), 3);
-        var context = new ItemUsageContext(blocked, null, Hand.MAIN_HAND, stack,
-                new BlockHitResult(Vec3d.ofCenter(BlockPos.ORIGIN.west()), Direction.EAST, BlockPos.ORIGIN.west(), false));
-        require(!stack.getItem().useOnBlock(context).isAccepted() && stack.getCount() == 3 && blocked.writes.isEmpty(),
+        var context = UseOnContext.nonPlayer(blocked, stack,
+                new BlockHitResult(Vec3.atCenterOf(BlockPos.ZERO.west()), Direction.EAST, BlockPos.ZERO.west(), false));
+        require(!stack.getItem().useOn(context).consumesAction() && stack.getCount() == 3 && blocked.writes.isEmpty(),
                 "A rejected valid shared placement fell back to a different cell or consumed an item");
     }
 
     private static void ordinaryItemExtension() {
-        MemoryWorld world = world(); BlockPos owner = BlockPos.ORIGIN, next = owner.east();
-        BlockState nativeCornice = cornice("modern").getDefaultState();
-        world.states.put(owner, nativeCornice); world.states.put(owner.north(), Blocks.STONE.getDefaultState());
-        world.states.put(next.north(), Blocks.STONE.getDefaultState());
+        MemoryWorld world = world(); BlockPos owner = BlockPos.ZERO, next = owner.east();
+        BlockState nativeCornice = cornice("modern").defaultBlockState();
+        world.states.put(owner, nativeCornice); world.states.put(owner.north(), Blocks.STONE.defaultBlockState());
+        world.states.put(next.north(), Blocks.STONE.defaultBlockState());
         ItemStack stack = new ItemStack(cornice("modern").asItem(), 3);
-        var context = new ItemUsageContext(world, null, Hand.MAIN_HAND, stack,
-                new BlockHitResult(new Vec3d(1, .95, .25), Direction.EAST, owner, false));
-        require(stack.getItem().useOnBlock(context).isAccepted() && stack.getCount() == 2,
+        var context = UseOnContext.nonPlayer(world, stack,
+                new BlockHitResult(new Vec3(1, .95, .25), Direction.EAST, owner, false));
+        require(stack.getItem().useOn(context).consumesAction() && stack.getCount() == 2,
                 "Clicking a duplicate same-cell attachment blocked ordinary paid run extension");
-        require(world.getBlockState(owner) == nativeCornice && world.getBlockState(next).isOf(nativeCornice.getBlock()),
+        require(world.getBlockState(owner) == nativeCornice && world.getBlockState(next).is(nativeCornice.getBlock()),
                 "Ordinary end-face extension replaced its source or missed the next supported cell");
     }
 
     private static void legacyOuterConversion() {
         MemoryWorld world = world(); world.lifecycle = true;
-        BlockState block = cornice("modern").getDefaultState();
-        BlockPos outer = BlockPos.ORIGIN, north = outer.north(), east = outer.east();
+        BlockState block = cornice("modern").defaultBlockState();
+        BlockPos outer = BlockPos.ZERO, north = outer.north(), east = outer.east();
         BlockState oldOuter = pose(block, CorniceBlock.CorniceShape.OUTER_CORNER, Direction.EAST);
         BlockState arm = pose(block, CorniceBlock.CorniceShape.STRAIGHT, Direction.EAST);
         world.states.put(outer, oldOuter); world.states.put(north, arm);
         world.states.put(east, pose(block, CorniceBlock.CorniceShape.STRAIGHT, Direction.NORTH));
-        world.states.put(outer.east().north(), Blocks.STONE.getDefaultState());
-        world.states.put(north.up(), Blocks.STONE.getDefaultState());
+        world.states.put(outer.east().north(), Blocks.STONE.defaultBlockState());
+        world.states.put(north.above(), Blocks.STONE.defaultBlockState());
         add(world, north, ceiling());
         require(world.getBlockState(outer) == oldOuter, "Cover conversion made a supported native outer corner disappear or change pose");
         require(CorniceAssembly.contents(world, north).cornices().equals(List.of(arm))
                 && CorniceAssembly.contents(world, north).cover() != null
-                && world.getBlockState(east).isOf(block.getBlock()), "Conversion observer lost one of the three paid native cornices");
+                && world.getBlockState(east).is(block.getBlock()), "Conversion observer lost one of the three paid native cornices");
         System.out.println("ERYDON_CORNICE_ASSEMBLY_OBSERVER_OK: actual old-cornice replacement callback runs before carrier entity publication; supported outer corner and both arms survive");
     }
 
     private static void oldCoverPlane() {
-        MemoryWorld world = world(); BlockPos owner = BlockPos.ORIGIN, west = owner.west();
-        world.states.put(owner.north(), Blocks.STONE.getDefaultState());
-        world.states.put(owner.up(), Blocks.STONE.getDefaultState()); world.states.put(west.up(), Blocks.STONE.getDefaultState());
-        BlockState large = ceiling().with(CoverBlock.SIZE, CoverBlock.CoverSize.LARGE);
+        MemoryWorld world = world(); BlockPos owner = BlockPos.ZERO, west = owner.west();
+        world.states.put(owner.north(), Blocks.STONE.defaultBlockState());
+        world.states.put(owner.above(), Blocks.STONE.defaultBlockState()); world.states.put(west.above(), Blocks.STONE.defaultBlockState());
+        BlockState large = ceiling().setValue(CoverBlock.SIZE, CoverBlock.CoverSize.LARGE);
         world.states.put(west, large);
-        add(world, owner, cornice("modern").getDefaultState()); add(world, owner, large);
-        require((world.getBlockState(west).get(CoverBlock.EXT).mask & 2) == 0, "Large neighbour did not hide its east strip against the shared UP cover");
+        add(world, owner, cornice("modern").defaultBlockState()); add(world, owner, large);
+        require((world.getBlockState(west).getValue(CoverBlock.EXT).mask & 2) == 0, "Large neighbour did not hide its east strip against the shared UP cover");
         var contents = CorniceAssembly.contents(world, owner);
-        require(CorniceAssembly.replacePart(world, owner, contents.cornices().size(), contents.cover().with(CoverBlock.ATTACH, Direction.NORTH)),
+        require(CorniceAssembly.replacePart(world, owner, contents.cornices().size(), contents.cover().setValue(CoverBlock.ATTACH, Direction.NORTH)),
                 "Supported cover plane change was rejected");
-        require((world.getBlockState(west).get(CoverBlock.EXT).mask & 2) != 0, "Changing a shared cover plane left the old neighbour's east strip hidden");
+        require((world.getBlockState(west).getValue(CoverBlock.EXT).mask & 2) != 0, "Changing a shared cover plane left the old neighbour's east strip hidden");
         require(CorniceAssembly.contents(world, owner).cornices().size() == 1, "Cover plane change removed its paid moulding");
         particleBudget(world, owner);
     }
 
     private static void particleBudget(MemoryWorld world, BlockPos pos) {
         int[] particles = {0};
-        com.oliver.erydon.client.particle.BlockBreakParticleBudget.emit(world.getBlockState(pos).getOutlineShape(world, pos),
+        com.oliver.erydon.client.particle.BlockBreakParticleBudget.emit(world.getBlockState(pos).getShape(world, pos),
                 (x, y, z, vx, vy, vz) -> particles[0]++);
         require(particles[0] > 0 && particles[0] <= com.oliver.erydon.client.particle.BlockBreakParticleBudget.MAX_PARTICLES,
                 "Fragmented shared shape escaped the actual global break-particle cap");
@@ -484,17 +489,17 @@ public final class CorniceAssemblyLaunchChecks {
     }
 
     private static void rejectedReconciliation() {
-        MemoryWorld world = world(); BlockPos pos = BlockPos.ORIGIN;
-        world.states.put(pos.north(), Blocks.STONE.getDefaultState()); world.states.put(pos.up(), Blocks.STONE.getDefaultState());
-        BlockState cornice = cornice("modern").getDefaultState(); add(world, pos, cornice); add(world, pos, ceiling());
+        MemoryWorld world = world(); BlockPos pos = BlockPos.ZERO;
+        world.states.put(pos.north(), Blocks.STONE.defaultBlockState()); world.states.put(pos.above(), Blocks.STONE.defaultBlockState());
+        BlockState cornice = cornice("modern").defaultBlockState(); add(world, pos, cornice); add(world, pos, ceiling());
         var before = CorniceAssembly.contents(world, pos); BlockState host = world.getBlockState(pos);
         world.states.remove(pos.north()); world.writeAllowed = false;
-        carrier.scheduledTick(host, world, pos, net.minecraft.util.math.random.Random.create(0));
+        carrier.tick(host, world, pos, net.minecraft.util.RandomSource.create(0));
         require(CorniceAssembly.contents(world, pos).equals(before) && world.getBlockState(pos) == host && world.spawnedItems == 0,
                 "Rejected normalization changed paid contents or emitted a duplicate drop");
-        world.writeAllowed = true; carrier.scheduledTick(host, world, pos, net.minecraft.util.math.random.Random.create(0));
+        world.writeAllowed = true; carrier.tick(host, world, pos, net.minecraft.util.RandomSource.create(0));
         require(CorniceAssembly.contents(world, pos).cornices().isEmpty() && CorniceAssembly.contents(world, pos).cover() == before.cover()
-                        && world.spawnedItems == 1 && world.lastSpawnedStack.isOf(cornice.getBlock().asItem()),
+                        && world.spawnedItems == 1 && world.lastSpawnedStack.is(cornice.getBlock().asItem()),
                 "Accepted normalization did not emit exactly the removed paid component");
         System.out.println("ERYDON_CORNICE_ASSEMBLY_REJECTED_WRITE_OK: rejected support reconciliation keeps paid contents and emits no drop; successful retry emits one source item");
     }
@@ -503,93 +508,92 @@ public final class CorniceAssemblyLaunchChecks {
         for (boolean ticketed : List.of(false, true)) {
             MemoryWorld world = world();
             BlockPos owner = new BlockPos(7, 0, 8), remote = new BlockPos(16, 1, 8);
-            var dependency = new net.minecraft.util.math.ChunkPos(remote);
-            BlockState moulding = cornice("modern").getDefaultState();
-            Block support = new Block(Block.Settings.copy(Blocks.STONE).dynamicBounds()) {
-                @Override public VoxelShape getCollisionShape(BlockState state, BlockView view, BlockPos pos, ShapeContext context) {
-                    return view.getBlockState(remote).isOf(Blocks.STONE) ? VoxelShapes.fullCube() : VoxelShapes.empty();
+            var dependency = net.minecraft.world.level.ChunkPos.containing(remote);
+            BlockState moulding = cornice("modern").defaultBlockState();
+            Block support = new Block(FixtureProperties.copy(Blocks.STONE).dynamicShape()) {
+                @Override public VoxelShape getCollisionShape(BlockState state, BlockGetter view, BlockPos pos, CollisionContext context) {
+                    return view.getBlockState(remote).is(Blocks.STONE) ? Shapes.block() : Shapes.empty();
                 }
             };
-            world.states.put(owner.north(), Blocks.STONE.getDefaultState());
-            world.states.put(owner.up(), support.getDefaultState());
-            world.states.put(remote, Blocks.STONE.getDefaultState());
+            world.states.put(owner.north(), Blocks.STONE.defaultBlockState());
+            world.states.put(owner.above(), support.defaultBlockState());
+            world.states.put(remote, Blocks.STONE.defaultBlockState());
             add(world, owner, moulding);
             add(world, owner, ceiling());
             BlockState host = world.getBlockState(owner);
             var paid = CorniceAssembly.contents(world, owner);
             var unavailable = ticketed ? world.pendingChunks : world.unloadedChunks;
-            unavailable.add(dependency.toLong());
-            require(world.isChunkLoaded(remote) == ticketed, "Fixture lost the distinction between ticket and ready data");
+            unavailable.add(dependency.pack());
+            require(world.isLoaded(remote) == ticketed, "Fixture lost the distinction between ticket and ready data");
             require(CorniceAssembly.supported(world, owner, moulding), "An unrelated missing chunk invalidated a solid support");
             world.writes.clear();
-            carrier.scheduledTick(host, world, owner, net.minecraft.util.math.random.Random.create(0));
+            carrier.tick(host, world, owner, net.minecraft.util.RandomSource.create(0));
             require(carrier.recalcCluster(world, owner).status() == ClusterRebuildableBlock.RecalcStatus.UNLOADED_EDGE
                     && CorniceAssembly.contents(world, owner).equals(paid) && world.writes.isEmpty() && world.spawnedItems == 0,
                     "Incomplete dynamic cover support changed or dropped paid parts");
-            require(world.blockTicks.getTickCount() == 1 && world.blockTicks.isQueued(owner, carrier),
+            require(world.blockTicks.count() == 1 && world.blockTicks.hasScheduledTick(owner, carrier),
                     "Repeated missing support checks did not coalesce into one vanilla recovery tick");
-            var tick = world.blockTicks.pollNextTick();
+            var tick = world.blockTicks.poll();
             require(tick.triggerTick() >= 100 && tick.triggerTick() < 140, "A pending support was scheduled on every tick");
             // The first attempt can run before a ticketed chunk is published.
-            carrier.scheduledTick(host, world, owner, net.minecraft.util.math.random.Random.create(0));
-            require(world.blockTicks.getTickCount() == 1 && world.spawnedItems == 0 && world.writes.isEmpty(),
+            carrier.tick(host, world, owner, net.minecraft.util.RandomSource.create(0));
+            require(world.blockTicks.count() == 1 && world.spawnedItems == 0 && world.writes.isEmpty(),
                     "A premature retry lost the pending reconciliation");
             unavailable.clear();
-            world.blockTicks.pollNextTick();
-            carrier.scheduledTick(host, world, owner, net.minecraft.util.math.random.Random.create(0));
-            require(CorniceAssembly.contents(world, owner).equals(paid) && world.spawnedItems == 0 && world.blockTicks.getTickCount() == 0,
+            world.blockTicks.poll();
+            carrier.tick(host, world, owner, net.minecraft.util.RandomSource.create(0));
+            require(CorniceAssembly.contents(world, owner).equals(paid) && world.spawnedItems == 0 && world.blockTicks.count() == 0,
                     "Ready solid dynamic support lost its paid cover");
 
-            unavailable.add(dependency.toLong());
-            carrier.scheduledTick(host, world, owner, net.minecraft.util.math.random.Random.create(0));
-            var saved = world.blockTicks.toNbt(0, block -> Registries.BLOCK.getId(block).toString());
-            world.blockTicks = net.minecraft.world.tick.ChunkTickScheduler.create(saved,
-                    id -> Registries.BLOCK.getOrEmpty(Identifier.of(id)), new net.minecraft.util.math.ChunkPos(owner));
-            world.blockTicks.disable(500);
-            var restored = world.blockTicks.pollNextTick();
+            unavailable.add(dependency.pack());
+            carrier.tick(host, world, owner, net.minecraft.util.RandomSource.create(0));
+            var saved = world.blockTicks.pack(0);
+            world.blockTicks = new net.minecraft.world.ticks.LevelChunkTicks<>(saved);
+            world.blockTicks.unpack(500);
+            var restored = world.blockTicks.poll();
             require(restored != null && restored.type() == carrier && restored.pos().equals(owner) && restored.triggerTick() >= 600,
                     "Recovery tick was lost across vanilla chunk save and restore");
             world.states.remove(remote);
             unavailable.clear();
-            carrier.scheduledTick(host, world, restored.pos(), net.minecraft.util.math.random.Random.create(0));
-            require(world.getBlockState(owner).isOf(moulding.getBlock()) && world.spawnedItems == 1
-                    && world.lastSpawnedStack.isOf(cover.asItem()) && world.blockTicks.getTickCount() == 0,
+            carrier.tick(host, world, restored.pos(), net.minecraft.util.RandomSource.create(0));
+            require(world.getBlockState(owner).is(moulding.getBlock()) && world.spawnedItems == 1
+                    && world.lastSpawnedStack.is(cover.asItem()) && world.blockTicks.count() == 0,
                     "Ready air did not remove and return exactly the paid cover");
         }
         System.out.println("ERYDON_CORNICE_ASSEMBLY_PENDING_SUPPORT_OK missing+ticketed=true coalesced=true restoredSolid=retained restoredAir=oneDrop vanillaTickSaveReload=true");
     }
 
     private static void externalCoverRemoval() {
-        MemoryWorld world = world(); world.lifecycle = true; BlockPos pos = BlockPos.ORIGIN, west = pos.west(), diagonal = west.north();
-        world.states.put(pos.north(), Blocks.STONE.getDefaultState());
-        for (BlockPos owner : List.of(pos, west, diagonal)) world.states.put(owner.up(), Blocks.STONE.getDefaultState());
-        BlockState large = ceiling().with(CoverBlock.SIZE, CoverBlock.CoverSize.LARGE);
+        MemoryWorld world = world(); world.lifecycle = true; BlockPos pos = BlockPos.ZERO, west = pos.west(), diagonal = west.north();
+        world.states.put(pos.north(), Blocks.STONE.defaultBlockState());
+        for (BlockPos owner : List.of(pos, west, diagonal)) world.states.put(owner.above(), Blocks.STONE.defaultBlockState());
+        BlockState large = ceiling().setValue(CoverBlock.SIZE, CoverBlock.CoverSize.LARGE);
         world.states.put(west, large); world.states.put(diagonal, large);
-        add(world, pos, cornice("modern").getDefaultState()); add(world, pos, large);
-        require((world.getBlockState(west).get(CoverBlock.EXT).mask & 2) == 0, "Whole-host removal fixture has no hidden east strip");
-        world.states.put(diagonal, world.getBlockState(diagonal).with(CoverBlock.EXT, CoverBlock.CoverExt.M0));
-        world.setBlockState(pos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
-        require((world.getBlockState(west).get(CoverBlock.EXT).mask & 2) != 0, "External shared-host removal left its old neighbouring cover strip hidden");
-        require(world.getBlockState(diagonal).get(CoverBlock.EXT) != CoverBlock.CoverExt.M0,
+        add(world, pos, cornice("modern").defaultBlockState()); add(world, pos, large);
+        require((world.getBlockState(west).getValue(CoverBlock.EXT).mask & 2) == 0, "Whole-host removal fixture has no hidden east strip");
+        world.states.put(diagonal, world.getBlockState(diagonal).setValue(CoverBlock.EXT, CoverBlock.CoverExt.M0));
+        world.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        require((world.getBlockState(west).getValue(CoverBlock.EXT).mask & 2) != 0, "External shared-host removal left its old neighbouring cover strip hidden");
+        require(world.getBlockState(diagonal).getValue(CoverBlock.EXT) != CoverBlock.CoverExt.M0,
                 "External shared-host removal skipped the old plane's diagonal refresh");
         System.out.println("ERYDON_CORNICE_ASSEMBLY_EXTERNAL_REMOVAL_OK: whole-host replacement captures old cover before entity removal and refreshes cardinal plus diagonal old-plane neighbours");
     }
 
     private static void localRecalc() {
-        Scene scene = ring("modern", BlockRotation.NONE, false); MemoryWorld world = scene.world;
-        var original = CorniceAssembly.contents(world, BlockPos.ORIGIN); world.writes.clear(); world.loaded = false;
-        var blocked = carrier.recalcCluster(world, BlockPos.ORIGIN);
+        Scene scene = ring("modern", Rotation.NONE, false); MemoryWorld world = scene.world;
+        var original = CorniceAssembly.contents(world, BlockPos.ZERO); world.writes.clear(); world.loaded = false;
+        var blocked = carrier.recalcCluster(world, BlockPos.ZERO);
         require(blocked.status() == ClusterRebuildableBlock.RecalcStatus.UNLOADED_EDGE && world.writes.isEmpty()
-                && CorniceAssembly.contents(world, BlockPos.ORIGIN).equals(original), "Recalc mutated a shared cell before loaded-edge validation");
+                && CorniceAssembly.contents(world, BlockPos.ZERO).equals(original), "Recalc mutated a shared cell before loaded-edge validation");
         world.loaded = true;
-        var result = carrier.recalcCluster(world, BlockPos.ORIGIN);
-        require(result.recalculated() && result.positions().equals(Set.of(BlockPos.ORIGIN)), "Assembly recalc grew into a neighbour BFS");
-        require(CorniceAssembly.contents(world, BlockPos.ORIGIN).equals(original), "Safe recalc lost an existing paid part");
+        var result = carrier.recalcCluster(world, BlockPos.ZERO);
+        require(result.recalculated() && result.positions().equals(Set.of(BlockPos.ZERO)), "Assembly recalc grew into a neighbour BFS");
+        require(CorniceAssembly.contents(world, BlockPos.ZERO).equals(original), "Safe recalc lost an existing paid part");
         MemoryWorld edge = world(); BlockPos seed = new BlockPos(11, 0, 0);
-        edge.states.put(seed.north(), Blocks.STONE.getDefaultState()); edge.states.put(seed.up(), Blocks.STONE.getDefaultState());
-        add(edge, seed, cornice("modern").getDefaultState()); add(edge, seed, ceiling());
+        edge.states.put(seed.north(), Blocks.STONE.defaultBlockState()); edge.states.put(seed.above(), Blocks.STONE.defaultBlockState());
+        add(edge, seed, cornice("modern").defaultBlockState()); add(edge, seed, ceiling());
         var contents = CorniceAssembly.contents(edge, seed); BlockState state = edge.getBlockState(seed); edge.writes.clear();
-        edge.unloadedChunks.add(net.minecraft.util.math.ChunkPos.toLong(1, 0));
+        edge.unloadedChunks.add(net.minecraft.world.level.ChunkPos.pack(1, 0));
         var boundary = carrier.recalcCluster(edge, seed);
         require(boundary.status() == ClusterRebuildableBlock.RecalcStatus.UNLOADED_EDGE && edge.writes.isEmpty()
                         && edge.getBlockState(seed) == state && CorniceAssembly.contents(edge, seed).equals(contents),
@@ -598,25 +602,25 @@ public final class CorniceAssemblyLaunchChecks {
     }
 
     private static void lightingAndAttachments() throws Exception {
-        Scene scene = ring("gothic", BlockRotation.NONE, false);
+        Scene scene = ring("gothic", Rotation.NONE, false);
         Map<BlockPos, Object> attachments = new HashMap<>();
-        for (BlockPos owner : scene.owners) attachments.put(owner, ((CorniceAssemblyBlockEntity) scene.world.getBlockEntity(owner)).getRenderAttachmentData());
-        BlockView snapshot = (BlockView) Proxy.newProxyInstance(BlockView.class.getClassLoader(),
-                new Class[]{BlockView.class, RenderAttachedBlockView.class}, (proxy, method, args) -> switch (method.getName()) {
-                    case "getBlockState" -> scene.world.states.getOrDefault(args[0], Blocks.AIR.getDefaultState());
-                    case "getBlockEntityRenderAttachment" -> attachments.get(args[0]);
+        for (BlockPos owner : scene.owners) attachments.put(owner, ((CorniceAssemblyBlockEntity) scene.world.getBlockEntity(owner)).getRenderData());
+        BlockGetter snapshot = (BlockGetter) Proxy.newProxyInstance(BlockGetter.class.getClassLoader(),
+                new Class[]{BlockGetter.class, FabricBlockGetter.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getBlockState" -> scene.world.states.getOrDefault(args[0], Blocks.AIR.defaultBlockState());
+                    case "getBlockEntityRenderData" -> attachments.get(args[0]);
                     case "getBlockEntity" -> throw new AssertionError("Render attachment path queried a live mutable entity");
-                    case "getFluidState" -> scene.world.states.getOrDefault(args[0], Blocks.AIR.getDefaultState()).getFluidState();
+                    case "getFluidState" -> scene.world.states.getOrDefault(args[0], Blocks.AIR.defaultBlockState()).getFluidState();
                     case "getHeight" -> 384;
-                    case "getBottomY" -> -64;
+                    case "getMinY" -> -64;
                     default -> { if (method.isDefault()) yield InvocationHandler.invokeDefault(proxy, method, args); throw new UnsupportedOperationException(method.toString()); }
                 });
         for (BlockPos owner : scene.owners) {
             require(CorniceAssembly.contents(snapshot, owner) == attachments.get(owner), "Render worker did not reuse its immutable attachment");
-            require(!snapshot.getBlockState(owner).getOutlineShape(snapshot, owner).isEmpty(), "Attachment-only view lost composite shape");
+            require(!snapshot.getBlockState(owner).getShape(snapshot, owner).isEmpty(), "Attachment-only view lost composite shape");
             for (BlockState part : CorniceAssembly.contents(snapshot, owner).cornices()) {
-                BlockView partView = (BlockView) Proxy.newProxyInstance(BlockView.class.getClassLoader(),
-                        new Class[]{BlockView.class, RenderAttachedBlockView.class}, (proxy, method, args) -> {
+                BlockGetter partView = (BlockGetter) Proxy.newProxyInstance(BlockGetter.class.getClassLoader(),
+                        new Class[]{BlockGetter.class, FabricBlockGetter.class}, (proxy, method, args) -> {
                             if (method.getName().equals("getBlockState") && owner.equals(args[0])) return part;
                             return method.invoke(snapshot, args);
                         });
@@ -624,44 +628,44 @@ public final class CorniceAssemblyLaunchChecks {
                         "Original-part render view lost shared geometry after the native-state fast path");
             }
         }
-        BlockState[] missingState = {carrier.getDefaultState()};
-        BlockView missingAttachment = (BlockView) Proxy.newProxyInstance(BlockView.class.getClassLoader(),
-                new Class[]{BlockView.class, RenderAttachedBlockView.class}, (proxy, method, args) -> switch (method.getName()) {
+        BlockState[] missingState = {carrier.defaultBlockState()};
+        BlockGetter missingAttachment = (BlockGetter) Proxy.newProxyInstance(BlockGetter.class.getClassLoader(),
+                new Class[]{BlockGetter.class, FabricBlockGetter.class}, (proxy, method, args) -> switch (method.getName()) {
                     case "getBlockState" -> missingState[0];
-                    case "getBlockEntityRenderAttachment" -> null;
+                    case "getBlockEntityRenderData" -> null;
                     case "getBlockEntity" -> throw new AssertionError("Missing captured attachment fell back to a live entity");
                     case "getFluidState" -> missingState[0].getFluidState();
                     case "getHeight" -> 384;
-                    case "getBottomY" -> -64;
+                    case "getMinY" -> -64;
                     default -> { if (method.isDefault()) yield InvocationHandler.invokeDefault(proxy, method, args); throw new UnsupportedOperationException(method.toString()); }
                 });
-        for (BlockState state : carrier.getStateManager().getStates()) {
+        for (BlockState state : carrier.getStateDefinition().getPossibleStates()) {
             missingState[0] = state;
-            require(CorniceAssembly.contents(missingAttachment, BlockPos.ORIGIN).isEmpty()
-                            && state.getOutlineShape(missingAttachment, BlockPos.ORIGIN).isEmpty()
-                            && state.getCollisionShape(missingAttachment, BlockPos.ORIGIN).isEmpty(),
+            require(CorniceAssembly.contents(missingAttachment, BlockPos.ZERO).isEmpty()
+                            && state.getShape(missingAttachment, BlockPos.ZERO).isEmpty()
+                            && state.getCollisionShape(missingAttachment, BlockPos.ZERO).isEmpty(),
                     "Packet-gap carrier inferred uncaptured parts or a live entity");
         }
-        missingState[0] = cornice("modern").getDefaultState();
-        require(CorniceAssembly.contents(missingAttachment, BlockPos.ORIGIN).cornices().equals(List.of(missingState[0])),
+        missingState[0] = cornice("modern").defaultBlockState();
+        require(CorniceAssembly.contents(missingAttachment, BlockPos.ZERO).cornices().equals(List.of(missingState[0])),
                 "Missing attachment hid an ordinary standalone cornice");
         missingState[0] = ceiling();
-        require(CorniceAssembly.contents(missingAttachment, BlockPos.ORIGIN).cover() == missingState[0],
+        require(CorniceAssembly.contents(missingAttachment, BlockPos.ZERO).cover() == missingState[0],
                 "Missing attachment hid an ordinary standalone cover");
         System.out.println("ERYDON_CORNICE_ASSEMBLY_NULL_ATTACHMENT_OK: all 48 captured carrier states stay empty without live entity access during packet gap; ordinary native parts retain standalone fallback");
         var executor = Executors.newSingleThreadExecutor();
         int before = scene.world.reads, beBefore = scene.world.entityReads;
         try {
             executor.submit(() -> {
-                for (BlockState state : carrier.getStateManager().getStates()) {
-                    carrier.getOutlineShape(state, scene.world, BlockPos.ORIGIN, ShapeContext.absent());
-                    carrier.getCollisionShape(state, scene.world, BlockPos.ORIGIN, ShapeContext.absent());
-                    require(carrier.getOpacity(state, scene.world, BlockPos.ORIGIN) == 0, "Carrier blocks background light");
+                for (BlockState state : carrier.getStateDefinition().getPossibleStates()) {
+                    carrier.getShape(state, scene.world, BlockPos.ZERO, CollisionContext.empty());
+                    carrier.getCollisionShape(state, scene.world, BlockPos.ZERO, CollisionContext.empty());
+                    require(carrier.getLightDampening(state) == 0, "Carrier blocks background light");
                 }
             }).get(10, TimeUnit.SECONDS);
         } finally { executor.shutdownNow(); }
         require(scene.world.reads == before && scene.world.entityReads == beBefore, "Off-thread assembly shape entered world/entity lookup");
-        require(carrier.getTicker(scene.world, carrier.getDefaultState(), ModBlockEntities.corniceAssembly()) == null, "Assembly added a per-tick entity workload");
+        require(carrier.getTicker(scene.world, carrier.defaultBlockState(), ModBlockEntities.corniceAssembly()) == null, "Assembly added a per-tick entity workload");
         System.out.println("ERYDON_CORNICE_ASSEMBLY_LIGHTING_OK: immutable attachment-only shape view; all 48 carrier states avoid world/entity queries off-thread; no entity ticker");
     }
 
@@ -670,9 +674,9 @@ public final class CorniceAssemblyLaunchChecks {
                 System.getProperty("java.version"), System.getProperty("os.name"), System.getProperty("os.arch"),
                 Runtime.getRuntime().availableProcessors(), Runtime.getRuntime().maxMemory() / 1048576.0);
         for (String style : List.of("modern", "georgian", "byzantine", "gothic")) {
-            Scene scene = ring(style, BlockRotation.NONE, false); BlockPos pos = BlockPos.ORIGIN;
+            Scene scene = ring(style, Rotation.NONE, false); BlockPos pos = BlockPos.ZERO;
             BlockState state = scene.world.getBlockState(pos);
-            Supplier<?> outlines = () -> state.getOutlineShape(scene.world, pos);
+            Supplier<?> outlines = () -> state.getShape(scene.world, pos);
             outlines.get(); scene.world.reads = 0; scene.world.entityReads = 0; outlines.get();
             int reads = scene.world.reads, entities = scene.world.entityReads;
             // A discovery reads 25 owners, each with <=4 parts and <=8 support/explicit-arm reads.
@@ -682,7 +686,7 @@ public final class CorniceAssemblyLaunchChecks {
             require(reads <= 1 + CorniceAssembly.MAX_CORNICES * partBound && entities <= reads,
                     "Composite outline escaped its fixed local scan budget");
             System.out.printf(Locale.ROOT, "ERYDON_CORNICE_ASSEMBLY_PERF: %s top-cell 3cornices+cover; %s; %d state/%d entity reads; %d boxes%n",
-                    style, measure(outlines, 96, 256), reads, entities, ((VoxelShape) outlines.get()).getBoundingBoxes().size());
+                    style, measure(outlines, 96, 256), reads, entities, ((VoxelShape) outlines.get()).toAabbs().size());
             var cacheField = CorniceAssemblyBlock.class.getDeclaredField("SHAPES"); cacheField.setAccessible(true);
             var cache = (com.google.common.cache.Cache<?, ?>) cacheField.get(null);
             double[] cold = new double[7];
@@ -694,10 +698,10 @@ public final class CorniceAssemblyLaunchChecks {
                     style, cold[3], cold[0], cold[6], CorniceInteractionShapes.estimatedBytes((VoxelShape) blackhole));
             System.out.printf(Locale.ROOT, "ERYDON_CORNICE_ASSEMBLY_CONTENTS_PERF: %s; %s%n", style,
                     measure(() -> CorniceAssembly.contents(scene.world, pos), 1000, 4000));
-            var marker = new net.minecraft.entity.MarkerEntity(net.minecraft.entity.EntityType.MARKER, null);
-            var context = new RaycastContext(new Vec3d(.5, .95, 1.5), new Vec3d(.5, .95, -.5),
-                    RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, marker);
-            Supplier<?> selection = () -> scene.world.raycast(context);
+
+            var context = new ClipContext(new Vec3(.5, .95, 1.5), new Vec3(.5, .95, -.5),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty());
+            Supplier<?> selection = () -> scene.world.clip(context);
             scene.world.reads = 0; scene.world.entityReads = 0;
             require(((BlockHitResult) selection.get()).getBlockPos().equals(pos), "Timed closed-room selection missed its top shared owner");
             int rayReads = scene.world.reads, rayEntities = scene.world.entityReads;
@@ -708,16 +712,16 @@ public final class CorniceAssemblyLaunchChecks {
     }
 
     private static void maximumCapacityPerformance() throws ReflectiveOperationException {
-        MemoryWorld world = world(); BlockPos pos = BlockPos.ORIGIN;
-        world.states.put(pos.up(), Blocks.STONE.getDefaultState());
+        MemoryWorld world = world(); BlockPos pos = BlockPos.ZERO;
+        world.states.put(pos.above(), Blocks.STONE.defaultBlockState());
         List<String> styles = List.of("modern", "georgian", "byzantine", "gothic"); int style = 0;
-        for (Direction facing : Direction.Type.HORIZONTAL) {
-            world.states.put(pos.offset(facing), Blocks.STONE.getDefaultState());
-            add(world, pos, cornice(styles.get(style++)).getDefaultState().with(CorniceBlock.FACING, facing));
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            world.states.put(pos.relative(facing), Blocks.STONE.defaultBlockState());
+            add(world, pos, cornice(styles.get(style++)).defaultBlockState().setValue(CorniceBlock.FACING, facing));
         }
         add(world, pos, ceiling()); BlockState state = world.getBlockState(pos);
         require(CorniceAssembly.contents(world, pos).parts().size() == 5, "Maximum-cost fixture lost a paid part");
-        Supplier<?> outlines = () -> state.getOutlineShape(world, pos); outlines.get();
+        Supplier<?> outlines = () -> state.getShape(world, pos); outlines.get();
         world.reads = 0; world.entityReads = 0; outlines.get(); int reads = world.reads, entities = world.entityReads;
         var cacheField = CorniceAssemblyBlock.class.getDeclaredField("SHAPES"); cacheField.setAccessible(true);
         var cache = (com.google.common.cache.Cache<?, ?>) cacheField.get(null); double[] cold = new double[7];
@@ -726,7 +730,7 @@ public final class CorniceAssemblyLaunchChecks {
         }
         Arrays.sort(cold); VoxelShape shape = (VoxelShape) outlines.get();
         System.out.printf(Locale.ROOT, "ERYDON_CORNICE_ASSEMBLY_MAX_CAPACITY_PERF: four styles/four cardinal arms+cover; %s; %d state/%d entity reads; cold union median %.3f ms (%.3f..%.3f); %d boxes; retained union estimate %d bytes; child shapes warm, seven independent cache clears%n",
-                measure(outlines, 96, 256), reads, entities, cold[3], cold[0], cold[6], shape.getBoundingBoxes().size(),
+                measure(outlines, 96, 256), reads, entities, cold[3], cold[0], cold[6], shape.toAabbs().size(),
                 CorniceInteractionShapes.estimatedBytes(shape));
         particleBudget(world, pos);
     }
@@ -738,9 +742,9 @@ public final class CorniceAssemblyLaunchChecks {
         for (int index = 0; index < warmup; index++) blackhole = operation.get();
         double[] times = new double[7], bytes = new double[7]; long thread = Thread.currentThread().getId();
         for (int trial = 0; trial < times.length; trial++) {
-            long allocation = meter == null ? 0 : meter.getThreadAllocatedBytes(thread); long start = System.nanoTime();
+            long allocation = meter == null ? 0 : meter.getThreadAllocatedBytes(thread); long from = System.nanoTime();
             for (int index = 0; index < count; index++) blackhole = operation.get();
-            times[trial] = (System.nanoTime() - start) / (double) count;
+            times[trial] = (System.nanoTime() - from) / (double) count;
             bytes[trial] = meter == null ? -1 : (meter.getThreadAllocatedBytes(thread) - allocation) / (double) count;
         }
         Arrays.sort(times); Arrays.sort(bytes);
@@ -750,13 +754,13 @@ public final class CorniceAssemblyLaunchChecks {
     private static void add(MemoryWorld world, BlockPos pos, BlockState state) {
         require(CorniceAssembly.canAdd(world, pos, state) && CorniceAssembly.add(world, pos, state), "Supported paid assembly part was rejected: " + pos + " " + state);
     }
-    private static BlockState ceiling() { return cover.getDefaultState().with(CoverBlock.ATTACH, Direction.UP)
-            .with(CoverBlock.SIZE, CoverBlock.CoverSize.SMALL).with(CoverBlock.FINISH, CoverBlock.CoverFinish.GLOSS).with(CoverBlock.LIGHT, CoverBlock.CoverLight.BRIGHT); }
-    private static CorniceBlock cornice(String style) { return (CorniceBlock) Registries.BLOCK.get(Identifier.of("erydon", "glacium_cornice_" + style)); }
-    private static BlockState pose(BlockState state, CorniceBlock.CorniceShape shape, Direction facing) { return state.with(CorniceBlock.SHAPE, shape).with(CorniceBlock.FACING, facing); }
-    private static BlockState slope(Direction facing) { return Registries.BLOCK.get(Identifier.of("erydon", "glacium_slope_vertical")).getDefaultState().with(SlopeVerticalBlock.FACING, facing); }
+    private static BlockState ceiling() { return cover.defaultBlockState().setValue(CoverBlock.ATTACH, Direction.UP)
+            .setValue(CoverBlock.SIZE, CoverBlock.CoverSize.SMALL).setValue(CoverBlock.FINISH, CoverBlock.CoverFinish.GLOSS).setValue(CoverBlock.LIGHT, CoverBlock.CoverLight.BRIGHT); }
+    private static CorniceBlock cornice(String style) { return (CorniceBlock) BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_cornice_" + style)); }
+    private static BlockState pose(BlockState state, CorniceBlock.CorniceShape shape, Direction facing) { return state.setValue(CorniceBlock.SHAPE, shape).setValue(CorniceBlock.FACING, facing); }
+    private static BlockState slope(Direction facing) { return BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("erydon", "glacium_slope_vertical")).defaultBlockState().setValue(SlopeVerticalBlock.FACING, facing); }
     private static List<String> partKey(CorniceAssembly.Contents contents) { return contents.parts().stream().map(Object::toString).sorted().toList(); }
-    private static boolean contains(VoxelShape shape, double x, double y, double z) { return shape.getBoundingBoxes().stream().anyMatch(box -> box.expand(.00001).contains(x, y, z)); }
+    private static boolean contains(VoxelShape shape, double x, double y, double z) { return shape.toAabbs().stream().anyMatch(box -> box.inflate(.00001).contains(x, y, z)); }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
 
     static MemoryWorld world() {
@@ -766,109 +770,133 @@ public final class CorniceAssemblyLaunchChecks {
             world.states = new HashMap<>(); world.entities = new HashMap<>(); world.writes = new LinkedHashSet<>(); world.border = new WorldBorder(); world.placementAllowed = true; world.loaded = true; world.modificationAllowed = true; world.writeAllowed = true;
             world.unloadedChunks = new java.util.HashSet<>();
             world.pendingChunks = new java.util.HashSet<>();
-            world.blockTicks = new net.minecraft.world.tick.ChunkTickScheduler<>();
+            world.blockTicks = new net.minecraft.world.ticks.LevelChunkTicks<>();
             world.chunkManager = DoubleColumnRepairLaunchProbe.allocate(MemoryChunkManager.class);
             world.chunkManager.world = world;
             world.chunkManager.chunks = new HashMap<>();
-            world.rules = new net.minecraft.world.GameRules();
-            var random = net.minecraft.world.World.class.getDeclaredField("random"); random.setAccessible(true);
-            random.set(world, net.minecraft.util.math.random.Random.create(0));
+            world.rules = new net.minecraft.world.level.gamerules.GameRules(net.minecraft.world.flag.FeatureFlags.VANILLA_SET);
+            var getRandom = net.minecraft.world.level.Level.class.getDeclaredField("random"); getRandom.setAccessible(true);
+            getRandom.set(world, net.minecraft.util.RandomSource.create(0));
             return world;
         } catch (Exception exception) { throw new AssertionError(exception); }
     }
     private static final class MemoryServer extends IntegratedServer {
+        private static final RegistryAccess.Frozen REGISTRIES = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+
+        private static final net.minecraft.server.ReloadableServerRegistries.Holder RELOADABLE =
+                new net.minecraft.server.ReloadableServerRegistries.Holder(REGISTRIES);
         Thread owner;
-        private MemoryServer() { super(null, null, null, null, null, null, null); }
-        @Override public Thread getThread() { return owner; }
+        @Override public net.minecraft.server.ReloadableServerRegistries.Holder reloadableRegistries() { return RELOADABLE; }
+        @Override public net.minecraft.core.RegistryAccess.Frozen registryAccess() { return REGISTRIES; }
+        private MemoryServer() { super(null, null, null, null, null, null, null, null); }
+        @Override public Thread getRunningThread() { return owner; }
     }
     /** Only required world operations are replaced; production part/shape/NBT/item code runs normally. */
-    static final class MemoryWorld extends ServerWorld {
+    static final class MemoryWorld extends ServerLevel {
         MemoryServer server;
+        private int nextEntityId;
+        @Override public int getNextEntityId() { return ++nextEntityId; }
         MemoryChunkManager chunkManager;
         Map<BlockPos, BlockState> states; Map<BlockPos, BlockEntity> entities; Set<BlockPos> writes; WorldBorder border;
         Set<Long> unloadedChunks, pendingChunks;
-        net.minecraft.world.tick.ChunkTickScheduler<Block> blockTicks;
+        net.minecraft.world.ticks.LevelChunkTicks<Block> blockTicks;
         int reads, entityReads, sounds, events, breakEvents, lastBreakRawId, spawnedItems;
-        ItemStack lastSpawnedStack; net.minecraft.world.GameRules rules;
+        ItemStack lastSpawnedStack; net.minecraft.world.level.gamerules.GameRules rules;
         boolean lifecycle, placementAllowed, loaded, modificationAllowed, writeAllowed;
-        private MemoryWorld() { super(null, null, null, null, null, null, null, false, 0, List.of(), false, null); }
+        private MemoryWorld() { super(null, null, null, null, null, null, java.util.List.of(), false); }
         @Override public MinecraftServer getServer() { return server; }
-        // Update packets now obtain the registry lookup from the block entity's world.
-        @Override public net.minecraft.registry.DynamicRegistryManager getRegistryManager() {
-            return net.minecraft.registry.DynamicRegistryManager.EMPTY;
+        private static final RegistryAccess REGISTRIES = createRegistries();
+
+        // Placement resolves block sounds from a data pack registry in 26.4.1.
+        private static RegistryAccess createRegistries() {
+            var sounds = new MappedRegistry<BlockSoundSet>(Registries.BLOCK_SOUND_SET, com.mojang.serialization.Lifecycle.stable());
+            VanillaRegistries.createWorldLookup().lookupOrThrow(Registries.BLOCK_SOUND_SET).listElements()
+                    .forEach(entry -> Registry.register(sounds, entry.key(), entry.value()));
+            var soundEntry = new RegistryAccess.RegistryEntry<>(Registries.BLOCK_SOUND_SET, sounds.freeze());
+            return new RegistryAccess.ImmutableRegistryAccess(java.util.stream.Stream.concat(
+                    MemoryServer.REGISTRIES.registries(), java.util.stream.Stream.of(soundEntry)));
         }
-        @Override public net.minecraft.server.world.ServerChunkManager getChunkManager() { return chunkManager; }
+
+        // Update packets now obtain the registry lookup from the block entity's world.
+        @Override public net.minecraft.core.RegistryAccess registryAccess() {
+            return REGISTRIES;
+        }
+        @Override public net.minecraft.server.level.ServerChunkCache getChunkSource() { return chunkManager; }
         private boolean available(BlockPos pos) {
-            long key = net.minecraft.util.math.ChunkPos.toLong(pos);
+            long key = net.minecraft.world.level.ChunkPos.pack(pos);
             return !unloadedChunks.contains(key) && !pendingChunks.contains(key);
         }
-        @Override public BlockState getBlockState(BlockPos pos) { require(server.isOnThread(), "Background assembly performed a world read"); require(available(pos), "Assembly read an unavailable dependency"); reads++; return states.getOrDefault(pos, Blocks.AIR.getDefaultState()); }
-        @Override public BlockEntity getBlockEntity(BlockPos pos) { require(server.isOnThread(), "Background assembly performed an entity read"); require(available(pos), "Assembly read an unavailable entity dependency"); entityReads++; return entities.get(pos); }
+        @Override public BlockState getBlockState(BlockPos pos) { require(server.isSameThread(), "Background assembly performed a world read"); require(available(pos), "Assembly read an unavailable dependency"); reads++; return states.getOrDefault(pos, Blocks.AIR.defaultBlockState()); }
+        @Override public BlockEntity getBlockEntity(BlockPos pos) { require(server.isSameThread(), "Background assembly performed an entity read"); require(available(pos), "Assembly read an unavailable entity dependency"); entityReads++; return entities.get(pos); }
         boolean guardSupplementalChunkReads;
-        @Override public BlockView getChunkAsView(int x, int z) {
+        @Override public BlockGetter getChunkForCollisions(int x, int z) {
             if (!guardSupplementalChunkReads) return this;
             // Vanilla's normal iterator can use this accessor. Additional server-side
             // cornice checks must use getWorldChunk, even for a currently ready owner.
             boolean supplemental = StackWalker.getInstance().walk(frames -> frames.anyMatch(
                     frame -> frame.getMethodName().contains("erydon$discoverAttachedOwners")));
             require(!supplemental, "Supplemental cornice used the waiting chunk accessor");
-            return chunkManager.getWorldChunk(x, z);
+            return chunkManager.getChunkNow(x, z);
         }
-        @Override public boolean isChunkLoaded(BlockPos pos) { return loaded && !unloadedChunks.contains(net.minecraft.util.math.ChunkPos.toLong(pos)); }
-        @Override public void scheduleBlockTick(BlockPos pos, Block block, int delay) {
-            blockTicks.scheduleTick(new net.minecraft.world.tick.OrderedTick<>(block, pos.toImmutable(), delay, 0L));
+        @Override public boolean isLoaded(BlockPos pos) { return loaded && !unloadedChunks.contains(net.minecraft.world.level.ChunkPos.pack(pos)); }
+        @Override public void scheduleTick(BlockPos pos, Block block, int delay) {
+            blockTicks.schedule(new net.minecraft.world.ticks.ScheduledTick<>(block, pos.immutable(), delay, 0L));
         }
-        @Override public FluidState getFluidState(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.getDefaultState()).getFluidState(); }
-        @Override public boolean setBlockState(BlockPos pos, BlockState state, int flags) {
+        @Override public FluidState getFluidState(BlockPos pos) { return states.getOrDefault(pos, Blocks.AIR.defaultBlockState()).getFluidState(); }
+        @Override public boolean setBlock(BlockPos pos, BlockState state, int flags) {
             require(available(pos), "Assembly wrote an unavailable dependency");
             if (!writeAllowed) return false;
-            BlockPos fixed = pos.toImmutable(); BlockState old = states.getOrDefault(pos, Blocks.AIR.getDefaultState());
+            BlockPos fixed = pos.immutable(); BlockState old = states.getOrDefault(pos, Blocks.AIR.defaultBlockState());
             writes.add(fixed); states.put(fixed, state);
             if (lifecycle && (old.getBlock() instanceof CorniceBlock || old.getBlock() instanceof CorniceAssemblyBlock)
                     && old.getBlock() != state.getBlock())
-                old.onStateReplaced(this, fixed, state, false);
+                old.affectNeighborsAfterRemoval(this, fixed, false);
             if (old.getBlock() != state.getBlock()) entities.remove(fixed);
             if (state.getBlock() instanceof CorniceAssemblyBlock block) {
                 BlockEntity entity = entities.get(fixed);
-                if (entity == null) { entity = block.createBlockEntity(fixed, state); entities.put(fixed, entity); entity.setWorld(this); }
-                entity.setCachedState(state);
+                if (entity == null) { entity = block.newBlockEntity(fixed, state); entities.put(fixed, entity); entity.setLevel(this); }
+                entity.setBlockState(state);
             }
             return old != state;
         }
         @Override public void removeBlockEntity(BlockPos pos) { entities.remove(pos); }
-        @Override public void markDirty(BlockPos pos) { }
-        @Override public void updateComparators(BlockPos pos, Block block) { }
-        @Override public void updateNeighbors(BlockPos pos, Block block) { }
-        @Override public void updateListeners(BlockPos pos, BlockState old, BlockState state, int flags) { }
+        @Override public void blockEntityChanged(BlockPos pos) { }
+        @Override public void updateNeighbourForOutputSignal(BlockPos pos, Block block) { }
+        @Override public void updateNeighborsAt(BlockPos pos, Block block, net.minecraft.world.level.redstone.Orientation orientation) { }
+        @Override public void sendBlockUpdated(BlockPos pos, BlockState old, BlockState state, int flags) { }
         @Override public WorldBorder getWorldBorder() { return border; }
-        @Override public net.minecraft.resource.featuretoggle.FeatureSet getEnabledFeatures() {
-            return net.minecraft.resource.featuretoggle.FeatureFlags.VANILLA_FEATURES;
+        @Override public net.minecraft.world.flag.FeatureFlagSet enabledFeatures() {
+            return net.minecraft.world.flag.FeatureFlags.VANILLA_SET;
         }
         @Override public int getHeight() { return 384; }
-        @Override public int getBottomY() { return -64; }
-        @Override public boolean canPlace(BlockState state, BlockPos pos, ShapeContext context) { return placementAllowed; }
-        @Override public boolean canPlayerModifyAt(PlayerEntity player, BlockPos pos) { return modificationAllowed; }
-        @Override public net.minecraft.world.GameRules getGameRules() { return rules; }
-        @Override public boolean spawnEntity(net.minecraft.entity.Entity entity) {
-            if (entity instanceof net.minecraft.entity.ItemEntity item) { spawnedItems++; lastSpawnedStack = item.getStack().copy(); }
+        @Override public int getMinY() { return -64; }
+        @Override public boolean isUnobstructed(BlockState state, BlockPos pos, CollisionContext context) { return placementAllowed; }
+        @Override public boolean mayInteract(net.minecraft.world.entity.Entity player, BlockPos pos) { return modificationAllowed; }
+        @Override public net.minecraft.world.level.gamerules.GameRules getGameRules() { return rules; }
+        @Override public boolean addFreshEntity(net.minecraft.world.entity.Entity entity) {
+            if (entity instanceof net.minecraft.world.entity.item.ItemEntity item) { spawnedItems++; lastSpawnedStack = item.getItem().copy(); }
             return true;
         }
-        @Override public void syncWorldEvent(PlayerEntity player, int eventId, BlockPos pos, int data) {
+        @Override public void levelEvent(net.minecraft.world.entity.Entity player, int eventId, BlockPos pos, int data) {
             if (eventId == 2001) { breakEvents++; lastBreakRawId = data; }
         }
-        @Override public void playSound(PlayerEntity player, BlockPos pos, SoundEvent sound, SoundCategory category, float volume, float pitch) { sounds++; }
-        @Override public void emitGameEvent(net.minecraft.registry.entry.RegistryEntry<GameEvent> event, Vec3d pos, GameEvent.Emitter emitter) { events++; }
+        @Override public void playSound(net.minecraft.world.entity.Entity player, BlockPos pos, SoundEvent sound, SoundSource category, float volume, float pitch) { sounds++; }
+        @Override public void gameEvent(net.minecraft.core.Holder<GameEvent> event, Vec3 pos, GameEvent.Context emitter) { events++; }
     }
 
     /** Models the non-loading get-now path separately from forbidden chunk loads. */
-    private static final class MemoryChunkManager extends net.minecraft.server.world.ServerChunkManager {
+    private static final class MemoryChunkManager extends net.minecraft.server.level.ServerChunkCache {
         MemoryWorld world;
         Map<Long, MemoryChunk> chunks;
-        private MemoryChunkManager() { super(null, null, null, null, null, null, 0, 0, false, null, null, null); }
-        @Override public net.minecraft.world.chunk.WorldChunk getWorldChunk(int x, int z) {
-            require(world.server.isOnThread(), "Worker queried the server chunk manager");
-            long key = net.minecraft.util.math.ChunkPos.toLong(x, z);
-            if (!world.loaded || world.unloadedChunks.contains(key) || world.pendingChunks.contains(key)) return null;
+        private MemoryChunkManager() { super(null, null, null, null, null, null, 0, 0, false, null); }
+        @Override public boolean hasChunk(int x, int z) {
+            long key = net.minecraft.world.level.ChunkPos.pack(x, z);
+            return world.loaded && !world.unloadedChunks.contains(key) && !world.pendingChunks.contains(key);
+        }
+        @Override public net.minecraft.world.level.chunk.LevelChunk getChunkNow(int x, int z) {
+            require(world.server.isSameThread(), "Worker queried the server chunk manager");
+            long key = net.minecraft.world.level.ChunkPos.pack(x, z);
+            if (!hasChunk(x, z)) return null;
             return chunks.computeIfAbsent(key, ignored -> {
                 try {
                     MemoryChunk ready = DoubleColumnRepairLaunchProbe.allocate(MemoryChunk.class);
@@ -879,18 +907,18 @@ public final class CorniceAssemblyLaunchChecks {
                 } catch (Exception failure) { throw new AssertionError(failure); }
             });
         }
-        @Override public net.minecraft.world.chunk.Chunk getChunk(int x, int z,
-                net.minecraft.world.chunk.ChunkStatus status, boolean create) {
+        @Override public net.minecraft.world.level.chunk.ChunkAccess getChunk(int x, int z,
+                net.minecraft.world.level.chunk.status.ChunkStatus status, boolean create) {
             throw new AssertionError("Shape query attempted to load or await a chunk");
         }
     }
 
-    private static final class MemoryChunk extends net.minecraft.world.chunk.WorldChunk {
+    private static final class MemoryChunk extends net.minecraft.world.level.chunk.LevelChunk {
         MemoryWorld world;
         int x, z;
-        private MemoryChunk() { super(null, new net.minecraft.util.math.ChunkPos(0, 0)); }
-        @Override public BlockEntity getBlockEntity(BlockPos pos, CreationType creation) {
-            require(creation == CreationType.CHECK, "Shape tried to create a block entity");
+        private MemoryChunk() { super(null, new net.minecraft.world.level.ChunkPos(0, 0)); }
+        @Override public BlockEntity getBlockEntity(BlockPos pos, EntityCreationType creation) {
+            require(creation == EntityCreationType.CHECK, "Shape tried to create a block entity");
             return world.getBlockEntity(pos);
         }
         @Override public FluidState getFluidState(BlockPos pos) { return world.getFluidState(pos); }

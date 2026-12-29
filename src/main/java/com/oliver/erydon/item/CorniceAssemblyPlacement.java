@@ -4,17 +4,17 @@ import com.oliver.erydon.block.CorniceAssembly;
 import com.oliver.erydon.block.CorniceAssemblyBlock;
 import com.oliver.erydon.block.CorniceBlock;
 import com.oliver.erydon.block.CoverBlock;
-import net.minecraft.advancement.criterion.Criteria;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.event.GameEvent;
+import net.minecraft.advancements.triggers.CriteriaTriggers;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.gameevent.GameEvent;
 
 /** Vanilla placement side effects for adding a paid part to an occupied cell. */
 final class CorniceAssemblyPlacement {
@@ -26,42 +26,42 @@ final class CorniceAssemblyPlacement {
     }
 
     static BlockState stackState(BlockState state, ItemStack stack) {
-        var tag = stack.get(net.minecraft.component.DataComponentTypes.BLOCK_STATE);
+        var tag = stack.get(net.minecraft.core.component.DataComponents.BLOCK_STATE);
         if (tag == null || state == null) return state;
         for (String name : tag.properties().keySet()) {
-            Property<?> property = state.getBlock().getStateManager().getProperty(name);
+            Property<?> property = state.getBlock().getStateDefinition().getProperty(name);
             if (property != null) state = propertyValue(state, property, tag.properties().get(name));
         }
         return state;
     }
 
     private static <T extends Comparable<T>> BlockState propertyValue(BlockState state, Property<T> property, String value) {
-        return property.parse(value).map(parsed -> state.with(property, parsed)).orElse(state);
+        return property.getValue(value).map(parsed -> state.setValue(property, parsed)).orElse(state);
     }
 
-    static ActionResult add(ItemPlacementContext context, BlockState proposed) {
-        var world = context.getWorld();
-        BlockPos pos = context.getBlockPos();
+    static InteractionResult add(BlockPlaceContext context, BlockState proposed) {
+        var world = context.getLevel();
+        BlockPos pos = context.getClickedPos();
         var player = context.getPlayer();
-        BlockState part = stackState(proposed, context.getStack());
-        if (part == null || context.getStack().isEmpty() || world.isOutOfHeightLimit(pos)
-                || !world.getWorldBorder().contains(pos)
-                || player != null && (!world.canPlayerModifyAt(player, pos)
-                || !player.canPlaceOn(pos, context.getSide(), context.getStack()))
-                || !part.canPlaceAt(world, pos) || !CorniceAssembly.canAdd(world, pos, part)
-                || !world.canPlace(part, pos, player == null ? ShapeContext.absent() : ShapeContext.of(player))) {
-            return ActionResult.FAIL;
+        BlockState part = stackState(proposed, context.getItemInHand());
+        if (part == null || context.getItemInHand().isEmpty() || world.isOutsideBuildHeight(pos)
+                || !world.getWorldBorder().isWithinBounds(pos)
+                || player != null && (!world.mayInteract(player, pos)
+                || !player.mayUseItemAt(pos, context.getClickedFace(), context.getItemInHand()))
+                || !part.canSurvive(world, pos) || !CorniceAssembly.canAdd(world, pos, part)
+                || !world.isUnobstructed(part, pos, player == null ? CollisionContext.empty() : CollisionContext.of(player))) {
+            return InteractionResult.FAIL;
         }
-        if (world.isClient) return ActionResult.SUCCESS;
-        if (!CorniceAssembly.add(world, pos, part)) return ActionResult.FAIL;
-        if (player instanceof ServerPlayerEntity serverPlayer) {
-            Criteria.PLACED_BLOCK.trigger(serverPlayer, pos, context.getStack());
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
+        if (!CorniceAssembly.add(world, pos, part)) return InteractionResult.FAIL;
+        if (player instanceof ServerPlayer serverPlayer) {
+            CriteriaTriggers.PLACED_BLOCK.trigger(serverPlayer, pos, context.getItemInHand());
         }
-        var sound = part.getSoundGroup();
-        world.playSound(null, pos, sound.getPlaceSound(), SoundCategory.BLOCKS,
-                (sound.getVolume() + 1) / 2, sound.getPitch() * .8F);
-        world.emitGameEvent(GameEvent.BLOCK_PLACE, pos, GameEvent.Emitter.of(player, part));
-        if (player == null || !player.getAbilities().creativeMode) context.getStack().decrement(1);
-        return ActionResult.CONSUME;
+        var sound = part.getSounds(world);
+        sound.placeSound().ifPresent(event -> world.playSound(null, pos, event.value(), SoundSource.BLOCKS,
+                    (sound.volume() + 1) / 2, sound.pitch() * .8F));
+        world.gameEvent(GameEvent.BLOCK_PLACE, pos, GameEvent.Context.of(player, part));
+        if (player == null || !player.getAbilities().instabuild) context.getItemInHand().shrink(1);
+        return InteractionResult.CONSUME;
     }
 }

@@ -14,10 +14,10 @@ import me.shedaniel.rei.api.client.subsets.SubsetsRegistry;
 import me.shedaniel.rei.api.common.entry.EntryStack;
 import me.shedaniel.rei.api.common.entry.type.VanillaEntryTypes;
 import me.shedaniel.rei.api.common.util.EntryStacks;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.util.HashSet;
 import java.util.List;
@@ -47,7 +47,7 @@ public final class ErydonReiClientPlugin implements REIClientPlugin {
         registerGroup(registry, orderedItems, "walls", "ERYDON Walls", ErydonBlockCategories::isWall);
         registerGroup(registry, orderedItems, "layers", "ERYDON Layers", ErydonBlockCategories::isLayer);
         registerGroup(registry, orderedItems, "slices_and_posts", "ERYDON Slices and Posts", ErydonBlockCategories::isSliceOrPost);
-        registerGroup(registry, orderedItems, "framed_glazing", Text.translatable("rei.erydon.group.framed_glazing"),
+        registerGroup(registry, orderedItems, "framed_glazing", Component.translatable("rei.erydon.group.framed_glazing"),
                 ErydonReiClientPlugin::isFramedGlazing);
         registerGroup(registry, orderedItems, "slopes", "ERYDON Slopes",
                 path -> ErydonBlockCategories.isSlope(path) && !isFramedGlazing(path));
@@ -96,7 +96,7 @@ public final class ErydonReiClientPlugin implements REIClientPlugin {
     public void registerEntryRenderers(EntryRendererRegistry registry) {
         registry.transformTooltip(VanillaEntryTypes.ITEM, (entry, mouse, tooltip) -> {
             ItemStack stack = entry.castValue();
-            List<Text> lines = ErydonTooltipDelay.getTooltipLines(stack);
+            List<Component> lines = ErydonTooltipDelay.getTooltipLines(stack);
             if (lines.isEmpty()) {
                 return tooltip;
             }
@@ -112,7 +112,7 @@ public final class ErydonReiClientPlugin implements REIClientPlugin {
                 }
             }
 
-            for (Text line : lines) {
+            for (Component line : lines) {
                 if (existingLines.add(line.getString())) {
                     resolvedTooltip.add(line);
                 }
@@ -124,14 +124,14 @@ public final class ErydonReiClientPlugin implements REIClientPlugin {
 
     private static void registerGroup(CollapsibleEntryRegistry registry, List<Item> orderedItems, String id, String name,
                                       Predicate<String> pathPredicate) {
-        registerGroup(registry, orderedItems, id, Text.literal(name), pathPredicate);
+        registerGroup(registry, orderedItems, id, Component.literal(name), pathPredicate);
     }
 
-    private static void registerGroup(CollapsibleEntryRegistry registry, List<Item> orderedItems, String id, Text name,
+    private static void registerGroup(CollapsibleEntryRegistry registry, List<Item> orderedItems, String id, Component name,
                                       Predicate<String> pathPredicate) {
         List<EntryStack<?>> entries = entryStacks(orderedItems, pathPredicate);
         if (entries.size() > 1) {
-            registry.group(Identifier.of(Erydon.MOD_ID, "rei_group_" + id), name, entries);
+            registry.group(Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "rei_group_" + id), name, entries);
         }
     }
 
@@ -148,7 +148,7 @@ public final class ErydonReiClientPlugin implements REIClientPlugin {
 
     private static List<EntryStack<?>> entryStacks(List<Item> orderedItems, Predicate<String> pathPredicate) {
         return orderedItems.stream()
-                .map(Item::getDefaultStack)
+                .map(Item::getDefaultInstance)
                 .filter(stack -> pathPredicate.test(ErydonItemOrdering.path(stack)))
                 .<EntryStack<?>>map(EntryStacks::of)
                 .toList();

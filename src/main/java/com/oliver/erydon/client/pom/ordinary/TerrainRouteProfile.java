@@ -44,10 +44,10 @@ public final class TerrainRouteProfile {
     static boolean experimentalTerrainEnabled(Path configDir) {
         Path file = configDir.resolve("erydon-complementary.properties");
         if (!Files.isRegularFile(file)) return false;
-        var settings = new Properties();
+        var properties = new Properties();
         try (var input = Files.newInputStream(file)) {
-            settings.load(input);
-            return Boolean.parseBoolean(settings.getProperty("experimentalTerrain"));
+            properties.load(input);
+            return Boolean.parseBoolean(properties.getProperty("experimentalTerrain"));
         } catch (IOException | IllegalArgumentException e) {
             LOGGER.warn("Cannot read {}. Using default terrain settings.", file, e);
             return false;

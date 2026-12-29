@@ -1,7 +1,7 @@
 package com.oliver.erydon.block;
 
 import com.google.gson.JsonParser;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.io.IOException;
 import java.io.InputStreamReader;

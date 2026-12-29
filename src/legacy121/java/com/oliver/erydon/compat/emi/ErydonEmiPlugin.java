@@ -6,8 +6,8 @@ import com.oliver.erydon.item.ErydonItemOrdering;
 import dev.emi.emi.api.EmiPlugin;
 import dev.emi.emi.api.EmiRegistry;
 import dev.emi.emi.api.stack.EmiStack;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
@@ -19,7 +19,7 @@ public final class ErydonEmiPlugin implements EmiPlugin {
         for (ItemStack stack : stacks) {
             List<String> terms = ErydonBlockCategories.searchTerms(ErydonItemOrdering.path(stack));
             for (String term : terms) {
-                registry.addAlias(EmiStack.of(stack), Text.literal(term));
+                registry.addAlias(EmiStack.of(stack), Component.literal(term));
                 termCount++;
             }
         }

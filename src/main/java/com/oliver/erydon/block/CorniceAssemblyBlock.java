@@ -4,39 +4,38 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.oliver.erydon.block.entity.CorniceAssemblyBlockEntity;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockEntityProvider;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemStack;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.loot.context.LootContextParameterSet;
-import net.minecraft.loot.context.LootContextParameters;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.shape.ArrayVoxelShape;
-import net.minecraft.util.shape.BitSetVoxelSet;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.ArrayVoxelShape;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,11 +44,11 @@ import java.util.TreeSet;
 import java.util.Arrays;
 
 /** A shared cell holds independent paid cornices and a cover without occupying their supports. */
-public final class CorniceAssemblyBlock extends Block implements BlockEntityProvider, Waterloggable, ClusterRebuildableBlock, ConfigurableLuminance {
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
-    public static final BooleanProperty MIRRORED = BooleanProperty.of("mirrored");
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
-    public static final EnumProperty<Light> LIGHT = EnumProperty.of("light", Light.class);
+public final class CorniceAssemblyBlock extends Block implements EntityBlock, SimpleWaterloggedBlock, ClusterRebuildableBlock, ConfigurableLuminance {
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
+    public static final BooleanProperty MIRRORED = BooleanProperty.create("mirrored");
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+    public static final EnumProperty<Light> LIGHT = EnumProperty.create("light", Light.class);
     // Includes retained component shapes in the weight, so evicting the source raster cache still frees its budget.
     private static final Cache<List<VoxelShape>, VoxelShape> SHAPES = CacheBuilder.newBuilder().maximumWeight(8 * 1024 * 1024)
             .weigher((List<VoxelShape> key, VoxelShape value) -> {
@@ -58,14 +57,14 @@ public final class CorniceAssemblyBlock extends Block implements BlockEntityProv
                 return (int) Math.min(Integer.MAX_VALUE, bytes);
             }).build();
 
-    public CorniceAssemblyBlock(Settings settings) {
-        super(settings.nonOpaque().dynamicBounds().luminance(CorniceAssemblyBlock::luminance));
-        setDefaultState(getStateManager().getDefaultState().with(FACING, Direction.NORTH)
-                .with(MIRRORED, false).with(WATERLOGGED, false).with(LIGHT, Light.OFF));
+    public CorniceAssemblyBlock(Properties properties) {
+        super(properties.noOcclusion().dynamicShape().lightLevel(CorniceAssemblyBlock::luminance));
+        registerDefaultState(getStateDefinition().any().setValue(FACING, Direction.NORTH)
+                .setValue(MIRRORED, false).setValue(WATERLOGGED, false).setValue(LIGHT, Light.OFF));
     }
 
     public static int luminance(BlockState state) {
-        return CeilingCoverLighting.luminance(state.get(LIGHT).level);
+        return CeilingCoverLighting.luminance(state.getValue(LIGHT).level);
     }
 
     @Override
@@ -73,35 +72,35 @@ public final class CorniceAssemblyBlock extends Block implements BlockEntityProv
         return luminance(state);
     }
 
-    @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, MIRRORED, WATERLOGGED, LIGHT);
     }
 
-    @Override public BlockEntity createBlockEntity(BlockPos pos, BlockState state) {
+    @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new CorniceAssemblyBlockEntity(pos, state);
     }
 
-    @Override public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    @Override public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
-    @Override public BlockState mirror(BlockState state, BlockMirror mirror) {
-        return mirror == BlockMirror.NONE ? state : state.with(FACING, mirror.apply(state.get(FACING)))
-                .with(MIRRORED, !state.get(MIRRORED));
+    @Override public BlockState mirror(BlockState state, Mirror mirror) {
+        return mirror == Mirror.NONE ? state : state.setValue(FACING, mirror.mirror(state.getValue(FACING)))
+                .setValue(MIRRORED, !state.getValue(MIRRORED));
     }
 
-    @Override public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        if (world instanceof ServerWorld server && !server.getServer().isOnThread()) return VoxelShapes.empty();
+    @Override public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        if (world instanceof ServerLevel server && !server.getServer().isSameThread()) return Shapes.empty();
         world = LoadedInteractionView.of(world);
         List<VoxelShape> shapes = new ArrayList<>();
         for (BlockState part : CorniceAssembly.contents(world, pos).parts()) {
-            shapes.add(part.getOutlineShape(world, pos, context));
+            shapes.add(part.getShape(world, pos, context));
         }
         return combined(shapes);
     }
 
-    @Override public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        if (world instanceof ServerWorld server && !server.getServer().isOnThread()) return VoxelShapes.empty();
+    @Override public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        if (world instanceof ServerLevel server && !server.getServer().isSameThread()) return Shapes.empty();
         world = LoadedInteractionView.of(world);
         List<VoxelShape> shapes = new ArrayList<>();
         for (BlockState part : CorniceAssembly.contents(world, pos).cornices()) {
@@ -111,42 +110,42 @@ public final class CorniceAssemblyBlock extends Block implements BlockEntityProv
         return combined(shapes);
     }
 
-    @Override public VoxelShape getSidesShape(BlockState state, BlockView world, BlockPos pos) {
-        if (world instanceof ServerWorld server && !server.getServer().isOnThread()) return VoxelShapes.empty();
+    @Override public VoxelShape getBlockSupportShape(BlockState state, BlockGetter world, BlockPos pos) {
+        if (world instanceof ServerLevel server && !server.getServer().isSameThread()) return Shapes.empty();
         world = LoadedInteractionView.of(world);
         // The shared cell contributes the same support faces as its saved cornice parts.
         List<VoxelShape> shapes = new ArrayList<>();
         for (BlockState part : CorniceAssembly.contents(world, pos, state).cornices()) {
-            shapes.add(part.getSidesShape(world, pos));
+            shapes.add(part.getBlockSupportShape(world, pos));
         }
         return combined(shapes);
     }
 
     static VoxelShape combined(List<VoxelShape> shapes) {
-        if (shapes.isEmpty()) return VoxelShapes.empty();
+        if (shapes.isEmpty()) return Shapes.empty();
         if (shapes.size() == 1) return shapes.get(0);
         List<VoxelShape> key = List.copyOf(shapes);
         VoxelShape cached = SHAPES.getIfPresent(key);
         if (cached != null) return cached;
-        List<Box> boxes = new ArrayList<>();
+        List<AABB> boxes = new ArrayList<>();
         TreeSet<Double> xValues = new TreeSet<>(), yValues = new TreeSet<>(), zValues = new TreeSet<>();
-        for (VoxelShape shape : shapes) for (Box box : shape.getBoundingBoxes()) {
+        for (VoxelShape shape : shapes) for (AABB box : shape.toAabbs()) {
             boxes.add(box);
             xValues.add(coordinate(box.minX)); xValues.add(coordinate(box.maxX));
             yValues.add(coordinate(box.minY)); yValues.add(coordinate(box.maxY));
             zValues.add(coordinate(box.minZ)); zValues.add(coordinate(box.maxZ));
         }
-        if (boxes.isEmpty()) return VoxelShapes.empty();
+        if (boxes.isEmpty()) return Shapes.empty();
         double[] x = xValues.stream().mapToDouble(Double::doubleValue).toArray();
         double[] y = yValues.stream().mapToDouble(Double::doubleValue).toArray();
         double[] z = zValues.stream().mapToDouble(Double::doubleValue).toArray();
-        BitSetVoxelSet cells = new BitSetVoxelSet(x.length - 1, y.length - 1, z.length - 1);
-        for (Box box : boxes) {
+        BitSetDiscreteVoxelShape cells = new BitSetDiscreteVoxelShape(x.length - 1, y.length - 1, z.length - 1);
+        for (AABB box : boxes) {
             int x0 = Arrays.binarySearch(x, coordinate(box.minX)), x1 = Arrays.binarySearch(x, coordinate(box.maxX));
             int y0 = Arrays.binarySearch(y, coordinate(box.minY)), y1 = Arrays.binarySearch(y, coordinate(box.maxY));
             int z0 = Arrays.binarySearch(z, coordinate(box.minZ)), z1 = Arrays.binarySearch(z, coordinate(box.maxZ));
             for (int ix = x0; ix < x1; ix++) for (int iy = y0; iy < y1; iy++) for (int iz = z0; iz < z1; iz++) {
-                cells.set(ix, iy, iz);
+                cells.fill(ix, iy, iz);
             }
         }
         // One exact grid keeps the paper-thin cover and native authored planes.
@@ -160,87 +159,88 @@ public final class CorniceAssemblyBlock extends Block implements BlockEntityProv
 
     static final class CombinedShape extends ArrayVoxelShape {
         final int estimatedBytes;
-        private final List<Box> boxes;
+        private final List<AABB> boxes;
 
-        private CombinedShape(BitSetVoxelSet cells, double[] x, double[] y, double[] z) {
+        private CombinedShape(BitSetDiscreteVoxelShape cells, double[] x, double[] y, double[] z) {
             super(cells, x, y, z);
-            boxes = List.copyOf(super.getBoundingBoxes());
+            boxes = List.copyOf(super.toAabbs());
             estimatedBytes = (int) Math.min(Integer.MAX_VALUE, 512L + 8L * (x.length + y.length + z.length)
                     + ((long) (x.length - 1) * (y.length - 1) * (z.length - 1) + 7) / 8 + 80L * boxes.size());
         }
 
-        @Override public List<Box> getBoundingBoxes() { return boxes; }
+        @Override public List<AABB> toAabbs() { return boxes; }
     }
 
-    @Override public int getOpacity(BlockState state, BlockView world, BlockPos pos) { return 0; }
-    @Override public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) { return true; }
-    @Override public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) { return VoxelShapes.empty(); }
-    @Override public BlockRenderType getRenderType(BlockState state) { return BlockRenderType.MODEL; }
+    @Override public int getLightDampening(BlockState state) { return 0; }
+    @Override public boolean propagatesSkylightDown(BlockState state) { return true; }
+    @Override public VoxelShape getOcclusionShape(BlockState state) { return Shapes.empty(); }
+    @Override public RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
 
-    @Override public ItemStack getPickStack(net.minecraft.world.WorldView world, BlockPos pos, BlockState state) {
+    @Override public ItemStack getCloneItemStack(net.minecraft.world.level.LevelReader world, BlockPos pos, BlockState state, boolean includeData) {
         List<BlockState> parts = CorniceAssembly.contents(world, pos).parts();
         return parts.isEmpty() ? ItemStack.EMPTY : CorniceAssembly.stackFor(parts.get(0));
     }
 
-    @Override public float calcBlockBreakingDelta(BlockState state, PlayerEntity player, BlockView world, BlockPos pos) {
-        var start = player.getEyePos();
-        int index = CorniceAssembly.partIndexAt(world, pos, start, start.add(player.getRotationVec(1).multiply(6)));
+    @Override public float getDestroyProgress(BlockState state, Player player, BlockGetter world, BlockPos pos) {
+        var start = player.getEyePosition();
+        int index = CorniceAssembly.partIndexAt(world, pos, start, start.add(player.getViewVector(1).scale(6)));
         if (index < 0) return 0;
         BlockState part = CorniceAssembly.contents(world, pos).parts().get(index);
-        return part.calcBlockBreakingDelta(player, world, pos);
+        return part.getDestroyProgress(player, world, pos);
     }
 
-    @Override public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
-        var start = player.getEyePos();
-        int index = CorniceAssembly.partIndexAt(world, pos, start, start.add(player.getRotationVec(1).multiply(6)));
+    @Override public BlockState playerWillDestroy(Level world, BlockPos pos, BlockState state, Player player) {
+        var start = player.getEyePosition();
+        int index = CorniceAssembly.partIndexAt(world, pos, start, start.add(player.getViewVector(1).scale(6)));
         if (index < 0) return state;
         BlockState part = CorniceAssembly.contents(world, pos).parts().get(index);
-        if (!player.getMainHandStack().getItem().canMine(part, world, pos, player)) return state;
-        part.getBlock().onBreak(world, pos, part, player);
+        if (!player.getMainHandItem().canDestroyBlock(part, world, pos, player)) return state;
+        part.getBlock().playerWillDestroy(world, pos, part, player);
         return state;
     }
 
     @Override public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
-    @Override public BlockState getStateForNeighborUpdate(BlockState state, Direction side, BlockState neighbor,
-                                                         WorldAccess world, BlockPos pos, BlockPos neighborPos) {
-        if (state.get(WATERLOGGED)) world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
-        if (!world.isClient()) world.scheduleBlockTick(pos, this, 1);
+    @Override public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction side,
+                BlockPos neighborPos, BlockState neighbor, net.minecraft.util.RandomSource random) {
+        if (state.getValue(WATERLOGGED)) ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
+        if (!world.isClientSide()) ticks.scheduleTick(pos, this, 1);
         return state;
     }
 
-    @Override public void scheduledTick(BlockState state, ServerWorld world, BlockPos pos, Random random) {
+    @Override public void tick(BlockState state, ServerLevel world, BlockPos pos, RandomSource random) {
         reconcile(world, pos);
     }
 
-    private static boolean reconcile(ServerWorld world, BlockPos pos) {
+    private static boolean reconcile(ServerLevel world, BlockPos pos) {
         LoadedInteractionView view = LoadedInteractionView.tracking(world);
         if (!(view.getBlockState(pos).getBlock() instanceof CorniceAssemblyBlock carrier)) return false;
         if (!(view.getBlockEntity(pos) instanceof CorniceAssemblyBlockEntity entity)) {
             return retryWhenReady(world, pos, carrier);
         }
-        CorniceAssembly.Contents contents = entity.worldContents(entity.getCachedState());
+        CorniceAssembly.Contents contents = entity.worldContents(entity.getBlockState());
         List<BlockState> retained = new ArrayList<>();
-        List<BlockState> removed = new ArrayList<>();
+        List<BlockState> remove = new ArrayList<>();
         BlockState cover = contents.cover();
         for (BlockState part : contents.cornices()) {
             // A cover does not freeze the automatic shape of a single cornice.
             // Multiple paid mouldings keep their independent saved attachments;
             // combining them into inferred inner corners would duplicate arms.
             BlockState resolved = contents.cornices().size() == 1
-                    ? ((CorniceBlock) part.getBlock()).resolveState(part, view, pos, part.get(CorniceBlock.FACING))
+                    ? ((CorniceBlock) part.getBlock()).resolveState(part, view, pos, part.getValue(CorniceBlock.FACING))
                     : part;
             if (CorniceAssembly.supported(view, pos, resolved)) retained.add(resolved);
-            else removed.add(part);
+            else remove.add(part);
         }
         if (cover != null && !CorniceAssembly.supported(view, pos, cover)) {
-            removed.add(cover);
+            remove.add(cover);
             cover = null;
         }
         CorniceAssembly.Contents remaining = new CorniceAssembly.Contents(retained, cover);
-        boolean ordinary = remaining.size() == 1 && (remaining.cover() != null || !view.getFluidState(pos).isOf(Fluids.WATER));
+        boolean ordinary = remaining.size() == 1 && (remaining.cover() != null || !view.getFluidState(pos).is(Fluids.WATER));
         boolean change = remaining.isEmpty() || ordinary || !remaining.equals(contents);
         // A support's own side-solid test can itself read additional blocks.
         // Only a mutation or an explicit reciprocal redraw needs the full write perimeter.
@@ -257,7 +257,7 @@ public final class CorniceAssemblyBlock extends Block implements BlockEntityProv
         }
         if (change) {
             if (CorniceAssembly.replace(world, pos, remaining)) {
-                for (BlockState part : removed) dropStack(world, pos, new ItemStack(part.getBlock()));
+                for (BlockState part : remove) popResource(world, pos, new ItemStack(part.getBlock()));
             }
         }
         else {
@@ -267,16 +267,16 @@ public final class CorniceAssemblyBlock extends Block implements BlockEntityProv
         return true;
     }
 
-    private static boolean retryWhenReady(ServerWorld world, BlockPos pos, CorniceAssemblyBlock carrier) {
+    private static boolean retryWhenReady(ServerLevel world, BlockPos pos, CorniceAssemblyBlock carrier) {
         // Minecraft coalesces this with other ticks for the same carrier and saves it with its chunk.
         // Spread a large connected run across two seconds, with at most one recovery attempt per five seconds.
-        world.scheduleBlockTick(pos, carrier, 100 + Math.floorMod(pos.hashCode(), 40));
+        world.scheduleTick(pos, carrier, 100 + Math.floorMod(pos.hashCode(), 40));
         return false;
     }
 
-    @Override public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
-        if (!(world instanceof ServerWorld server) || !server.getServer().isOnThread()) return ClusterRecalcResult.none();
-        Set<BlockPos> affected = Set.of(seed.toImmutable());
+    @Override public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
+        if (!(world instanceof ServerLevel server) || !server.getServer().isSameThread()) return ClusterRecalcResult.none();
+        Set<BlockPos> affected = Set.of(seed.immutable());
         var ready = LoadedInteractionView.tracking(server);
         BlockState owner = ready.getBlockState(seed);
         if (ready.incomplete()) return new ClusterRecalcResult(affected, RecalcStatus.UNLOADED_EDGE);
@@ -292,36 +292,37 @@ public final class CorniceAssemblyBlock extends Block implements BlockEntityProv
         return new ClusterRecalcResult(affected, true);
     }
 
-    @Override public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState replacement, boolean moved) {
-        boolean removed = state.getBlock() != replacement.getBlock();
+    @Override public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState replacement = world.getBlockState(pos);
+        boolean remove = state.getBlock() != replacement.getBlock();
         BlockState oldCover = null;
         // The world already exposes the replacement state here, but the old
         // entity still owns the cover plane until super removes that entity.
-        if (!world.isClient && removed && world.getBlockEntity(pos) instanceof CorniceAssemblyBlockEntity entity) {
+        if (!world.isClientSide() && remove && world.getBlockEntity(pos) instanceof CorniceAssemblyBlockEntity entity) {
             oldCover = entity.worldContents(state).cover();
         }
-        super.onStateReplaced(state, world, pos, replacement, moved);
-        if (!world.isClient && removed) {
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
+        if (!world.isClientSide() && remove) {
             if (oldCover != null) CorniceAssembly.refreshCover(world, pos, oldCover);
             CorniceAssembly.redraw(world, pos);
         }
     }
 
-    @Override public List<ItemStack> getDroppedStacks(BlockState state, LootContextParameterSet.Builder builder) {
-        if (!(builder.getOptional(LootContextParameters.BLOCK_ENTITY) instanceof CorniceAssemblyBlockEntity entity)) return List.of();
+    @Override public List<ItemStack> getDrops(BlockState state, LootParams.Builder builder) {
+        if (!(builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof CorniceAssemblyBlockEntity entity)) return List.of();
         return entity.worldContents(state).parts().stream().map(part -> new ItemStack(part.getBlock())).toList();
     }
 
-    public enum Light implements StringIdentifiable {
+    public enum Light implements StringRepresentable {
         OFF("off", 0), DIM("low", 13), BRIGHT("bright", 15);
         private final String id;
         public final int level;
         Light(String id, int level) { this.id = id; this.level = level; }
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
         public static Light of(int level) { return level == 15 ? BRIGHT : level == 13 ? DIM : OFF; }
         /** Transfer the saved mode, not its currently scaled emission, into the carrier. */
         public static Light ofCover(BlockState cover) {
-            return of(cover == null ? 0 : cover.get(CoverBlock.LIGHT).level);
+            return of(cover == null ? 0 : cover.getValue(CoverBlock.LIGHT).level);
         }
     }
 }

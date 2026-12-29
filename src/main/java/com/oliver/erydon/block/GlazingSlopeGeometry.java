@@ -3,21 +3,19 @@ package com.oliver.erydon.block;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.util.math.AffineTransformation;
-import net.minecraft.util.math.AffineTransformations;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.shape.ArrayVoxelShape;
-import net.minecraft.util.shape.BitSetVoxelSet;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import org.joml.Matrix3f;
+import net.minecraft.world.level.block.state.properties.Half;
+import com.mojang.math.Quadrant;
+import com.mojang.math.Transformation;
+import net.minecraft.core.BlockMath;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.ArrayVoxelShape;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import org.joml.Matrix4fc;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import org.joml.Vector4f;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -75,7 +73,7 @@ public final class GlazingSlopeGeometry {
     }
 
     private record SourceFace(List<Vertex> vertices, String texture, Direction direction,
-                              float[] uv, int rotation) { }
+                              float[] uv, Quadrant rotation) { }
     private record Pose(Direction facing, String shape, boolean top) { }
     private record ShapeKey(Profile profile, Pose pose) { }
     private record Plane(double x, double z, double c) {
@@ -94,17 +92,17 @@ public final class GlazingSlopeGeometry {
     private GlazingSlopeGeometry() { }
 
     private static final class NativeTemplates {
-        private static final Map<Profile, Template> VALUES = Map.of(
+        private static final Map<Profile, Template> BY_3D_DATA = Map.of(
                 Profile.STANDARD, load(Profile.STANDARD),
                 Profile.SHALLOW_LOWER, load(Profile.SHALLOW_LOWER),
                 Profile.SHALLOW_UPPER, load(Profile.SHALLOW_UPPER));
     }
 
-    public static List<Face> faces(Profile profile, Direction facing, String shape, BlockHalf half) {
-        return faces(NativeTemplates.VALUES.get(profile), facing, shape, half, profile.flipX);
+    public static List<Face> faces(Profile profile, Direction facing, String shape, Half half) {
+        return faces(NativeTemplates.BY_3D_DATA.get(profile), facing, shape, half, profile.flipX);
     }
 
-    public static VoxelShape shape(Profile profile, Direction facing, String shape, BlockHalf half) {
+    public static VoxelShape shape(Profile profile, Direction facing, String shape, Half half) {
         Pose pose = pose(facing, shape, half, profile.flipX);
         return SHAPES.computeIfAbsent(new ShapeKey(profile, pose), ignored ->
                 voxelize(faces(profile, facing, shape, half)));
@@ -112,7 +110,7 @@ public final class GlazingSlopeGeometry {
 
     /** A true flipX applies the published X=180 blockstate transform to STANDARD top states. */
     public static List<Face> faces(Template template, Direction facing, String shape,
-                                   BlockHalf half, boolean flipX) {
+                                   Half half, boolean flipX) {
         Pose pose = pose(facing, shape, half, flipX);
         return template.faces.computeIfAbsent(pose, ignored -> build(template, pose));
     }
@@ -138,7 +136,7 @@ public final class GlazingSlopeGeometry {
                     double[] rotated = rotateElement(point, rotation);
                     vertices.add(new Vertex(rotated[0] / 16, rotated[1] / 16, rotated[2] / 16, 0, 0));
                 }
-                source.add(new SourceFace(List.copyOf(vertices), texture, direction, uv, turns));
+                source.add(new SourceFace(List.copyOf(vertices), texture, direction, uv, Quadrant.parseJson(turns)));
                 if (texture.equals("glass")) creaseWidth = Math.max(EPSILON, from[0] / 16.0);
             }
         }
@@ -160,19 +158,19 @@ public final class GlazingSlopeGeometry {
         }
     }
 
-    private static Pose pose(Direction facing, String shape, BlockHalf half, boolean flipX) {
+    private static Pose pose(Direction facing, String shape, Half half, boolean flipX) {
         if (!facing.getAxis().isHorizontal()) throw new IllegalArgumentException("Glazing facing must be horizontal");
         if (!List.of("straight", "inner_left", "inner_right", "outer_left", "outer_right").contains(shape)) {
             throw new IllegalArgumentException("Unknown glazing shape: " + shape);
         }
-        return new Pose(facing, shape, flipX && half == BlockHalf.TOP);
+        return new Pose(facing, shape, flipX && half == Half.TOP);
     }
 
     private static List<Face> build(Template template, Pose pose) {
         List<Face> own = oriented(template, pose.facing, pose.top);
         if (pose.shape.equals("straight")) return List.copyOf(own);
         Direction otherFacing = pose.shape.endsWith("left")
-                ? pose.facing.rotateYCounterclockwise() : pose.facing.rotateYClockwise();
+                ? pose.facing.getCounterClockWise() : pose.facing.getClockWise();
         List<Face> other = oriented(template, otherFacing, pose.top);
         Plane difference = centrePlane(own).minus(centrePlane(other));
         double length = Math.hypot(difference.x, difference.z);
@@ -214,12 +212,11 @@ public final class GlazingSlopeGeometry {
 
     private static List<Face> oriented(Template template, Direction facing, boolean top) {
         int steps = steps(facing);
-        var affine = new AffineTransformation(null,
-                new Quaternionf().rotateYXZ(-steps * 90 * 0.017453292F,
-                        top ? -180 * 0.017453292F : 0, 0), null, null);
+        Matrix4fc[] locks = UvLocks.BY_POSE[steps + (top ? 4 : 0)];
+        Vector3f uv = new Vector3f();
         List<Face> result = new ArrayList<>(template.source.size());
         for (SourceFace source : template.source) {
-            float[] locked = lockedUvs(source, affine);
+            Matrix4fc lock = locks[source.direction.ordinal()];
             List<Vertex> vertices = new ArrayList<>(4);
             for (int index = 0; index < 4; index++) {
                 Vertex vertex = source.vertices.get(index);
@@ -230,35 +227,36 @@ public final class GlazingSlopeGeometry {
                     z = x;
                     x = nextX;
                 }
-                vertices.add(new Vertex(x, y, z, locked[index * 2], locked[index * 2 + 1]));
+                int corner = source.rotation.rotateVertexIndex(index);
+                float u = source.uv[corner < 2 ? 0 : 2];
+                float v = source.uv[corner == 0 || corner == 3 ? 1 : 3];
+                lock.transformPosition(uv.set(u / 16 - .5F, v / 16 - .5F, 0));
+                vertices.add(new Vertex(x, y, z, (uv.x + .5F) * 16, (uv.y + .5F) * 16));
             }
             result.add(new Face(vertices, source.texture));
         }
         return result;
     }
 
-    /** Vanilla's uvlock calculation, using common math classes rather than client model classes. */
-    private static float[] lockedUvs(SourceFace face, AffineTransformation affine) {
-        Matrix4f matrix = AffineTransformations.uvLock(affine, face.direction).getMatrix();
-        Vector4f low = matrix.transform(new Vector4f(face.uv[0] / 16, face.uv[1] / 16, 0, 1));
-        Vector4f high = matrix.transform(new Vector4f(face.uv[2] / 16, face.uv[3] / 16, 0, 1));
-        float u0 = low.x() * 16, v0 = low.y() * 16, u1 = high.x() * 16, v1 = high.y() * 16;
-        if (Math.signum(face.uv[2] - face.uv[0]) != Math.signum(u1 - u0)) {
-            float swap = u0; u0 = u1; u1 = swap;
+    /** FaceBakery transforms centred UVs by the inverse face matrix. Keep this
+     * common-side table independent of the client renderer for collision checks. */
+    private static final class UvLocks {
+        static final Matrix4fc[][] BY_POSE = create();
+
+        private static Matrix4fc[][] create() {
+            Direction[] faces = Direction.values();
+            Matrix4fc[][] locks = new Matrix4fc[8][faces.length];
+            for (int i = 0; i < locks.length; i++) {
+                var rotation = Quadrant.fromXYAngles(Quadrant.parseJson(i < 4 ? 0 : 180),
+                        Quadrant.parseJson((i & 3) * 90));
+                var transform = new Transformation(new Matrix4f(rotation.transformation()));
+                for (Direction face : faces) {
+                    locks[i][face.ordinal()] = BlockMath.getFaceTransformation(transform, face)
+                            .getMatrix().invertAffine(new Matrix4f());
+                }
+            }
+            return locks;
         }
-        if (Math.signum(face.uv[3] - face.uv[1]) != Math.signum(v1 - v0)) {
-            float swap = v0; v0 = v1; v1 = swap;
-        }
-        float angle = (float) Math.toRadians(face.rotation);
-        Vector3f rotated = new Matrix3f(matrix).transform(new Vector3f(MathHelper.cos(angle), MathHelper.sin(angle), 0));
-        int turns = Math.floorMod(-(int) Math.round(Math.toDegrees(Math.atan2(rotated.y(), rotated.x())) / 90), 4);
-        float[] result = new float[8];
-        for (int vertex = 0; vertex < 4; vertex++) {
-            int uvIndex = (vertex + turns) & 3;
-            result[vertex * 2] = uvIndex == 0 || uvIndex == 1 ? u0 : u1;
-            result[vertex * 2 + 1] = uvIndex == 0 || uvIndex == 3 ? v0 : v1;
-        }
-        return result;
     }
 
     private static Plane centrePlane(List<Face> faces) {
@@ -352,25 +350,25 @@ public final class GlazingSlopeGeometry {
                 minY = Math.min(minY, bottom); maxY = Math.max(maxY, top);
             }
         }
-        if (columns.isEmpty()) return VoxelShapes.empty();
-        BitSetVoxelSet voxels = new BitSetVoxelSet(maxX - minX, maxY - minY, maxZ - minZ);
+        if (columns.isEmpty()) return Shapes.empty();
+        BitSetDiscreteVoxelShape voxels = new BitSetDiscreteVoxelShape(maxX - minX, maxY - minY, maxZ - minZ);
         for (var entry : columns.entrySet()) {
             int x = (int) (entry.getKey() >> 32), z = (int) (long) entry.getKey();
-            for (int y = entry.getValue().bottom; y < entry.getValue().top; y++) voxels.set(x - minX, y - minY, z - minZ);
+            for (int y = entry.getValue().bottom; y < entry.getValue().top; y++) voxels.fill(x - minX, y - minY, z - minZ);
         }
         return new GridShape(voxels, points(minX, maxX, HORIZONTAL_GRID),
                 points(minY, maxY, VERTICAL_GRID), points(minZ, maxZ, HORIZONTAL_GRID));
     }
 
     private static final class GridShape extends ArrayVoxelShape {
-        private final List<Box> boundingBoxes;
+        private final List<AABB> boundingBoxes;
 
-        private GridShape(BitSetVoxelSet voxels, double[] x, double[] y, double[] z) {
+        private GridShape(BitSetDiscreteVoxelShape voxels, double[] x, double[] y, double[] z) {
             super(voxels, x, y, z);
-            boundingBoxes = List.copyOf(super.getBoundingBoxes());
+            boundingBoxes = List.copyOf(super.toAabbs());
         }
 
-        @Override public List<Box> getBoundingBoxes() {
+        @Override public List<AABB> toAabbs() {
             // Geometry is immutable; callers still receive the mutable list that vanilla promises.
             return new ArrayList<>(boundingBoxes);
         }

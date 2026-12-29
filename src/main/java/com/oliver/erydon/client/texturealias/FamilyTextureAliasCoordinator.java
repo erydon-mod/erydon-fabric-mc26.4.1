@@ -4,51 +4,76 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.CustomValue;
 import net.fabricmc.loader.api.metadata.ModMetadata;
+import net.minecraft.server.packs.PackResources;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Comparator;
-import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Elects one resolver when several Erydon-family mods are installed together.
- * Every capable family mod contains the same resolver, so each also works alone.
+ * Elects one installed ERYDON-family mod to install the shared alias wrapper.
+ * Every family mod carries the resolver so it also remains fully standalone.
  */
 public final class FamilyTextureAliasCoordinator {
-    private static final String OWN_MOD_ID = "erydon";
-    private static final String CAPABILITY_KEY = "erydon:texture_alias_resolver";
-    private static final Map<String, Integer> LEADER_PRIORITY = Map.of(
-            "erydon", 0,
-            "erydon_themelios", 1,
-            "themelios", 1,
-            "daedalon", 2
-    );
+    public static final String CAPABILITY_KEY = "erydon:texture_alias_resolver";
+    public static final int CAPABILITY_VERSION = 1;
+
+    private static final String SELF_MOD_ID = "erydon";
+    private static final Logger LOGGER =
+            LoggerFactory.getLogger("Erydon/TextureAliasCoordinator");
+    private static final AtomicBoolean LEADER_LOGGED = new AtomicBoolean();
 
     private FamilyTextureAliasCoordinator() {
     }
 
-    public static boolean isLeader() {
-        return FabricLoader.getInstance()
-                .getAllMods()
-                .stream()
-                .map(ModContainer::getMetadata)
-                .filter(FamilyTextureAliasCoordinator::isCapable)
-                .min(Comparator
-                        .comparingInt(FamilyTextureAliasCoordinator::priority)
-                        .thenComparing(ModMetadata::getId))
-                .map(metadata -> OWN_MOD_ID.equals(metadata.getId()))
-                .orElse(false);
+    public static PackResources wrapFamilyNamespaces(PackResources pack) {
+        return isLeader()
+                ? TextureAliasResourcePack.wrapFamilyNamespaces(pack)
+                : pack;
     }
 
-    private static boolean isCapable(ModMetadata metadata) {
-        if (!metadata.containsCustomValue(CAPABILITY_KEY)) {
-            return false;
+    public static boolean isLeader() {
+        return Election.LEADER;
+    }
+
+    private static final class Election {
+        static final boolean LEADER = elect();
+    }
+
+    private static boolean elect() {
+        String leader = FabricLoader.getInstance().getAllMods().stream()
+                .map(ModContainer::getMetadata)
+                .filter(FamilyTextureAliasCoordinator::hasResolverCapability)
+                .map(ModMetadata::getId)
+                .filter(FamilyTextureAliasCoordinator::isFamilyResolver)
+                .min(Comparator
+                        .comparingInt(FamilyTextureAliasCoordinator::priority)
+                        .thenComparing(id -> id))
+                .orElse(SELF_MOD_ID);
+        if (LEADER_LOGGED.compareAndSet(false, true)) {
+            LOGGER.info("Texture alias resolver leader: {}", leader);
         }
+        return SELF_MOD_ID.equals(leader);
+    }
+
+    private static boolean hasResolverCapability(ModMetadata metadata) {
         CustomValue value = metadata.getCustomValue(CAPABILITY_KEY);
         return value != null
                 && value.getType() == CustomValue.CvType.NUMBER
-                && value.getAsNumber().intValue() >= 1;
+                && value.getAsNumber().intValue() >= CAPABILITY_VERSION;
     }
 
-    private static int priority(ModMetadata metadata) {
-        return LEADER_PRIORITY.getOrDefault(metadata.getId(), Integer.MAX_VALUE);
+    private static boolean isFamilyResolver(String modId) {
+        return priority(modId) < Integer.MAX_VALUE;
+    }
+
+    private static int priority(String modId) {
+        return switch (modId) {
+            case "erydon" -> 0;
+            case "erydon_themelios", "themelios" -> 1;
+            case "daedalon" -> 2;
+            default -> Integer.MAX_VALUE;
+        };
     }
 }

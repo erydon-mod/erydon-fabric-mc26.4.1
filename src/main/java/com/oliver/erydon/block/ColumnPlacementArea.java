@@ -1,6 +1,6 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 
 import java.util.function.Predicate;
 
@@ -10,7 +10,7 @@ final class ColumnPlacementArea {
 
     static boolean isClear(BlockPos anchor, int height, Predicate<BlockPos> isFree) {
         for (int y = 0; y < height; y++) for (int dx = 0; dx < 2; dx++) for (int dz = 0; dz < 2; dz++) {
-            if (!isFree.test(anchor.add(dx, y, dz))) return false;
+            if (!isFree.test(anchor.offset(dx, y, dz))) return false;
         }
         return true;
     }

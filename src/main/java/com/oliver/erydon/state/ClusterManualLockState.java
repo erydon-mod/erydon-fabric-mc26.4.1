@@ -1,17 +1,17 @@
 package com.oliver.erydon.state;
 
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import net.minecraft.world.PersistentState;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,7 +24,7 @@ import java.util.TreeMap;
  * Stores per-position manual cluster data outside blockstate schema so
  * non-visual state does not multiply baked model states.
  */
-public final class ClusterManualLockState extends PersistentState {
+public final class ClusterManualLockState extends SavedData {
 
     public static final String COLUMN_SCOPE = "column";
     public static final String ROMANESQUE_ARCH_SCOPE = "romanesque_arch";
@@ -36,6 +36,12 @@ public final class ClusterManualLockState extends PersistentState {
     public static final String GEORGIAN_WALL_SCOPE = "georgian_wall";
 
     private static final String DATA_KEY = "erydon_cluster_manual_locks";
+    private static final net.minecraft.world.level.saveddata.SavedDataType<ClusterManualLockState> TYPE =
+            new net.minecraft.world.level.saveddata.SavedDataType<>(
+                    net.minecraft.resources.Identifier.fromNamespaceAndPath("erydon", DATA_KEY),
+                    ClusterManualLockState::new, CompoundTag.CODEC.xmap(
+                            ClusterManualLockState::parse, state -> state.save(new CompoundTag())),
+                    null);
     private static final String LOCKS_TAG = "locks";
     private static final String INT_VALUES_TAG = "int_values";
     private static final String VALUE_POSITIONS_TAG = "positions";
@@ -59,7 +65,7 @@ public final class ClusterManualLockState extends PersistentState {
     }
 
     private static long chunkKey(long pos) {
-        return ChunkPos.toLong(BlockPos.unpackLongX(pos) >> 4, BlockPos.unpackLongZ(pos) >> 4);
+        return ChunkPos.pack(BlockPos.getX(pos) >> 4, BlockPos.getZ(pos) >> 4);
     }
 
     private void index(long pos) {
@@ -67,7 +73,7 @@ public final class ClusterManualLockState extends PersistentState {
     }
 
     private void changed(BlockPos position) {
-        markDirty();
+        setDirty();
         long pos = position.asLong();
         long chunk = chunkKey(pos);
         changedByChunk.computeIfAbsent(chunk, ignored -> new LongOpenHashSet()).add(pos);
@@ -81,28 +87,25 @@ public final class ClusterManualLockState extends PersistentState {
         }
     }
 
-    public static ClusterManualLockState get(ServerWorld world) {
-        return world.getPersistentStateManager().getOrCreate(
-                new PersistentState.Type<>(ClusterManualLockState::new, (nbt, registries) -> ClusterManualLockState.fromNbt(nbt), null),
-                DATA_KEY
-        );
+    public static ClusterManualLockState get(ServerLevel world) {
+        return world.getDataStorage().computeIfAbsent(TYPE);
     }
 
-    public static boolean isLocked(WorldAccess world, String scope, BlockPos pos) {
-        if (!(world instanceof ServerWorld serverWorld)) {
+    public static boolean isLocked(LevelAccessor world, String scope, BlockPos pos) {
+        if (!(world instanceof ServerLevel serverWorld)) {
             return false;
         }
         return get(serverWorld).isLocked(scope, pos);
     }
 
-    public static boolean setLocked(World world, String scope, BlockPos pos, boolean locked) {
-        if (!(world instanceof ServerWorld serverWorld)) {
+    public static boolean setLocked(Level world, String scope, BlockPos pos, boolean locked) {
+        if (!(world instanceof ServerLevel serverWorld)) {
             return locked;
         }
 
         ClusterManualLockState state = get(serverWorld);
         if (locked && WINDOW_FRENCH_GEORGIAN_SCOPE.equals(scope)
-                && !state.isLocked(scope, pos) && serverWorld.isChunkLoaded(pos)) {
+                && !state.isLocked(scope, pos) && serverWorld.isLoaded(pos)) {
             // Capture the automatic row before the new lock changes the boundary.
             var block = serverWorld.getBlockState(pos);
             if (block.getBlock() instanceof WindowFrenchGeorgianBlock) {
@@ -116,12 +119,12 @@ public final class ClusterManualLockState extends PersistentState {
         return state.isLocked(scope, pos);
     }
 
-    public static boolean toggleLocked(World world, String scope, BlockPos pos) {
+    public static boolean toggleLocked(Level world, String scope, BlockPos pos) {
         return setLocked(world, scope, pos, !isLocked(world, scope, pos));
     }
 
-    public static void clear(WorldAccess world, String scope, BlockPos pos) {
-        if (!(world instanceof ServerWorld serverWorld)) {
+    public static void clear(LevelAccessor world, String scope, BlockPos pos) {
+        if (!(world instanceof ServerLevel serverWorld)) {
             return;
         }
 
@@ -131,15 +134,15 @@ public final class ClusterManualLockState extends PersistentState {
         }
     }
 
-    public static int getInt(WorldAccess world, String scope, BlockPos pos) {
-        if (!(world instanceof ServerWorld serverWorld)) {
+    public static int getInt(LevelAccessor world, String scope, BlockPos pos) {
+        if (!(world instanceof ServerLevel serverWorld)) {
             return 0;
         }
         return get(serverWorld).getIntInternal(scope, pos);
     }
 
-    public static int setInt(World world, String scope, BlockPos pos, int value) {
-        if (!(world instanceof ServerWorld serverWorld)) {
+    public static int setInt(Level world, String scope, BlockPos pos, int value) {
+        if (!(world instanceof ServerLevel serverWorld)) {
             return value;
         }
 
@@ -150,8 +153,8 @@ public final class ClusterManualLockState extends PersistentState {
         return state.getIntInternal(scope, pos);
     }
 
-    public static void clearInt(WorldAccess world, String scope, BlockPos pos) {
-        if (!(world instanceof ServerWorld serverWorld)) {
+    public static void clearInt(LevelAccessor world, String scope, BlockPos pos) {
+        if (!(world instanceof ServerLevel serverWorld)) {
             return;
         }
 
@@ -178,12 +181,12 @@ public final class ClusterManualLockState extends PersistentState {
         return PRESERVED_SWAP_POSITIONS.get().containsKey(pos.asLong());
     }
 
-    public static ClusterManualLockState fromNbt(NbtCompound nbt) {
+    public static ClusterManualLockState parse(CompoundTag nbt) {
         ClusterManualLockState state = new ClusterManualLockState();
-        NbtCompound locks = nbt.getCompound(LOCKS_TAG);
+        CompoundTag locks = nbt.getCompoundOrEmpty(LOCKS_TAG);
 
-        for (String scope : locks.getKeys()) {
-            long[] encodedPositions = locks.getLongArray(scope);
+        for (String scope : locks.keySet()) {
+            long[] encodedPositions = locks.getLongArray(scope).orElseGet(() -> new long[0]);
             if (encodedPositions.length == 0) {
                 continue;
             }
@@ -196,11 +199,11 @@ public final class ClusterManualLockState extends PersistentState {
             state.lockedPositionsByScope.put(scope, positions);
         }
 
-        NbtCompound intValues = nbt.getCompound(INT_VALUES_TAG);
-        for (String scope : intValues.getKeys()) {
-            NbtCompound scopedValues = intValues.getCompound(scope);
-            long[] encodedPositions = scopedValues.getLongArray(VALUE_POSITIONS_TAG);
-            int[] values = scopedValues.getIntArray(VALUE_VALUES_TAG);
+        CompoundTag intValues = nbt.getCompoundOrEmpty(INT_VALUES_TAG);
+        for (String scope : intValues.keySet()) {
+            CompoundTag scopedValues = intValues.getCompoundOrEmpty(scope);
+            long[] encodedPositions = scopedValues.getLongArray(VALUE_POSITIONS_TAG).orElseGet(() -> new long[0]);
+            int[] values = scopedValues.getIntArray(VALUE_VALUES_TAG).orElseGet(() -> new int[0]);
             int count = Math.min(encodedPositions.length, values.length);
             if (count == 0) {
                 continue;
@@ -221,9 +224,8 @@ public final class ClusterManualLockState extends PersistentState {
         return state;
     }
 
-    @Override
-    public NbtCompound writeNbt(NbtCompound nbt, net.minecraft.registry.RegistryWrapper.WrapperLookup registries) {
-        NbtCompound locks = new NbtCompound();
+    public CompoundTag save(CompoundTag nbt) {
+        CompoundTag locks = new CompoundTag();
 
         for (Map.Entry<String, Set<Long>> entry : new TreeMap<>(lockedPositionsByScope).entrySet()) {
             if (entry.getValue().isEmpty()) {
@@ -239,7 +241,7 @@ public final class ClusterManualLockState extends PersistentState {
 
         nbt.put(LOCKS_TAG, locks);
 
-        NbtCompound intValues = new NbtCompound();
+        CompoundTag intValues = new CompoundTag();
         for (Map.Entry<String, Map<Long, Integer>> entry : new TreeMap<>(intValuesByScope).entrySet()) {
             if (entry.getValue().isEmpty()) {
                 continue;
@@ -255,7 +257,7 @@ public final class ClusterManualLockState extends PersistentState {
                 index++;
             }
 
-            NbtCompound scopedValues = new NbtCompound();
+            CompoundTag scopedValues = new CompoundTag();
             scopedValues.putLongArray(VALUE_POSITIONS_TAG, encodedPositions);
             scopedValues.putIntArray(VALUE_VALUES_TAG, values);
             intValues.put(entry.getKey(), scopedValues);

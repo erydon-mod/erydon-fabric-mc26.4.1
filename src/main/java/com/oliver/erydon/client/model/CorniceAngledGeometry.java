@@ -1,8 +1,7 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.CorniceConnections;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,23 +11,23 @@ final class CorniceAngledGeometry {
     private static final double EPS = 0.00001;
     private CorniceAngledGeometry() { }
 
-    static List<BakedQuad> fit(List<BakedQuad> source, CorniceConnections.Segment segment) {
+    static List<GeometryQuad> fit(List<GeometryQuad> source, CorniceConnections.Segment segment) {
         return fit(source, source, segment);
     }
 
-    static List<BakedQuad> fit(List<BakedQuad> source, List<BakedQuad> volumes, CorniceConnections.Segment segment) {
+    static List<GeometryQuad> fit(List<GeometryQuad> source, List<GeometryQuad> volumes, CorniceConnections.Segment segment) {
         if (segment.usesProfileCrop()) return CorniceCroppedGeometry.fit(source, volumes, segment);
-        List<BakedQuad> result = new ArrayList<>(source.size());
-        for (BakedQuad quad : source) {
-            int[] original = quad.getVertexData();
+        List<GeometryQuad> result = new ArrayList<>(source.size());
+        for (GeometryQuad quad : source) {
+            int[] original = quad.getVertices();
             if ((segment.joinedStart() && onEnd(original, 0))
                     || (segment.joinedEnd() && onEnd(original, 1))) continue;
             int[] data = original.clone();
             for (int vertex = 0; vertex < 4; vertex++) {
-                int offset = vertex * 8;
-                var point = segment.point(Float.intBitsToFloat(data[offset]), Float.intBitsToFloat(data[offset + 2]));
-                data[offset] = Float.floatToRawIntBits((float) point.x());
-                data[offset + 2] = Float.floatToRawIntBits((float) point.z());
+                int move = vertex * 8;
+                var point = segment.point(Float.intBitsToFloat(data[move]), Float.intBitsToFloat(data[move + 2]));
+                data[move] = Float.floatToRawIntBits((float) point.x());
+                data[move + 2] = Float.floatToRawIntBits((float) point.z());
             }
             // A profile face that varies in height and depth can become nonplanar
             // between two different end cuts. Give both renderers the same triangles.
@@ -63,7 +62,7 @@ final class CorniceAngledGeometry {
                 + normal[2] * (coordinate(data, 3, 2) - coordinate(data, 0, 2))) > EPS;
     }
 
-    private static BakedQuad quad(BakedQuad source, int[] data) {
+    private static GeometryQuad quad(GeometryQuad source, int[] data) {
         double[] normal = normal(data);
         int packed = (Math.round((float) normal[0] * 127) & 255)
                 | ((Math.round((float) normal[1] * 127) & 255) << 8)
@@ -72,8 +71,8 @@ final class CorniceAngledGeometry {
             int index = vertex * 8 + 7;
             data[index] = (data[index] & 0xFF000000) | packed;
         }
-        Direction face = Direction.getFacing((float) normal[0], (float) normal[1], (float) normal[2]);
-        return new BakedQuad(data, source.getColorIndex(), face, source.getSprite(), source.hasShade());
+        Direction face = Direction.getApproximateNearest((float) normal[0], (float) normal[1], (float) normal[2]);
+        return new GeometryQuad(data, source.getTintIndex(), face, source.getSprite(), source.isShade());
     }
 
     private static double[] normal(int[] data) {

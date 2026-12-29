@@ -6,8 +6,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.GameMenuScreen;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.PauseScreen;
 import org.lwjgl.glfw.GLFW;
 
 /** Runs exclusively in the isolated, explicitly enabled development module. */
@@ -28,14 +28,14 @@ public final class PerformanceCapture {
     private final boolean originalPauseOnLostFocus;
     private boolean pauseTestArmed;
 
-    private PerformanceCapture(MinecraftClient client) throws Exception {
+    private PerformanceCapture(Minecraft client) throws Exception {
         output = Path.of(System.getProperty("erydon.perf.output"));
         if (Files.exists(output)) throw new IllegalStateException("Capture output already exists");
         Files.createDirectories(output);
         session = new CaptureSession(seconds("warmupSeconds", 5), seconds("captureSeconds", 60), 200_000);
         originalPauseOnLostFocus = client.options.pauseOnLostFocus;
         if (automaticPauseTest) {
-            if (!Files.isRegularFile(client.runDirectory.toPath().resolve("ERYDON_PERF_DISPOSABLE"))) throw new IllegalStateException("Disposable instance marker missing");
+            if (!Files.isRegularFile(client.gameDirectory.toPath().resolve("ERYDON_PERF_DISPOSABLE"))) throw new IllegalStateException("Disposable instance marker missing");
             // A hidden lifecycle test, never a performance measurement. Restore on exit.
             client.options.pauseOnLostFocus = false;
             GLFW.glfwHideWindow(client.getWindow().getHandle());
@@ -46,7 +46,7 @@ public final class PerformanceCapture {
         if (value < 1 || value > 300) throw new IllegalArgumentException("Invalid " + key);
         return value * 1_000_000_000L;
     }
-    public static void frame(MinecraftClient client) {
+    public static void frame(Minecraft client) {
         try {
             if (instance == null) instance = new PerformanceCapture(client);
             instance.sample(client);
@@ -55,23 +55,23 @@ public final class PerformanceCapture {
             throw new IllegalStateException("ERYDON development measurement failed", failure);
         }
     }
-    private void sample(MinecraftClient client) throws Exception {
+    private void sample(Minecraft client) throws Exception {
         if (written) return;
         long now = System.nanoTime();
         var camera = client.gameRenderer.getCamera();
-        var position = camera.getPos();
+        var position = camera.getBlockPos();
         var window = client.getWindow();
         boolean same = world == client.world && x == position.x && y == position.y && z == position.z
-                && yaw == camera.getYaw() && pitch == camera.getPitch()
+                && yaw == camera.getYRot() && pitch == camera.getXRot()
                 && width == window.getFramebufferWidth() && height == window.getFramebufferHeight();
-        boolean eligible = prepareScene(client) && client.world != null && client.player != null && client.getServer() != null
-                && client.getServer().getSaveProperties().getLevelName().equals(System.getProperty("erydon.perf.world"))
+        boolean eligible = prepareScene(client) && client.world != null && client.player != null && client.getSingleplayerServer() != null
+                && client.getSingleplayerServer().getSaveProperties().getLevelName().equals(System.getProperty("erydon.perf.world"))
                 && client.currentScreen == null && client.getOverlay() == null && !client.isPaused()
-                && (automaticPauseTest || client.isWindowFocused()) && client.worldRenderer.isTerrainRenderComplete()
+                && (automaticPauseTest || client.isWindowActive()) && client.worldRenderer.isTerrainRenderComplete()
                 && !client.options.getEnableVsync().getValue() && client.options.getMaxFps().getValue() >= 260;
         if (session.state == CaptureSession.State.WARMUP) {
             world = client.world; x = position.x; y = position.y; z = position.z;
-            yaw = camera.getYaw(); pitch = camera.getPitch();
+            yaw = camera.getYRot(); pitch = camera.getXRot();
             width = window.getFramebufferWidth(); height = window.getFramebufferHeight();
         }
         if (before == null && eligible && same) {
@@ -84,8 +84,8 @@ public final class PerformanceCapture {
         if (automaticPauseTest && eligible && same && session.state == CaptureSession.State.CAPTURING
                 && session.frames.count() >= 10 && !pauseTestArmed) {
             // Open the actual Minecraft pause menu only after healthy live samples.
-            client.setScreen(new GameMenuScreen(true));
-            pauseTestArmed = client.currentScreen instanceof GameMenuScreen;
+            client.setScreen(new PauseScreen(true));
+            pauseTestArmed = client.currentScreen instanceof PauseScreen;
             eligible &= client.currentScreen == null;
         }
         session.frame(now, eligible, same);
@@ -113,20 +113,20 @@ public final class PerformanceCapture {
         write("capture-status.json", status);
         written = true;
         if (automaticPauseTest) client.options.pauseOnLostFocus = originalPauseOnLostFocus;
-        client.scheduleStop();
+        client.stop();
     }
-    private boolean prepareScene(MinecraftClient client) {
-        var server = client.getServer();
+    private boolean prepareScene(Minecraft client) {
+        var server = client.getSingleplayerServer();
         if (server == null || client.player == null || !server.getSaveProperties().getLevelName().equals(System.getProperty("erydon.perf.world"))) return false;
         if (!sceneRequested) {
-            if (!Files.isRegularFile(client.runDirectory.toPath().resolve("ERYDON_PERF_DISPOSABLE"))) throw new IllegalStateException("Disposable instance marker missing");
+            if (!Files.isRegularFile(client.gameDirectory.toPath().resolve("ERYDON_PERF_DISPOSABLE"))) throw new IllegalStateException("Disposable instance marker missing");
             sceneRequested = true;
             server.execute(() -> {
                 String[] commands = {"gamerule doDaylightCycle false", "gamerule doWeatherCycle false",
                     "gamerule doMobSpawning false", "gamerule randomTickSpeed 0", "time set 6000", "weather clear",
                     "gamemode spectator @a", "fill 0 80 0 15 85 15 air", "fill 0 79 0 15 79 15 erydon:aganite_block",
                     "tp @a 8 83 -12 0 15"};
-                for (String command : commands) server.getCommandManager().executeWithPrefix(server.getCommandSource(), command);
+                for (String command : commands) server.getCommandManager().executeWithPrefix(server.createCommandSourceStack(), command);
                 sceneReady = true;
             });
         }

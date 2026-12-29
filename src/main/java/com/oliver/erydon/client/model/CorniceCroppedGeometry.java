@@ -1,8 +1,7 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.CorniceConnections;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,13 +11,13 @@ final class CorniceCroppedGeometry {
     private static final double EPS = 1.e-7;
     private CorniceCroppedGeometry() { }
 
-    static List<BakedQuad> fit(List<BakedQuad> source, List<BakedQuad> volumes, CorniceConnections.Segment segment) {
-        List<BakedQuad> result = new ArrayList<>();
+    static List<GeometryQuad> fit(List<GeometryQuad> source, List<GeometryQuad> volumes, CorniceConnections.Segment segment) {
+        List<GeometryQuad> result = new ArrayList<>();
         List<Edge> startEdges = new ArrayList<>(), endEdges = new ArrayList<>();
         double phase = segment.sourcePhase();
         // A supported half arm can extend at most .75 physical blocks at a mitre.
         // Adjacent unit profiles preserve the authored ornament phase at tile boundaries.
-        for (int tile = -2; tile <= 2; tile++) for (BakedQuad quad : source) {
+        for (int tile = -2; tile <= 2; tile++) for (GeometryQuad quad : source) {
             List<Vertex> polygon = vertices(quad, tile - phase);
             // Unit-tile end faces are internal to the repeated profile. The actual
             // unjoined crop ends are closed below from their real slice contours.
@@ -32,7 +31,7 @@ final class CorniceCroppedGeometry {
         }
         // Authored models omit hidden faces. Closed vanilla-baked element volumes
         // supply their actual slice boundaries without adding those hidden faces to the render mesh.
-        for (int tile = -2; tile <= 2; tile++) for (BakedQuad quad : volumes) {
+        for (int tile = -2; tile <= 2; tile++) for (GeometryQuad quad : volumes) {
             List<Vertex> polygon = clip(clip(vertices(quad, tile - phase), segment, true), segment, false);
             if (polygon.size() < 3 || onCut(polygon, segment, true) || onCut(polygon, segment, false)) continue;
             if (!segment.joinedStart()) edges(startEdges, polygon, segment, true, quad);
@@ -43,8 +42,8 @@ final class CorniceCroppedGeometry {
         return List.copyOf(result);
     }
 
-    private static List<Vertex> vertices(BakedQuad source, double shift) {
-        int[] data = source.getVertexData();
+    private static List<Vertex> vertices(GeometryQuad source, double shift) {
+        int[] data = source.getVertices();
         List<Vertex> result = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             int[] vertex = new int[8]; System.arraycopy(data, i * 8, vertex, 0, 8);
@@ -55,8 +54,8 @@ final class CorniceCroppedGeometry {
         return result;
     }
 
-    private static boolean onSourceEnd(BakedQuad source) {
-        int[] data = source.getVertexData();
+    private static boolean onSourceEnd(GeometryQuad source) {
+        int[] data = source.getVertices();
         boolean start = true, end = true;
         for (int i=0;i<4;i++) {
             double x=Float.intBitsToFloat(data[i*8]);
@@ -83,10 +82,10 @@ final class CorniceCroppedGeometry {
         for (Vertex b:input) {
             double db=distance(b, segment, start);
             if ((da >= 0) != (db >= 0)) {
-                Vertex intersection=a.interpolate(b, da/(da-db));
-                int[] data=intersection.data.clone();
+                Vertex intersect=a.interpolate(b, da/(da-db));
+                int[] data=intersect.data.clone();
                 data[0]=Float.floatToRawIntBits((float)(segment.run().length()
-                        *(start?segment.start():segment.end()).at(intersection.value(2))));
+                        *(start?segment.start():segment.end()).at(intersect.value(2))));
                 append(result,new Vertex(data));
             }
             if (db >= 0) append(result,b);
@@ -97,7 +96,7 @@ final class CorniceCroppedGeometry {
     }
 
     private static void edges(List<Edge> output,List<Vertex> polygon,CorniceConnections.Segment segment,
-                              boolean start,BakedQuad source) {
+                              boolean start,GeometryQuad source) {
         Vertex a=polygon.get(polygon.size()-1);
         for(Vertex b:polygon) {
             if(!same(a,b)&&Math.abs(distance(a,segment,start))<EPS&&Math.abs(distance(b,segment,start))<EPS)
@@ -107,7 +106,7 @@ final class CorniceCroppedGeometry {
     }
 
     /** Exact planar union of oriented slice boundaries; internal edges cancel and holes stay empty. */
-    private static void close(List<BakedQuad> output,List<Edge> edges,CorniceConnections.Segment segment,boolean start) {
+    private static void close(List<GeometryQuad> output,List<Edge> edges,CorniceConnections.Segment segment,boolean start) {
         List<Double> boundaries=new ArrayList<>();
         for(Edge edge:edges) {boundaries.add(edge.a.value(1));boundaries.add(edge.b.value(1));}
         // Split where slice edges exchange order as well as at every authored corner.
@@ -173,9 +172,9 @@ final class CorniceCroppedGeometry {
         return result;
     }
 
-    private static void emitCap(List<BakedQuad> output,BakedQuad source,List<Vertex> polygon,CorniceConnections.Segment segment,boolean start) {
+    private static void emitCap(List<GeometryQuad> output,GeometryQuad source,List<Vertex> polygon,CorniceConnections.Segment segment,boolean start) {
         polygon=placed(polygon,segment);
-        Direction face=Direction.getFacing((float)(segment.run().tangentX()*(start?-1:1)),0,
+        Direction face=Direction.getApproximateNearest((float)(segment.run().tangentX()*(start?-1:1)),0,
                 (float)(segment.run().tangentZ()*(start?-1:1)));
         int axis=face.getAxis()==Direction.Axis.X?2:0;
         double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY,minY=min,maxY=max;
@@ -189,8 +188,8 @@ final class CorniceCroppedGeometry {
                 for(Vertex v:part) {
                     int[] data=v.data.clone();double local=v.value(axis)-cell;
                     double u=face==Direction.NORTH||face==Direction.EAST?1-local:local,uv=1-(v.value(1)-row);
-                    data[4]=Float.floatToRawIntBits(source.getSprite()==null?(float)u:source.getSprite().getFrameU((float) u));
-                    data[5]=Float.floatToRawIntBits(source.getSprite()==null?(float)uv:source.getSprite().getFrameV((float) uv));mapped.add(new Vertex(data));
+                    data[4]=Float.floatToRawIntBits(source.getSprite()==null?(float)u:source.getSprite().getU((float) u));
+                    data[5]=Float.floatToRawIntBits(source.getSprite()==null?(float)uv:source.getSprite().getV((float) uv));mapped.add(new Vertex(data));
                 }
                 emitMapped(output,source,mapped,face);
             }
@@ -208,14 +207,14 @@ final class CorniceCroppedGeometry {
         return result;
     }
 
-    private static void emit(List<BakedQuad> output,BakedQuad source,List<Vertex> polygon,CorniceConnections.Segment segment) {
-        Direction original=source.getFace();
-        Direction projection=Direction.getFacing((float)(segment.run().tangentX()*original.getOffsetX()+segment.run().normalX()*original.getOffsetZ()),
-                original.getOffsetY(),(float)(segment.run().tangentZ()*original.getOffsetX()+segment.run().normalZ()*original.getOffsetZ()));
+    private static void emit(List<GeometryQuad> output,GeometryQuad source,List<Vertex> polygon,CorniceConnections.Segment segment) {
+        Direction original=source.direction();
+        Direction projection=Direction.getApproximateNearest((float)(segment.run().tangentX()*original.getStepX()+segment.run().normalX()*original.getStepZ()),
+                original.getStepY(),(float)(segment.run().tangentZ()*original.getStepX()+segment.run().normalZ()*original.getStepZ()));
         emitMapped(output,source,placed(polygon,segment),projection);
     }
 
-    private static void emitMapped(List<BakedQuad> output,BakedQuad source,List<Vertex> polygon,Direction projection) {
+    private static void emitMapped(List<GeometryQuad> output,GeometryQuad source,List<Vertex> polygon,Direction projection) {
         List<Vertex> compact=new ArrayList<>();for(Vertex vertex:polygon)append(compact,vertex);
         if(compact.size()>1&&same(compact.get(0),compact.get(compact.size()-1)))compact.remove(compact.size()-1);
         if(compact.size()<3)return;
@@ -238,7 +237,7 @@ final class CorniceCroppedGeometry {
             for(int vertex=0;vertex<4;vertex++) data[vertex*8+7]=(data[vertex*8+7]&0xFF000000)|packed;
             // Rigid cardinal placement keeps the original texture plane even when
             // float rounding on a tiny clipped triangle changes a45-degree lighting tie.
-            output.add(new BakedQuad(data,source.getColorIndex(),projection,source.getSprite(),source.hasShade()));
+            output.add(new GeometryQuad(data,source.getTintIndex(),projection,source.getSprite(),source.isShade()));
         }
     }
 
@@ -252,7 +251,7 @@ final class CorniceCroppedGeometry {
     private static boolean same(Vertex a,Vertex b) {
         return Math.abs(a.value(0)-b.value(0))<EPS&&Math.abs(a.value(1)-b.value(1))<EPS&&Math.abs(a.value(2)-b.value(2))<EPS;
     }
-    private record Edge(Vertex a,Vertex b,BakedQuad source) { }
+    private record Edge(Vertex a,Vertex b,GeometryQuad source) { }
     private record Vertex(int[] data) {
         double value(int slot) {return Float.intBitsToFloat(data[slot]);}
         Vertex interpolate(Vertex other,double t) {

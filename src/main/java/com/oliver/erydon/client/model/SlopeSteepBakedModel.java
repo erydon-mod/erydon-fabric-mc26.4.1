@@ -4,23 +4,18 @@ import com.oliver.erydon.client.model.ErydonCtmService.FaceSprites;
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.oliver.erydon.block.SlopeSteepBlock;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,24 +24,24 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
-public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel {
+public final class SlopeSteepBakedModel implements ErydonModel {
     private static final String MODEL_PATH = "block/slope/steep/";
     public static final String[] MODEL_SUFFIXES = {"", "_inner", "_outer"};
     private static final float MIN_SIDE_HEIGHT = 0.001F;
 
-    private final BakedModel wrapped;
-    private final Sprite particle;
-    private final ModelTransformation transformation;
-    private final Map<BlockState, List<BakedQuad>> quadCache = new ConcurrentHashMap<>();
+    private final ErydonModel wrapped;
+    private final TextureAtlasSprite particle;
+    private final ItemTransforms transformation;
+    private final Map<BlockState, List<GeometryQuad>> quadCache = new ConcurrentHashMap<>();
 
-    public SlopeSteepBakedModel(BakedModel wrapped) {
+    public SlopeSteepBakedModel(ErydonModel wrapped) {
         this(wrapped, ErydonSlopeModelClassifier.Family.STEEP_LOWER);
     }
 
-    public SlopeSteepBakedModel(BakedModel wrapped, ErydonSlopeModelClassifier.Family family) {
+    public SlopeSteepBakedModel(ErydonModel wrapped, ErydonSlopeModelClassifier.Family family) {
         this.wrapped = wrapped;
-        this.particle = wrapped.getParticleSprite();
-        this.transformation = ErydonSlopeItemTransforms.forFamily(family, wrapped.getTransformation());
+        this.particle = wrapped.getParticleIcon();
+        this.transformation = ErydonSlopeItemTransforms.forFamily(family, wrapped.getTransform());
     }
 
     @Override
@@ -56,31 +51,31 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
 
     @Override
     @SuppressWarnings("removal")
-    public void emitBlockQuads(BlockRenderView view,
+    public void emitBlockQuads(BlockAndTintGetter view,
                                BlockState state,
                                BlockPos pos,
-                               Supplier<Random> randomSupplier,
+                               Supplier<RandomSource> randomSupplier,
                                RenderContext context) {
         if (!(state.getBlock() instanceof SlopeSteepBlock)
-                || !state.contains(SlopeSteepBlock.FACING)
-                || !state.contains(SlopeSteepBlock.SHAPE)
-                || !state.contains(SlopeSteepBlock.HALF)) {
+                || !state.hasProperty(SlopeSteepBlock.FACING)
+                || !state.hasProperty(SlopeSteepBlock.SHAPE)
+                || !state.hasProperty(SlopeSteepBlock.HALF)) {
             context.fallbackConsumer().accept(wrapped);
             return;
         }
 
         boolean occlusion = SlopeNeighbourOcclusion.push(view, state, pos, context);
-        BlockHalf half = state.get(SlopeSteepBlock.HALF);
+        Half half = state.getValue(SlopeSteepBlock.HALF);
         int lighting = ColumnMeshLighting.pushRoof(view, pos, half);
         try {
-            int xDegrees = half == BlockHalf.TOP ? 180 : 0;
-            int yDegrees = state.get(SlopeSteepBlock.SHAPE) == SlopeSteepBlock.SlopeShape.STRAIGHT
-                    ? rotationForFacing(state.get(SlopeSteepBlock.FACING))
+            int xDegrees = half == Half.TOP ? 180 : 0;
+            int yDegrees = state.getValue(SlopeSteepBlock.SHAPE) == SlopeSteepBlock.SlopeShape.STRAIGHT
+                    ? rotationForFacing(state.getValue(SlopeSteepBlock.FACING))
                     : normalRotationForState(state);
             FixedSlopeRotation transform = FixedSlopeRotation.of(xDegrees, yDegrees);
             FaceSprites sprites = ErydonCtmService.slopeSprites(state, pos, particle);
             boolean upperVariant = isUpperVariant(state);
-            if (state.get(SlopeSteepBlock.SHAPE) != SlopeSteepBlock.SlopeShape.STRAIGHT) {
+            if (state.getValue(SlopeSteepBlock.SHAPE) != SlopeSteepBlock.SlopeShape.STRAIGHT) {
                 emitNativeCornerSlope(state, context, sprites, transform, upperVariant);
             } else {
                 emitNativeStraightSlope(context, sprites, transform, upperVariant);
@@ -92,7 +87,7 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
     }
 
     private static void emitNativeCornerSlope(BlockState state, RenderContext context, FaceSprites sprites, FixedSlopeRotation transform, boolean upperVariant) {
-        if (isOuterCorner(state.get(SlopeSteepBlock.SHAPE))) {
+        if (isOuterCorner(state.getValue(SlopeSteepBlock.SHAPE))) {
             emitNativeOuterCorner(context, sprites, transform, upperVariant);
         } else {
             emitNativeInnerCorner(context, sprites, transform, upperVariant);
@@ -101,8 +96,8 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
 
     @Override
     @SuppressWarnings("removal")
-    public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
-        Identifier itemId = Registries.ITEM.getId(stack.getItem());
+    public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
+        Identifier itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
         boolean upperVariant = ErydonSlopeModelClassifier.familyForId(itemId)
                 == ErydonSlopeModelClassifier.Family.STEEP_UPPER;
         emitNativeStraightSlope(context, face -> particle, FixedSlopeRotation.of(0, 0), upperVariant);
@@ -825,7 +820,7 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
         }
         emitter.cullFace(cullFace == null ? null : transform.mapFace(cullFace));
         emitter.nominalFace(finalFace);
-        Sprite sprite = sprites.sprite(projection.spriteFace());
+        TextureAtlasSprite sprite = sprites.sprite(projection.spriteFace());
         SlopePomQuads.emit(emitter, sprite);
     }
 
@@ -1046,7 +1041,7 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
     }
 
     private static boolean isUpperVariant(BlockState state) {
-        Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         return ErydonSlopeModelClassifier.familyForId(blockId)
                 == ErydonSlopeModelClassifier.Family.STEEP_UPPER;
     }
@@ -1079,17 +1074,17 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
         String resourcePath = ErydonIdMigration.legacyResourcePath(blockPath);
         boolean aged = resourcePath.endsWith("_aged");
         String basePath = aged ? resourcePath.substring(0, resourcePath.length() - "_aged".length()) : resourcePath;
-        return Identifier.of(Erydon.MOD_ID, MODEL_PATH + basePath + suffix + (aged ? "_aged" : ""));
+        return Identifier.fromNamespaceAndPath(Erydon.MOD_ID, MODEL_PATH + basePath + suffix + (aged ? "_aged" : ""));
     }
 
 
     private static int normalRotationForState(BlockState state) {
-        return com.oliver.erydon.block.SlopeOrientation.steep(state.get(SlopeSteepBlock.FACING),
-                state.get(SlopeSteepBlock.HALF),state.get(SlopeSteepBlock.SHAPE));
+        return com.oliver.erydon.block.SlopeOrientation.steep(state.getValue(SlopeSteepBlock.FACING),
+                state.getValue(SlopeSteepBlock.HALF),state.getValue(SlopeSteepBlock.SHAPE));
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
         if (state == null || !(state.getBlock() instanceof SlopeSteepBlock)) {
             return Collections.emptyList();
         }
@@ -1097,19 +1092,19 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
         return AxiomFallbackQuads.filterByFace(quadCache.computeIfAbsent(state, this::smoothQuads), face);
     }
 
-    private List<BakedQuad> smoothQuads(BlockState state) {
-        if (state.get(SlopeSteepBlock.SHAPE) == SlopeSteepBlock.SlopeShape.STRAIGHT) {
+    private List<GeometryQuad> smoothQuads(BlockState state) {
+        if (state.getValue(SlopeSteepBlock.SHAPE) == SlopeSteepBlock.SlopeShape.STRAIGHT) {
             return List.copyOf(smoothStraightQuads(state));
         }
 
         return List.copyOf(smoothCornerQuads(state));
     }
 
-    private List<BakedQuad> smoothStraightQuads(BlockState state) {
-        int xDegrees = state.get(SlopeSteepBlock.HALF) == BlockHalf.TOP ? 180 : 0;
-        int yDegrees = rotationForFacing(state.get(SlopeSteepBlock.FACING));
+    private List<GeometryQuad> smoothStraightQuads(BlockState state) {
+        int xDegrees = state.getValue(SlopeSteepBlock.HALF) == Half.TOP ? 180 : 0;
+        int yDegrees = rotationForFacing(state.getValue(SlopeSteepBlock.FACING));
         boolean upperVariant = isUpperVariant(state);
-        List<BakedQuad> quads = new ArrayList<>();
+        List<GeometryQuad> quads = new ArrayList<>();
 
         emitStraightGeometry((nominalFace,
                               x0, y0, z0,
@@ -1131,8 +1126,8 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
         return quads;
     }
 
-    private static void addBakedQuad(List<BakedQuad> quads,
-                                     Sprite sprite,
+    private static void addBakedQuad(List<GeometryQuad> quads,
+                                     TextureAtlasSprite sprite,
                                      Direction nominalFace,
                                      int xDegrees,
                                      int yDegrees,
@@ -1181,38 +1176,38 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
         packVertex(data, 3, sprite, transform, x3, ay3, z3,
                 projectedUvs[6], projectedUvs[7]);
 
-        quads.add(new BakedQuad(data, -1, finalFace, sprite, true));
+        quads.add(new GeometryQuad(data, -1, finalFace, sprite, true));
     }
 
     private static void packVertex(int[] data,
                                    int vertex,
-                                   Sprite sprite,
+                                   TextureAtlasSprite sprite,
                                    FixedSlopeRotation transform,
                                    float x,
                                    float y,
                                    float z,
                                    float u,
                                    float v) {
-        int offset = vertex * 8;
+        int relative = vertex * 8;
         transform.packPosition(data, vertex, x, y, z);
-        data[offset + 3] = -1;
-        data[offset + 4] = Float.floatToRawIntBits(sprite.getFrameU((u) / 16.0F));
-        data[offset + 5] = Float.floatToRawIntBits(sprite.getFrameV((v) / 16.0F));
+        data[relative + 3] = -1;
+        data[relative + 4] = Float.floatToRawIntBits(sprite.getU((u) / 16.0F));
+        data[relative + 5] = Float.floatToRawIntBits(sprite.getV((v) / 16.0F));
     }
 
-    private List<BakedQuad> smoothCornerQuads(BlockState state) {
-        int xDegrees = state.get(SlopeSteepBlock.HALF) == BlockHalf.TOP ? 180 : 0;
+    private List<GeometryQuad> smoothCornerQuads(BlockState state) {
+        int xDegrees = state.getValue(SlopeSteepBlock.HALF) == Half.TOP ? 180 : 0;
         int yDegrees = normalRotationForState(state);
         boolean upperVariant = isUpperVariant(state);
-        boolean outer = isOuterCorner(state.get(SlopeSteepBlock.SHAPE));
-        List<BakedQuad> quads = new ArrayList<>();
+        boolean outer = isOuterCorner(state.getValue(SlopeSteepBlock.SHAPE));
+        List<GeometryQuad> quads = new ArrayList<>();
 
         addBakedCornerHeightField(quads, particle, xDegrees, yDegrees, upperVariant, outer);
         return quads;
     }
 
-    private static void addBakedCornerHeightField(List<BakedQuad> quads,
-                                                  Sprite sprite,
+    private static void addBakedCornerHeightField(List<GeometryQuad> quads,
+                                                  TextureAtlasSprite sprite,
                                                   int xDegrees,
                                                   int yDegrees,
                                                   boolean upperVariant,
@@ -1242,35 +1237,32 @@ public final class SlopeSteepBakedModel implements BakedModel, FabricBakedModel 
     }
 
     @Override
-    public boolean hasDepth() {
-        return wrapped.hasDepth();
+    public boolean isGui3d() {
+        return wrapped.isGui3d();
     }
 
     @Override
-    public boolean isSideLit() {
-        return wrapped.isSideLit();
+    public boolean usesBlockLight() {
+        return wrapped.usesBlockLight();
     }
 
     @Override
-    public boolean isBuiltin() {
-        return wrapped.isBuiltin();
+    public boolean isCustomRenderer() {
+        return wrapped.isCustomRenderer();
     }
 
     @Override
-    public Sprite getParticleSprite() {
+    public TextureAtlasSprite getParticleIcon() {
         return particle;
     }
 
     @Override
-    public ModelTransformation getTransformation() {
+    public ItemTransforms getTransform() {
         return transformation;
     }
 
     @Override
-    public ModelOverrideList getOverrides() {
+    public ItemOverrides getOverrides() {
         return wrapped.getOverrides();
     }
 }
-
-
-

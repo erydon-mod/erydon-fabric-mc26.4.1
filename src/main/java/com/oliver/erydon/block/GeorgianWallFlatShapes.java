@@ -3,8 +3,8 @@ package com.oliver.erydon.block;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
@@ -39,7 +39,7 @@ final class GeorgianWallFlatShapes {
                 merged.add(i < 4 ? RIGHT[i] : LEFT[i - 4]);
             }
             var rail = merged.bake();
-            return join.landing == null ? rail : VoxelShapes.union(join.landing, rail);
+            return join.landing == null ? rail : Shapes.or(join.landing, rail);
         }
     }
 

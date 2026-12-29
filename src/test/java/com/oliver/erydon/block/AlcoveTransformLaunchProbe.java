@@ -1,18 +1,19 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.EmptyBlockView;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import java.lang.reflect.Method;
 
@@ -29,8 +30,8 @@ public final class AlcoveTransformLaunchProbe implements PreLaunchEntrypoint {
 
     @Override public void onPreLaunch() {
         try {
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             AlcoveOutlineRegressionChecks.run();
             AlcoveUpdateRegressionChecks.run();
             if (Boolean.getBoolean("erydon.alcove_test.axiom")) {
@@ -41,13 +42,13 @@ public final class AlcoveTransformLaunchProbe implements PreLaunchEntrypoint {
                 axiomGet = regionClass.getMethod("getBlockStateOrNull", int.class, int.class, int.class);
             }
             for (GeometryProfile profile : GeometryProfile.values()) {
-                AlcoveBlock block = new AlcoveBlock(AbstractBlock.Settings.create(), 3, profile);
-                for (Direction facing : Direction.Type.HORIZONTAL) {
+                AlcoveBlock block = new AlcoveBlock(FixtureProperties.block(), 3, profile);
+                for (Direction facing : Direction.Plane.HORIZONTAL) {
                     for (int width = 1; width <= 3; width++) {
                         for (AlcovePart part : AlcovePart.values()) {
                             for (boolean waterlogged : new boolean[]{false, true}) {
-                                for (BlockMirror mirror : BlockMirror.values()) {
-                                    for (BlockRotation rotation : BlockRotation.values()) {
+                                for (Mirror mirror : Mirror.values()) {
+                                    for (Rotation rotation : Rotation.values()) {
                                         verify(block, facing, width, part, waterlogged, mirror, rotation, false);
                                         verify(block, facing, width, part, waterlogged, mirror, rotation, true);
                                     }
@@ -68,52 +69,52 @@ public final class AlcoveTransformLaunchProbe implements PreLaunchEntrypoint {
     }
 
     private void verify(AlcoveBlock block, Direction facing, int width, AlcovePart part,
-                        boolean waterlogged, BlockMirror mirror, BlockRotation rotation,
+                        boolean waterlogged, Mirror mirror, Rotation rotation,
                         boolean rotateFirst) throws Exception {
-        Direction across = facing.rotateYCounterclockwise();
+        Direction across = facing.getCounterClockWise();
         Direction movedAcross = transform(across, mirror, rotation, rotateFirst);
         Direction movedFacing = transform(facing, mirror, rotation, rotateFirst);
-        Direction newAcross = movedFacing.rotateYCounterclockwise();
+        Direction newAcross = movedFacing.getCounterClockWise();
         boolean reversed = movedAcross != newAcross;
         BlockState[] source = new BlockState[width];
-        Box sourceBounds = null;
+        AABB sourceBounds = null;
         Object region = regionClass == null ? null : regionClass.getConstructor().newInstance();
         for (int x = 0; x < width; x++) {
-            source[x] = block.getDefaultState().with(FACING, facing).with(SPAN, span(width, x))
-                    .with(PART, part).with(WATERLOGGED, waterlogged);
-            Box sourceBox = bounds(source[x]).offset(x * across.getOffsetX(), 0, x * across.getOffsetZ());
-            sourceBounds = sourceBounds == null ? sourceBox : sourceBounds.union(sourceBox);
-            if (region != null) axiomAdd.invoke(region, x * across.getOffsetX(), 0,
-                    x * across.getOffsetZ(), source[x]);
+            source[x] = block.defaultBlockState().setValue(FACING, facing).setValue(SPAN, span(width, x))
+                    .setValue(PART, part).setValue(WATERLOGGED, waterlogged);
+            AABB sourceBox = bounds(source[x]).move(x * across.getStepX(), 0, x * across.getStepZ());
+            sourceBounds = sourceBounds == null ? sourceBox : sourceBounds.minmax(sourceBox);
+            if (region != null) axiomAdd.invoke(region, x * across.getStepX(), 0,
+                    x * across.getStepZ(), source[x]);
         }
         if (region != null) {
             region = rotateFirst ? flipRegion(rotateRegion(region, rotation), mirror)
                     : rotateRegion(flipRegion(region, mirror), rotation);
         }
-        Box actualBounds = null;
+        AABB actualBounds = null;
         for (int x = 0; x < width; x++) {
             BlockState actual = region == null
                     ? (rotateFirst ? source[x].rotate(rotation).mirror(mirror) : source[x].mirror(mirror).rotate(rotation))
-                    : (BlockState) axiomGet.invoke(region, x * movedAcross.getOffsetX(), 0, x * movedAcross.getOffsetZ());
-            BlockState expected = source[x].with(FACING, movedFacing)
-                    .with(SPAN, span(width, reversed ? width - 1 - x : x));
+                    : (BlockState) axiomGet.invoke(region, x * movedAcross.getStepX(), 0, x * movedAcross.getStepZ());
+            BlockState expected = source[x].setValue(FACING, movedFacing)
+                    .setValue(SPAN, span(width, reversed ? width - 1 - x : x));
             String context = "width=" + width + " facing=" + facing + " part=" + part + " col=" + x
                     + " " + mirror + " " + rotation + " rotateFirst=" + rotateFirst;
             require(actual != null, "Missing transformed block: " + context);
             // Use the actual shape too: the old mapping extends both sides outwards by whole blocks.
-            Box actualBox = bounds(actual).offset(x * movedAcross.getOffsetX(), 0, x * movedAcross.getOffsetZ());
-            actualBounds = actualBounds == null ? actualBox : actualBounds.union(actualBox);
-            require(actual.get(FACING) == movedFacing && actual.get(SPAN) == expected.get(SPAN),
-                    "Wrong alcove half: " + context + " expected " + expected.get(SPAN) + " got " + actual.get(SPAN));
-            require(actual.get(PART) == part && actual.get(WATERLOGGED) == waterlogged,
+            AABB actualBox = bounds(actual).move(x * movedAcross.getStepX(), 0, x * movedAcross.getStepZ());
+            actualBounds = actualBounds == null ? actualBox : actualBounds.minmax(actualBox);
+            require(actual.getValue(FACING) == movedFacing && actual.getValue(SPAN) == expected.getValue(SPAN),
+                    "Wrong alcove half: " + context + " expected " + expected.getValue(SPAN) + " got " + actual.getValue(SPAN));
+            require(actual.getValue(PART) == part && actual.getValue(WATERLOGGED) == waterlogged,
                     "Transform changed the row or water state: " + context);
             require(actual.getBlock() == block, "Transform changed material/style: " + context);
             require(source[x].mirror(mirror).mirror(mirror) == source[x], "Double flip did not restore state");
-            require(source[x].rotate(BlockRotation.CLOCKWISE_90).rotate(BlockRotation.CLOCKWISE_90)
-                    .rotate(BlockRotation.CLOCKWISE_90).rotate(BlockRotation.CLOCKWISE_90) == source[x],
+            require(source[x].rotate(Rotation.CLOCKWISE_90).rotate(Rotation.CLOCKWISE_90)
+                    .rotate(Rotation.CLOCKWISE_90).rotate(Rotation.CLOCKWISE_90) == source[x],
                     "Four quarter-turns did not restore state");
         }
-        Box correctBounds = transformBounds(sourceBounds, mirror, rotation, rotateFirst);
+        AABB correctBounds = transformBounds(sourceBounds, mirror, rotation, rotateFirst);
         // Opposite authored Modern crown halves differ by 0.0000026 model units.
         double tolerance = 0.0000002;
         require(Math.abs(actualBounds.minX - correctBounds.minX) < tolerance
@@ -127,12 +128,12 @@ public final class AlcoveTransformLaunchProbe implements PreLaunchEntrypoint {
         cases++;
     }
 
-    private Object flipRegion(Object region, BlockMirror mirror) throws Exception {
-        return mirror == BlockMirror.NONE ? region : axiomFlip.invoke(region,
-                mirror == BlockMirror.FRONT_BACK ? Direction.Axis.X : Direction.Axis.Z);
+    private Object flipRegion(Object region, Mirror mirror) throws Exception {
+        return mirror == Mirror.NONE ? region : axiomFlip.invoke(region,
+                mirror == Mirror.FRONT_BACK ? Direction.Axis.X : Direction.Axis.Z);
     }
 
-    private Object rotateRegion(Object region, BlockRotation rotation) throws Exception {
+    private Object rotateRegion(Object region, Rotation rotation) throws Exception {
         int turns = switch (rotation) {
             case NONE -> 0;
             case CLOCKWISE_90 -> -1;
@@ -142,8 +143,8 @@ public final class AlcoveTransformLaunchProbe implements PreLaunchEntrypoint {
         return axiomRotate.invoke(region, Direction.Axis.Y, turns);
     }
 
-    private static Direction transform(Direction direction, BlockMirror mirror, BlockRotation rotation, boolean rotateFirst) {
-        return rotateFirst ? mirror.apply(rotation.rotate(direction)) : rotation.rotate(mirror.apply(direction));
+    private static Direction transform(Direction direction, Mirror mirror, Rotation rotation, boolean rotateFirst) {
+        return rotateFirst ? mirror.mirror(rotation.rotate(direction)) : rotation.rotate(mirror.mirror(direction));
     }
 
     private static AlcoveSpan span(int width, int column) {
@@ -156,35 +157,35 @@ public final class AlcoveTransformLaunchProbe implements PreLaunchEntrypoint {
         };
     }
 
-    private static Box bounds(BlockState state) {
-        return state.getBlock().getCollisionShape(state, EmptyBlockView.INSTANCE, BlockPos.ORIGIN, ShapeContext.absent()).getBoundingBox();
+    private static AABB bounds(BlockState state) {
+        return state.getBlock().getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()).bounds();
     }
 
-    private static Box transformBounds(Box bounds, BlockMirror mirror, BlockRotation rotation, boolean rotateFirst) {
+    private static AABB transformBounds(AABB bounds, Mirror mirror, Rotation rotation, boolean rotateFirst) {
         double minX = Double.POSITIVE_INFINITY, minZ = minX;
         double maxX = Double.NEGATIVE_INFINITY, maxZ = maxX;
         for (double x : new double[]{bounds.minX, bounds.maxX}) {
             for (double z : new double[]{bounds.minZ, bounds.maxZ}) {
-                Vec3d point = new Vec3d(x - 0.5, 0, z - 0.5);
+                Vec3 point = new Vec3(x - 0.5, 0, z - 0.5);
                 point = rotateFirst ? mirror(rotate(point, rotation), mirror) : rotate(mirror(point, mirror), rotation);
                 minX = Math.min(minX, point.x + 0.5); maxX = Math.max(maxX, point.x + 0.5);
                 minZ = Math.min(minZ, point.z + 0.5); maxZ = Math.max(maxZ, point.z + 0.5);
             }
         }
-        return new Box(minX, bounds.minY, minZ, maxX, bounds.maxY, maxZ);
+        return new AABB(minX, bounds.minY, minZ, maxX, bounds.maxY, maxZ);
     }
 
-    private static Vec3d mirror(Vec3d point, BlockMirror mirror) {
-        return new Vec3d(mirror == BlockMirror.FRONT_BACK ? -point.x : point.x, point.y,
-                mirror == BlockMirror.LEFT_RIGHT ? -point.z : point.z);
+    private static Vec3 mirror(Vec3 point, Mirror mirror) {
+        return new Vec3(mirror == Mirror.FRONT_BACK ? -point.x : point.x, point.y,
+                mirror == Mirror.LEFT_RIGHT ? -point.z : point.z);
     }
 
-    private static Vec3d rotate(Vec3d point, BlockRotation rotation) {
+    private static Vec3 rotate(Vec3 point, Rotation rotation) {
         return switch (rotation) {
             case NONE -> point;
-            case CLOCKWISE_90 -> new Vec3d(-point.z, point.y, point.x);
-            case CLOCKWISE_180 -> new Vec3d(-point.x, point.y, -point.z);
-            case COUNTERCLOCKWISE_90 -> new Vec3d(point.z, point.y, -point.x);
+            case CLOCKWISE_90 -> new Vec3(-point.z, point.y, point.x);
+            case CLOCKWISE_180 -> new Vec3(-point.x, point.y, -point.z);
+            case COUNTERCLOCKWISE_90 -> new Vec3(point.z, point.y, -point.x);
         };
     }
 

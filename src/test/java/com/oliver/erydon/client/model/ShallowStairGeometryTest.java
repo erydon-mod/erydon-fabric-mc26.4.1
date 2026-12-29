@@ -2,14 +2,14 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.client.model.SynapheiaSlopeConnections.Point;
 import com.oliver.erydon.client.model.SynapheiaSlopeConnections.Surface;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.server.packs.resources.ResourceMetadata;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
@@ -21,12 +21,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class ShallowStairGeometryTest {
     @Test void bakedFacesUseWorldUvsAndShareOnlyWithinTheCurrentAtlas() {
         var baker = new ShallowStairModelBaker();
-        try (var contents = new SpriteContents(Identifier.of("erydon", "stairs"),
-                new SpriteDimensions(16, 16), new NativeImage(16, 16, false), ResourceMetadata.NONE)) {
-            Sprite sprite = new Sprite(Identifier.of("erydon", "test_atlas"), contents, 64, 64, 16, 32) {};
+        try (var contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon", "stairs"),
+                new FrameSize(16, 16), new NativeImage(16, 16, false))) {
+            TextureAtlasSprite sprite = new TextureAtlasSprite(Identifier.fromNamespaceAndPath("erydon", "test_atlas"), contents, 64, 64, 16, 32, 0) {};
             for (boolean upper : new boolean[]{false, true}) {
-                for (Direction facing : Direction.Type.HORIZONTAL) {
-                    for (StairShape shape : StairShape.values()) {
+                for (Direction facing : Direction.Plane.HORIZONTAL) {
+                    for (StairsShape shape : StairsShape.values()) {
                         var mesh = ShallowStairGeometry.surfaces(upper, facing, shape);
                         var faces = baker.faces(sprite, mesh);
                         assertSame(faces, baker.faces(sprite, mesh));
@@ -44,16 +44,16 @@ class ShallowStairGeometryTest {
                             assertSame(culled, otherModel.get(side));
                             if (side == Direction.DOWN) assertTrue(culled.isEmpty());
                             for (var quad : culled) {
-                                assertSame(side, quad.getFace());
+                                assertSame(side, quad.direction());
                                 for (int v = 0; v < 4; v++)
-                                    assertTrue(Float.intBitsToFloat(quad.getVertexData()[v * 8 + 1]) >= 0);
+                                    assertTrue(Float.intBitsToFloat(quad.getVertices()[v * 8 + 1]) >= 0);
                             }
                             quads.addAll(culled);
                         }
                         assertEquals(mesh.size(), quads.size());
                         for (var quad : quads) {
-                            var face = quad.getFace();
-                            int[] data = quad.getVertexData();
+                            var face = quad.direction();
+                            int[] data = quad.getVertices();
                             // Both cyclic orders used by Indium must start with a real triangle.
                             for (int first = 0; first < 2; first++) {
                                 Point a = vertex(data, first);
@@ -80,8 +80,8 @@ class ShallowStairGeometryTest {
                                     default -> lip ? -y : 1 - y;
                                 };
                                 assertTrue(u >= 0 && u <= 1 && v >= 0 && v <= 1);
-                                assertEquals(sprite.getFrameU(u), Float.intBitsToFloat(data[i+4]));
-                                assertEquals(sprite.getFrameV(v), Float.intBitsToFloat(data[i+5]));
+                                assertEquals(sprite.getU(u), Float.intBitsToFloat(data[i+4]));
+                                assertEquals(sprite.getV(v), Float.intBitsToFloat(data[i+5]));
                                 if (face == Direction.DOWN) assertTrue((byte) (data[i+7] >> 8) < 0);
                             }
                         }
@@ -92,33 +92,33 @@ class ShallowStairGeometryTest {
     }
 
     private static Point vertex(int[] data, int index) {
-        int offset = 8 * index;
-        return new Point(Float.intBitsToFloat(data[offset]), Float.intBitsToFloat(data[offset + 1]),
-                Float.intBitsToFloat(data[offset + 2]));
+        int move = 8 * index;
+        return new Point(Float.intBitsToFloat(data[move]), Float.intBitsToFloat(data[move + 1]),
+                Float.intBitsToFloat(data[move + 2]));
     }
 
     @Test void allTurnsHaveOneUnbrokenFootprintAndNoInternalFaces() {
         var unique = Collections.newSetFromMap(new IdentityHashMap<List<Surface>, Boolean>());
         int oldQuads = 0, newQuads = 0;
-        for (boolean upper : new boolean[]{false, true}) for (Direction facing : Direction.Type.HORIZONTAL) {
-            for (StairShape shape : StairShape.values()) {
+        for (boolean upper : new boolean[]{false, true}) for (Direction facing : Direction.Plane.HORIZONTAL) {
+            for (StairsShape shape : StairsShape.values()) {
                 var mesh = ShallowStairGeometry.surfaces(upper, facing, shape);
                 var physical = ShallowStairGeometry.physicalSurfaces(upper, facing, shape);
                 unique.add(mesh);
-                int old = shape == StairShape.STRAIGHT ? (upper ? 12 : 18) : 24;
+                int old = shape == StairsShape.STRAIGHT ? (upper ? 12 : 18) : 24;
                 oldQuads += old;
                 newQuads += mesh.size();
                 assertTrue(mesh.size() < old);
                 assertEquals(area(physical), area(mesh), 1E-6);
-                int down = 0;
+                int below = 0;
                 double bottom = 0, top = 0;
                 for (var face : mesh) {
                     var n = face.normal(null);
-                    assertTrue(n.x() * face.face.getOffsetX() + n.y() * face.face.getOffsetY()
-                            + n.z() * face.face.getOffsetZ() > 0);
+                    assertTrue(n.x() * face.face.getStepX() + n.y() * face.face.getStepY()
+                            + n.z() * face.face.getStepZ() > 0);
                     assertTrue(face.points.length == 3 || face.points.length == 4);
                     if (face.face == Direction.DOWN) {
-                        down++;
+                        below++;
                         bottom += projection(face);
                         assertEquals(.5, Math.hypot(n.x(), n.z()) / -n.y(), 1E-6);
                         for (var p : face.points) assertEquals(height(upper, facing, shape, p), p.y(), 0);
@@ -135,7 +135,7 @@ class ShallowStairGeometryTest {
                 }
                 assertEquals(1, bottom, 0);
                 assertEquals(1, top, 0);
-                assertEquals(shape == StairShape.STRAIGHT ? 1 : 2, down);
+                assertEquals(shape == StairsShape.STRAIGHT ? 1 : 2, below);
                 checkCoverage(mesh, upper, facing, shape);
             }
         }
@@ -144,7 +144,7 @@ class ShallowStairGeometryTest {
         assertEquals(556, newQuads);
     }
 
-    private static void checkCoverage(List<Surface> mesh, boolean upper, Direction facing, StairShape shape) {
+    private static void checkCoverage(List<Surface> mesh, boolean upper, Direction facing, StairsShape shape) {
         for (int x = 1; x < 16; x += 2) {
             for (int z = 1; z < 16; z += 2) {
                 // Stay off the shared diagonal so exactly one triangle owns each sample.
@@ -170,14 +170,14 @@ class ShallowStairGeometryTest {
         return true;
     }
 
-    private static double height(boolean upper, Direction facing, StairShape shape, Point p) {
+    private static double height(boolean upper, Direction facing, StairsShape shape, Point p) {
         float run = distance(facing, p);
         return (upper ? 0 : -.5) + .5 * switch (shape) {
             case STRAIGHT -> run;
-            case INNER_LEFT -> Math.max(run, distance(facing.rotateYCounterclockwise(), p));
-            case INNER_RIGHT -> Math.max(run, distance(facing.rotateYClockwise(), p));
-            case OUTER_LEFT -> Math.min(run, distance(facing.rotateYCounterclockwise(), p));
-            case OUTER_RIGHT -> Math.min(run, distance(facing.rotateYClockwise(), p));
+            case INNER_LEFT -> Math.max(run, distance(facing.getCounterClockWise(), p));
+            case INNER_RIGHT -> Math.max(run, distance(facing.getClockWise(), p));
+            case OUTER_LEFT -> Math.min(run, distance(facing.getCounterClockWise(), p));
+            case OUTER_RIGHT -> Math.min(run, distance(facing.getClockWise(), p));
         };
     }
 

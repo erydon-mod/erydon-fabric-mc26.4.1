@@ -1,8 +1,8 @@
 package com.oliver.erydon.block;
 
 import com.google.gson.JsonObject;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.util.ArrayList;
 
@@ -14,21 +14,21 @@ record FireVesselShapes(VoxelShape body, VoxelShape outline) {
                 !isFlame(part) && part.getAsJsonObject("faces").size() > 1);
         VoxelShape flame = AuthoredModelShape.load(model, FireVesselShapes::isFlame);
         VoxelShape oil = AuthoredModelShape.load(model, part -> part.getAsJsonObject("faces").size() == 1);
-        return new FireVesselShapes(body, VoxelShapes.union(body, flame, oilSurface(oil)));
+        return new FireVesselShapes(body, Shapes.or(body, flame, oilSurface(oil)));
     }
 
     private static boolean isFlame(JsonObject part) { return part.get("name").getAsString().equals("fire"); }
 
     // The one-sided oil sprite is round inside its square UV rectangle. Keep the corners open.
     private static VoxelShape oilSurface(VoxelShape decal) {
-        var bounds = decal.getBoundingBox();
+        var bounds = decal.bounds();
         var center = bounds.getCenter();
-        double radiusX = bounds.getLengthX() / 2, radiusZ = bounds.getLengthZ() / 2;
-        int rows = (int) Math.ceil(bounds.getLengthZ() * 32);
+        double radiusX = bounds.getXsize() / 2, radiusZ = bounds.getZsize() / 2;
+        int rows = (int) Math.ceil(bounds.getZsize() * 32);
         var boxes = new ArrayList<double[]>(rows);
         for (int row = 0; row < rows; row++) {
-            double z0 = bounds.minZ + row * bounds.getLengthZ() / rows;
-            double z1 = bounds.minZ + (row + 1) * bounds.getLengthZ() / rows;
+            double z0 = bounds.minZ + row * bounds.getZsize() / rows;
+            double z1 = bounds.minZ + (row + 1) * bounds.getZsize() / rows;
             double distance = Math.max(0, Math.max(z0 - center.z, center.z - z1)) / radiusZ;
             double width = radiusX * Math.sqrt(Math.max(0, 1 - distance * distance));
             boxes.add(new double[]{center.x - width, bounds.maxY - 1.0 / 512, z0,
@@ -37,7 +37,7 @@ record FireVesselShapes(VoxelShape body, VoxelShape outline) {
         return AlcoveVoxelShapes.fromBoxes(boxes);
     }
 
-    FireVesselShapes rotateClockwise() {
-        return new FireVesselShapes(AuthoredModelShape.rotateClockwise(body), AuthoredModelShape.rotateClockwise(outline));
+    FireVesselShapes getClockWise() {
+        return new FireVesselShapes(AuthoredModelShape.getClockWise(body), AuthoredModelShape.getClockWise(outline));
     }
 }

@@ -1,12 +1,13 @@
 package com.oliver.erydon.command;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 
 import java.lang.reflect.Method;
 import java.util.Optional;
@@ -22,7 +23,7 @@ final class ErydonSwapBlockEntitySupport {
                 return Optional.empty();
             }
             try {
-                return Optional.of(type.getMethod("refreshAssembly", World.class, BlockPos.class, BlockState.class));
+                return Optional.of(type.getMethod("refreshAssembly", Level.class, BlockPos.class, BlockState.class));
             } catch (NoSuchMethodException exception) {
                 throw new IllegalStateException("Installed Daedalon is missing fountain assembly refresh support", exception);
             }
@@ -32,38 +33,53 @@ final class ErydonSwapBlockEntitySupport {
     private ErydonSwapBlockEntitySupport() {
     }
 
-    static NbtCompound swapComponents(NbtCompound original, UnaryOperator<Identifier> mapId) {
+    static CompoundTag swapComponents(CompoundTag original, UnaryOperator<Identifier> mapId) {
         if (original == null) {
             return null;
         }
-        NbtCompound result = original.copy();
-        // A fountain's attached plinth is a stored blockstate, not a separate world block.
-        // Keep its authored properties and bowl count; change only a valid material ID.
-        if ("daedalon:fountain_basin".equals(result.getString("id")) && result.contains("Plinth", 10)) {
-            NbtCompound plinth = result.getCompound("Plinth");
-            Identifier id = Identifier.tryParse(plinth.getString("Name"));
-            if (id != null) {
-                plinth.putString("Name", mapId.apply(id).toString());
+        CompoundTag result = original.copy();
+        switch (result.getStringOr("id", "")) {
+            case "daedalon:fountain_basin" -> swapPart(result, "Plinth", mapId);
+            case "erydon:cornice_assembly" -> {
+                var cornices = result.getListOrEmpty("Cornices");
+                for (int index = 0; index < cornices.size(); index++) {
+                    Tag part = cornices.get(index);
+                    Tag swapped = swapState(part, mapId);
+                    if (part != swapped) cornices.set(index, swapped);
+                }
+                swapPart(result, "Cover", mapId);
             }
-        }
-        if ("erydon:cornice_assembly".equals(result.getString("id"))) {
-            var cornices = result.getList("Cornices", NbtElement.COMPOUND_TYPE);
-            for (int index = 0; index < cornices.size(); index++) swapState(cornices.getCompound(index), mapId);
-            if (result.contains("Cover", NbtElement.COMPOUND_TYPE)) swapState(result.getCompound("Cover"), mapId);
         }
         return result;
     }
 
-    private static void swapState(NbtCompound state, UnaryOperator<Identifier> mapId) {
-        Identifier id = Identifier.tryParse(state.getString("Name"));
-        if (id != null) state.putString("Name", mapId.apply(id).toString());
+    private static void swapPart(CompoundTag entity, String key, UnaryOperator<Identifier> mapId) {
+        Tag part = entity.get(key);
+        Tag swapped = swapState(part, mapId);
+        if (part != swapped) entity.put(key, swapped);
+    }
+
+    // The current block state codec writes default states as bare IDs. Posed states
+    // have an id and properties, while older worlds used Name and Properties.
+    private static Tag swapState(Tag state, UnaryOperator<Identifier> mapId) {
+        CompoundTag compound = state instanceof CompoundTag tag ? tag : null;
+        String key = compound != null && compound.contains("id") ? "id" : "Name";
+        Tag stored = compound == null ? state : compound.get(key);
+        if (!(stored instanceof StringTag name)) return state;
+        Identifier id = Identifier.tryParse(name.value());
+        if (id == null) return state;
+        Identifier target = mapId.apply(id);
+        if (id.equals(target)) return state;
+        if (compound == null) return StringTag.valueOf(target.toString());
+        compound.putString(key, target.toString());
+        return compound;
     }
 
     static void validateRefresh(BlockState state) {
         REFRESH.get(state.getBlock().getClass());
     }
 
-    static void refreshAssembly(ServerWorld world, BlockPos pos, BlockState state) {
+    static void refreshAssembly(ServerLevel world, BlockPos pos, BlockState state) {
         if (state.getBlock() instanceof com.oliver.erydon.block.CorniceAssemblyBlock) {
             com.oliver.erydon.block.CoverBlock.refreshSharedCover(world, pos);
             com.oliver.erydon.block.CorniceAssembly.redraw(world, pos);

@@ -1,9 +1,9 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,7 +47,7 @@ public final class CopingConnections {
         return (edge&EAST)!=0 ? -1 : (edge&WEST)!=0 ? 1 : 0;
     }
     /** Extend joined run bounds before exact half-plane clipping; centres and cross-sections stay fixed. */
-    public static CopingHorizontalMitre.Point expand(double x,double z,List<HorizontalEnd> ends) {
+    public static CopingHorizontalMitre.Point inflate(double x,double z,List<HorizontalEnd> ends) {
         double a=x,b=z;
         for(var end:ends) {
             double run=end.run(x,z);
@@ -80,68 +80,68 @@ public final class CopingConnections {
     }
 
     /** Keep the existing local frame. A second ramp may join across this frame. */
-    public static Direction facing(BlockView world,BlockState state,BlockPos pos) {
-        Direction facing=state.get(CopingBlock.FACING);
-        CopingBlock.Surface surface=state.get(CopingBlock.SURFACE);
+    public static Direction facing(BlockGetter world,BlockState state,BlockPos pos) {
+        Direction facing=state.getValue(CopingBlock.FACING);
+        CopingBlock.Surface surface=state.getValue(CopingBlock.SURFACE);
         if(!surface.flat()) return facing;
-        for(Direction direction:Direction.Type.HORIZONTAL) for(int distance=1;distance<=2;distance++) for(int y=-1;y<=1;y++) {
-            Direction axis=joiningFacing(world,state,pos,pos.offset(direction,distance).up(y));
+        for(Direction direction:Direction.Plane.HORIZONTAL) for(int distance=1;distance<=2;distance++) for(int y=-1;y<=1;y++) {
+            Direction axis=joiningFacing(world,state,pos,pos.relative(direction,distance).above(y));
             if (axis!=null) return axis;
         }
         for(int y=-1;y<=1;y+=2) {
-            Direction axis=joiningFacing(world,state,pos,pos.up(y));
+            Direction axis=joiningFacing(world,state,pos,pos.above(y));
             if (axis!=null) return axis;
         }
         return facing;
     }
 
-    private static Direction joiningFacing(BlockView world,BlockState state,BlockPos pos,BlockPos owner) {
+    private static Direction joiningFacing(BlockGetter world,BlockState state,BlockPos pos,BlockPos owner) {
         BlockState other=world.getBlockState(owner);
-        if (!sameDesign(state,other) || other.get(CopingBlock.SURFACE).flat()) return null;
-        if(other.get(CopingBlock.SURFACE).aligned()) return null;
-        Direction axis=other.get(CopingBlock.FACING);
-        int dx=owner.getX()-pos.getX()-(other.get(CopingBlock.OFFSET) ? axis.getOffsetX() : 0);
-        int dz=owner.getZ()-pos.getZ()-(other.get(CopingBlock.OFFSET) ? axis.getOffsetZ() : 0);
-        return joins(state.get(CopingBlock.SURFACE),axis,other.get(CopingBlock.SURFACE),axis,dx,owner.getY()-pos.getY(),dz)!=0 ? axis : null;
+        if (!sameDesign(state,other) || other.getValue(CopingBlock.SURFACE).flat()) return null;
+        if(other.getValue(CopingBlock.SURFACE).aligned()) return null;
+        Direction axis=other.getValue(CopingBlock.FACING);
+        int dx=owner.getX()-pos.getX()-(other.getValue(CopingBlock.OFFSET) ? axis.getStepX() : 0);
+        int dz=owner.getZ()-pos.getZ()-(other.getValue(CopingBlock.OFFSET) ? axis.getStepZ() : 0);
+        return joins(state.getValue(CopingBlock.SURFACE),axis,other.getValue(CopingBlock.SURFACE),axis,dx,owner.getY()-pos.getY(),dz)!=0 ? axis : null;
     }
 
-    public static int mask(BlockView world,BlockState state,BlockPos pos) { return resolve(world,state,pos).mask(); }
+    public static int mask(BlockGetter world,BlockState state,BlockPos pos) { return resolve(world,state,pos).mask(); }
 
-    public static boolean hasAlignedNeighbour(BlockView world,BlockPos pos) {
+    public static boolean hasAlignedNeighbour(BlockGetter world,BlockPos pos) {
         return hasAlignedNeighbour(world,world.getBlockState(pos),pos);
     }
-    public static boolean hasAlignedNeighbour(BlockView world,BlockState source,BlockPos pos) {
+    public static boolean hasAlignedNeighbour(BlockGetter world,BlockState source,BlockPos pos) {
         return needsJoinedOutline(world,source,pos,null);
     }
 
     /** Reuse the eight-cell diagonal check for downhill tips beyond the free cap. */
-    static boolean needsJoinedOutline(BlockView world,BlockState source,BlockPos pos,CopingDesign design) {
+    static boolean needsJoinedOutline(BlockGetter world,BlockState source,BlockPos pos,CopingDesign design) {
         for(int x=-1;x<=1;x++) for(int z=-1;z<=1;z++) if(x!=0 || z!=0) {
-            BlockState state=world.getBlockState(pos.add(x,0,z));
+            BlockState state=world.getBlockState(pos.offset(x,0,z));
             if(!sameDesign(source,state)) continue;
-            var surface=state.get(CopingBlock.SURFACE);
+            var surface=state.getValue(CopingBlock.SURFACE);
             if(surface.aligned()) return true;
             if(design==null || surface.flat() || surface.high!=0 || surface.start!=0) continue;
-            Direction downhill=state.get(CopingBlock.FACING);
-            if(downhill.getOffsetX()==x && downhill.getOffsetZ()==z
+            Direction downhill=state.getValue(CopingBlock.FACING);
+            if(downhill.getStepX()==x && downhill.getStepZ()==z
                     && design.thickness()*Math.tan(Math.atan(surface.gradient())/2)>design.overhang()) return true;
         }
         return false;
     }
 
-    public static Joins resolve(BlockView world,BlockState state,BlockPos pos) {
+    public static Joins resolve(BlockGetter world,BlockState state,BlockPos pos) {
         return resolve(world,state,pos,facing(world,state,pos));
     }
 
-    public static Joins resolve(BlockView world,BlockState state,BlockPos pos,Direction facing) {
-        CopingBlock.Surface surface=state.get(CopingBlock.SURFACE);
+    public static Joins resolve(BlockGetter world,BlockState state,BlockPos pos,Direction facing) {
+        CopingBlock.Surface surface=state.getValue(CopingBlock.SURFACE);
         if(surface.aligned()) return horizontal(world,state,pos,facing,new Joins(0));
-        BlockPos anchor=state.get(CopingBlock.OFFSET) ? pos.offset(facing.getOpposite()) : pos;
+        BlockPos anchor=state.getValue(CopingBlock.OFFSET) ? pos.relative(facing.getOpposite()) : pos;
         int key=0;
         // Offset steep owners can be two cells away even when the physical ends meet.
-        for(Direction direction:Direction.Type.HORIZONTAL) for(int distance=1;distance<=2;distance++) for(int y=-1;y<=1;y++)
-            key=add(world,state,facing,anchor,pos.offset(direction,distance).up(y),key);
-        for(int y=-1;y<=1;y+=2) key=add(world,state,facing,anchor,pos.up(y),key);
+        for(Direction direction:Direction.Plane.HORIZONTAL) for(int distance=1;distance<=2;distance++) for(int y=-1;y<=1;y++)
+            key=add(world,state,facing,anchor,pos.relative(direction,distance).above(y),key);
+        for(int y=-1;y<=1;y+=2) key=add(world,state,facing,anchor,pos.above(y),key);
         Joins legacy=new Joins(key);
         // Horizontal fits use the full-height plane at this owner Y. Lower flat
         // caps keep height-aware legacy joins and cannot mitre with that plane.
@@ -151,25 +151,25 @@ public final class CopingConnections {
     private record Candidate(int axis,int sign,int dx,int dz,int targetAxis,int targetSign,
                              CopingHorizontalMitre.Mitre mitre,double score) { }
     private static final class Neighbours {
-        final BlockView world; final BlockPos origin; final BlockState[] states=new BlockState[25]; final Direction[] facings=new Direction[25];
-        Neighbours(BlockView world,BlockPos origin,BlockState source,Direction facing) {
+        final BlockGetter world; final BlockPos origin; final BlockState[] states=new BlockState[25]; final Direction[] facings=new Direction[25];
+        Neighbours(BlockGetter world,BlockPos origin,BlockState source,Direction facing) {
             this.world=world; this.origin=origin; states[12]=source; facings[12]=facing;
         }
         BlockState get(int x,int z) {
             int index=(x+2)*5+z+2;
-            if(states[index]==null) states[index]=world.getBlockState(origin.add(x,0,z));
+            if(states[index]==null) states[index]=world.getBlockState(origin.offset(x,0,z));
             return states[index];
         }
         Direction facing(int x,int z) {
             int index=(x+2)*5+z+2;
-            if(facings[index]==null) facings[index]=CopingConnections.facing(world,get(x,z),origin.add(x,0,z));
+            if(facings[index]==null) facings[index]=CopingConnections.facing(world,get(x,z),origin.offset(x,0,z));
             return facings[index];
         }
     }
-    private static Joins horizontal(BlockView world,BlockState state,BlockPos pos,Direction facing,Joins legacy) {
+    private static Joins horizontal(BlockGetter world,BlockState state,BlockPos pos,Direction facing,Joins legacy) {
         List<HorizontalEnd> ends=new ArrayList<>(); int key=legacy.key();
         Neighbours neighbours=new Neighbours(world,pos,state,facing);
-        for(int axis=0;axis<(state.get(CopingBlock.SURFACE).aligned() ? 1 : 2);axis++) for(int sign:ENDS) {
+        for(int axis=0;axis<(state.getValue(CopingBlock.SURFACE).aligned() ? 1 : 2);axis++) for(int sign:ENDS) {
             int edge=axis==0 ? (sign<0 ? WEST : EAST) : (sign<0 ? NORTH : SOUTH);
             if((legacy.mask()&edge)!=0) continue;
             Candidate best=best(neighbours,state,0,0,facing,axis,sign);
@@ -194,9 +194,9 @@ public final class CopingConnections {
             if(x==0 && z==0) continue;
             BlockState other=neighbours.get(ownerX+x,ownerZ+z);
             if(!sameDesign(state,other)) continue;
-            var surface=other.get(CopingBlock.SURFACE);
+            var surface=other.getValue(CopingBlock.SURFACE);
             if(surface!=CopingBlock.Surface.FLAT && !surface.aligned()) continue;
-            if(!state.get(CopingBlock.SURFACE).aligned() && !surface.aligned()) continue;
+            if(!state.getValue(CopingBlock.SURFACE).aligned() && !surface.aligned()) continue;
             for(int targetAxis=0;targetAxis<(surface.aligned() ? 1 : 2);targetAxis++) {
                 var target=rail(other,neighbours.facing(ownerX+x,ownerZ+z),targetAxis,x,z);
                 if(!touches(source,target)) continue;
@@ -206,7 +206,7 @@ public final class CopingConnections {
                     // flat cap's original end. Bound that extension by the narrower wall's half-width, and
                     // keep one centre intersection on its original run to prevent
                     // two distant, mutually extended rails forming a false join.
-                    double extension=state.get(CopingBlock.SURFACE)==CopingBlock.Surface.FLAT || surface==CopingBlock.Surface.FLAT
+                    double extension=state.getValue(CopingBlock.SURFACE)==CopingBlock.Surface.FLAT || surface==CopingBlock.Surface.FLAT
                             ? Math.min(source.width(),target.width())/2 : 0;
                     if(mitre==null || !mitre.reaches(extension)
                             || (mitre.sourceDistance()>source.length()/2+.00001
@@ -243,7 +243,7 @@ public final class CopingConnections {
     }
 
     private static CopingHorizontalMitre.Rail rail(BlockState state,Direction facing,int axis,int x,int z) {
-        var surface=state.get(CopingBlock.SURFACE); var pose=surface.fit.pose(facing);
+        var surface=state.getValue(CopingBlock.SURFACE); var pose=surface.fit.pose(facing);
         return new CopingHorizontalMitre.Rail(x+pose.centreX(),z+pose.centreZ(),pose.yawRadians()+axis*Math.PI/2,
                 axis==0 ? pose.runLength() : pose.width(),axis==0 ? pose.width() : pose.runLength());
     }
@@ -268,21 +268,21 @@ public final class CopingConnections {
         return true;
     }
 
-    private static int add(BlockView world,BlockState state,Direction facing,BlockPos anchor,BlockPos owner,int key) {
+    private static int add(BlockGetter world,BlockState state,Direction facing,BlockPos anchor,BlockPos owner,int key) {
         BlockState other=world.getBlockState(owner);
         if (!sameDesign(state,other)) return key;
-        if(other.get(CopingBlock.SURFACE).aligned()) return key;
-        Direction otherFacing=other.get(CopingBlock.FACING);
-        BlockPos otherAnchor=other.get(CopingBlock.OFFSET) ? owner.offset(otherFacing.getOpposite()) : owner;
-        CopingBlock.Surface otherSurface=other.get(CopingBlock.SURFACE);
-        var surface=state.get(CopingBlock.SURFACE);
+        if(other.getValue(CopingBlock.SURFACE).aligned()) return key;
+        Direction otherFacing=other.getValue(CopingBlock.FACING);
+        BlockPos otherAnchor=other.getValue(CopingBlock.OFFSET) ? owner.relative(otherFacing.getOpposite()) : owner;
+        CopingBlock.Surface otherSurface=other.getValue(CopingBlock.SURFACE);
+        var surface=state.getValue(CopingBlock.SURFACE);
         int mask=joins(surface,facing,otherSurface,otherFacing,otherAnchor.getX()-anchor.getX(),
                 otherAnchor.getY()-anchor.getY(),otherAnchor.getZ()-anchor.getZ());
         if(mask==0) return key;
         if(mask==NORTH || mask==SOUTH) {
             key|=mask==NORTH ? 64 : 128;
             if(surface.flat() && !otherSurface.flat()) {
-                double grade=otherSurface.gradient()*(otherFacing==facing.rotateYClockwise() ? 1 : -1);
+                double grade=otherSurface.gradient()*(otherFacing==facing.getClockWise() ? 1 : -1);
                 key|=code(grade)<<(mask==NORTH ? SIDES : SIDES+3);
             }
             return key;
@@ -298,19 +298,19 @@ public final class CopingConnections {
 
     // Only a ramp ending on a flat needs the other ramp's pitch. A flat source
     // never follows another end. A stacked steep upper can be owned above the cap.
-    private static int sidePitches(BlockView world,BlockState flat,BlockPos pos,Direction facing) {
-        int key=add(world,flat,facing,pos,pos.up(),0);
+    private static int sidePitches(BlockGetter world,BlockState flat,BlockPos pos,Direction facing) {
+        int key=add(world,flat,facing,pos,pos.above(),0);
         for(int sign:ENDS) {
-            BlockPos side=pos.offset(facing.rotateYClockwise(),sign);
+            BlockPos side=pos.relative(facing.getClockWise(),sign);
             key=add(world,flat,facing,pos,side,key);
-            key=add(world,flat,facing,pos,side.up(),key);
+            key=add(world,flat,facing,pos,side.above(),key);
         }
         return key>>SIDES;
     }
 
     public static int joins(CopingBlock.Surface a,Direction facing,CopingBlock.Surface b,Direction otherFacing,int dx,int dy,int dz) {
         if(a.aligned() || b.aligned()) return 0;
-        Direction cross=facing.rotateYClockwise();
+        Direction cross=facing.getClockWise();
         if (!b.flat() && facing.getAxis()!=otherFacing.getAxis()) {
             if(!a.flat()) return 0;
             return switch(joins(a,cross,b,otherFacing,dx,dy,dz)) {
@@ -319,8 +319,8 @@ public final class CopingConnections {
                 default -> 0;
             };
         }
-        int x=dx*facing.getOffsetX()+dz*facing.getOffsetZ();
-        int z=dx*cross.getOffsetX()+dz*cross.getOffsetZ();
+        int x=dx*facing.getStepX()+dz*facing.getStepZ();
+        int z=dx*cross.getStepX()+dz*cross.getStepZ();
         boolean reverse=!b.flat() && facing==otherFacing.getOpposite();
         double start=reverse ? 1-b.end : b.start,end=reverse ? 1-b.start : b.end;
         double high=reverse ? b.low : b.high,low=reverse ? b.high : b.low;

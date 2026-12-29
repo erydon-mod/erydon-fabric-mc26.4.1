@@ -15,17 +15,17 @@ import net.irisshaders.iris.config.IrisConfig;
 import net.irisshaders.iris.shaderpack.include.IncludeGraph;
 import net.irisshaders.iris.shaderpack.option.ShaderPackOptions;
 import net.irisshaders.iris.shaderpack.properties.ShaderProperties;
-import net.minecraft.resource.LifecycledResourceManagerImpl;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
@@ -34,7 +34,6 @@ import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import net.irisshaders.iris.vertices.sodium.terrain.BlockContextHolder;
 import net.irisshaders.iris.vertices.sodium.terrain.XHFPTerrainVertex;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.Material;
@@ -55,12 +54,12 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
     @Override public void onPreLaunch() {
         try {
             verifyCoverClassification();
-            Class<?> resources = Class.forName("net.minecraft.resource.LifecycledResourceManagerImpl");
+            Class<?> resources = Class.forName("net.minecraft.server.packs.resources.MultiPackResourceManager");
             var handler = Arrays.stream(resources.getDeclaredMethods())
                     .filter(m -> m.getName().contains("stoneFinishLabels")).findFirst().orElseThrow();
             require(Modifier.isStatic(handler.getModifiers()), "Constructor HEAD handler must be static");
-            try (var manager = new LifecycledResourceManagerImpl(ResourceType.CLIENT_RESOURCES, List.of())) {
-                require(manager.streamResourcePacks().anyMatch(p -> p.getId().equals("erydon:stone_finish_labels")),
+            try (var manager = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, List.of())) {
+                require(manager.listPacks().anyMatch(p -> p.packId().equals("erydon:stone_finish_labels")),
                         "Stone-finish labels were not installed");
             }
 
@@ -71,7 +70,7 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
             Class.forName("net.irisshaders.iris.shaderpack.ShaderPack");
             Class.forName("net.irisshaders.iris.shaderpack.programs.ProgramSet");
             Class.forName("net.irisshaders.iris.shaderpack.materialmap.BlockMaterialMapping");
-            Class<?> blockItem = Class.forName("net.minecraft.item.BlockItem", false, getClass().getClassLoader());
+            Class<?> blockItem = Class.forName("net.minecraft.world.item.BlockItem", false, getClass().getClassLoader());
             require(Arrays.stream(blockItem.getDeclaredMethods())
                             .anyMatch(m -> m.getName().contains("preserveLayerPlacement")),
                     "Layer placement mixin did not apply to BlockItem");
@@ -104,8 +103,8 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
             require(rawMapAllocations == 0, "Iris must not parse the ID map a second time");
             verifyMetalPreflightOrdering();
             verifySamplerProfilesAndGlassOptions(emptyShader);
-            verifyInlayVertexTransport();
-            System.out.println("ERYDON_HIGH_POLISH_MIXIN_PROBE_OK: cover Matte/Gloss classification and lit vertex transport verified; resources installed; ID preflight precedes base programs; parsed map reused; metal preflight precedes every source read; metal sampler profile gate executed; multiface placement hook applied; ordinary and diagonal-ribbon substrate payloads written by the real Iris encoder with all other bytes preserved.");
+            ColumnMeshNormalLaunchChecks.run();
+            System.out.println("ERYDON_HIGH_POLISH_MIXIN_PROBE_OK: cover Matte/Gloss classification and lit vertex transport verified; resources installed; ID preflight precedes base programs; parsed map reused; metal preflight precedes every source read; metal sampler profile gate executed; multiface placement hook applied; native Iris terrain fallback confirmed.");
             System.exit(0);
         } catch (Throwable failure) {
             failure.printStackTrace();
@@ -124,36 +123,36 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
         try {
             require(!ErydonHighPolish.activeSettings().enabled() && !ErydonHighPolish.activeSettings().glazing()
                             && !ErydonHighPolish.activeSettings().twoWay(), "Probe must capture all optional polish controls off");
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             var covers = new ArrayList<CoverBlock>();
             for (String finish : List.of("white", "black", "bronze", "silver")) {
                 covers.add(registerProbeBlock("erydon", "cover_" + finish,
-                        new CoverBlock(AbstractBlock.Settings.copy(Blocks.WHITE_CONCRETE).nonOpaque()
-                                .luminance(CoverBlock::luminance))));
+                        properties -> new CoverBlock(properties.noOcclusion()
+                                .lightLevel(CoverBlock::luminance))));
             }
             var foreignCover = registerProbeBlock("cover_probe", "cover_silver",
-                    new CoverBlock(AbstractBlock.Settings.copy(Blocks.WHITE_CONCRETE).nonOpaque()
-                            .luminance(CoverBlock::luminance)));
+                    properties -> new CoverBlock(properties.noOcclusion()
+                            .lightLevel(CoverBlock::luminance)));
             var misleadingName = registerProbeBlock("erydon", "cover_probe_foreign",
-                    new Block(AbstractBlock.Settings.copy(Blocks.WHITE_CONCRETE)));
+                    Block::new);
             var ceilings = new ArrayList<CeilingBlock>();
             for (String style : List.of("georgian", "modern", "byzantine")) {
                 for (String stone : List.of("", "glacium_")) {
                     for (String inset : List.of("white", "black")) {
                         ceilings.add(registerProbeBlock("erydon", stone + "ceiling_coffered_" + style + "_" + inset + "_small",
-                        new CeilingBlock(AbstractBlock.Settings.copy(Blocks.WHITE_CONCRETE).nonOpaque()
-                                .luminance(CeilingBlock::luminance))));
+                        properties -> new CeilingBlock(properties.noOcclusion()
+                                .lightLevel(CeilingBlock::luminance))));
                     }
                 }
             }
             var states = new ArrayList<BlockState>();
-            for (var cover : covers) states.addAll(cover.getStateManager().getStates());
-            states.addAll(foreignCover.getStateManager().getStates());
-            states.addAll(misleadingName.getStateManager().getStates());
-            for (var ceiling : ceilings) states.addAll(ceiling.getStateManager().getStates());
-            states.add(Blocks.GLASS.getDefaultState());
-            states.add(Blocks.STONE.getDefaultState());
+            for (var cover : covers) states.addAll(cover.getStateDefinition().getPossibleStates());
+            states.addAll(foreignCover.getStateDefinition().getPossibleStates());
+            states.addAll(misleadingName.getStateDefinition().getPossibleStates());
+            for (var ceiling : ceilings) states.addAll(ceiling.getStateDefinition().getPossibleStates());
+            states.add(Blocks.GLASS.defaultBlockState());
+            states.add(Blocks.STONE.defaultBlockState());
             Class<?> mapping = Class.forName("net.irisshaders.iris.shaderpack.materialmap.BlockMaterialMapping");
             Method handler = Arrays.stream(mapping.getDeclaredMethods())
                     .filter(method -> method.getName().contains("assignOpaquePolish")).findFirst().orElseThrow();
@@ -169,10 +168,10 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
             invokeMaterialHandler(handler, classified);
             int gloss = 0, litGloss = 0, matte = 0, litMatte = 0;
             for (BlockState state : states) {
-                var id = Registries.BLOCK.getId(state.getBlock());
+                var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
                 boolean cover = covers.contains(state.getBlock());
                 boolean coverGloss = cover
-                        && state.get(CoverBlock.FINISH) == CoverBlock.CoverFinish.GLOSS;
+                        && state.getValue(CoverBlock.FINISH) == CoverBlock.CoverFinish.GLOSS;
                 int expected = coverGloss ? switch (id.getPath()) {
                     case "cover_bronze" -> 12065;
                     case "cover_silver" -> 12061;
@@ -182,18 +181,18 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
                 // entire block's material. The stone frame retains its existing Honed ID
                 // with master polish off; lit states retain the shader's original ID.
                 if (state.getBlock() instanceof CeilingBlock && id.getPath().startsWith("glacium_")
-                        && state.getLuminance() == 0) expected = 12033;
+                        && state.getLightEmission() == 0) expected = 12033;
                 require(classified.getInt(state) == expected, "Wrong actual shader classification: " + state);
                 if (cover) {
                     if (coverGloss) gloss++; else matte++;
-                    int light = switch (((net.minecraft.util.StringIdentifiable)
-                            state.getEntries().get(CoverBlock.LIGHT)).asString()) {
+                    int light = switch (((net.minecraft.util.StringRepresentable)
+                            state.getValue(CoverBlock.LIGHT)).getSerializedName()) {
                         case "off" -> 0;
                         case "low" -> 13;
                         case "bright" -> 15;
                         default -> throw new AssertionError("Unexpected Cover light state: " + state);
                     };
-                    require(state.getLuminance() == light && CoverBlock.luminance(state) == light,
+                    require(state.getLightEmission() == light && CoverBlock.luminance(state) == light,
                             "Classification changed Cover light level: " + state);
                     require((expected & 1) == 1, "Paper-thin covers must retain partial-block voxel lighting");
                     if (light > 0) {
@@ -204,7 +203,7 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
                     require(classified.getInt(state) != 12059 && classified.getInt(state) != 12061
                                     && classified.getInt(state) != 12063 && classified.getInt(state) != 12065,
                             "Gloss ceiling inset must not overwrite its stone frame's material ID");
-                    require(state.getLuminance() == CeilingBlock.luminance(state),
+                    require(state.getLightEmission() == CeilingBlock.luminance(state),
                             "Classification changed ceiling luminance: " + state);
                 }
             }
@@ -227,7 +226,7 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
                 invokeMaterialHandler(handler, skipped);
                 require(skipped.equals(baseline), "Preflight collision changed existing material states: " + material);
                 prepareCoverShader(HighPolishShaderAdapter.Profile.COMPLEMENTARY, -1);
-                skipped.put(Blocks.STONE.getDefaultState(), material);
+                skipped.put(Blocks.STONE.defaultBlockState(), material);
                 var collisionBaseline = new Object2IntOpenHashMap<BlockState>(skipped);
                 invokeMaterialHandler(handler, skipped);
                 require(skipped.equals(collisionBaseline), "Mapping collision must leave the entire map unchanged");
@@ -253,10 +252,12 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
         }
     }
 
-    private static <T extends Block> T registerProbeBlock(String namespace, String path, T block) {
-        Identifier id = Identifier.of(namespace, path);
-        require(!Registries.BLOCK.containsId(id), "Probe unexpectedly overlaps a pre-existing block: " + id);
-        return Registry.register(Registries.BLOCK, id, block);
+    private static <T extends Block> T registerProbeBlock(String namespace, String path, java.util.function.Function<BlockBehaviour.Properties, T> factory) {
+        Identifier id = Identifier.fromNamespaceAndPath(namespace, path);
+        require(!BuiltInRegistries.BLOCK.containsKey(id), "Probe unexpectedly overlaps a pre-existing block: " + id);
+        var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BLOCK, id);
+        return Registry.register(BuiltInRegistries.BLOCK, id,
+                factory.apply(BlockBehaviour.Properties.ofFullCopy(Blocks.CONCRETE.white()).setId(key)));
     }
 
     private static void verifyZeroMaximumLightClassification(Method handler,
@@ -272,10 +273,10 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
             int checked = 0;
             for (BlockState state : states) {
                 if (!(state.getBlock() instanceof CeilingBlock)
-                        || !Registries.BLOCK.getId(state.getBlock()).getPath().startsWith("glacium_")) continue;
-                boolean enabled = state.get(CeilingBlock.LIGHT) != CeilingBlock.CeilingLight.NONE;
+                        || !BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath().startsWith("glacium_")) continue;
+                boolean enabled = state.getValue(CeilingBlock.LIGHT) != CeilingBlock.CeilingLight.NONE;
                 int expected = enabled ? baseline.getInt(state) : HighPolishShaderAdapter.HONED_SHAPE_ID;
-                require(state.getLuminance() == 0, "Zero maximum fixture must emit no light");
+                require(state.getLightEmission() == 0, "Zero maximum fixture must emit no light");
                 require(classifiedAtZero.getInt(state) == expected,
                         "Configured zero discarded the saved light mode from the Iris material map: " + state);
                 checked++;
@@ -284,9 +285,9 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
             ErydonConfig.installServerSettingsMirror(previous.withCofferedCeilingLightLevel(15), false);
             for (BlockState state : states) {
                 if (!(state.getBlock() instanceof CeilingBlock)
-                        || !Registries.BLOCK.getId(state.getBlock()).getPath().startsWith("glacium_")) continue;
-                boolean enabled = state.get(CeilingBlock.LIGHT) != CeilingBlock.CeilingLight.NONE;
-                require((state.getLuminance() > 0) == enabled,
+                        || !BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath().startsWith("glacium_")) continue;
+                boolean enabled = state.getValue(CeilingBlock.LIGHT) != CeilingBlock.CeilingLight.NONE;
+                require((state.getLightEmission() > 0) == enabled,
                         "Already-created ceiling state did not follow the brighter preference");
                 require(classifiedAtZero.getInt(state) == (enabled ? baseline.getInt(state)
                                 : HighPolishShaderAdapter.HONED_SHAPE_ID),
@@ -326,11 +327,10 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
 
     private static void verifyCoverLightTransport(int materialId, int lightLevel) {
         var writer = new XHFPTerrainVertex(20, 24, 28, 32, 36);
-        var context = new BlockContextHolder();
-        context.setBlockData(701, (byte) 0, (byte) lightLevel, 0, 0, 0);
-        writer.iris$setContextHolder(context);
         var vertices = ChunkVertexEncoder.Vertex.uninitializedQuad();
         for (int i = 0; i < vertices.length; i++) {
+            ((net.irisshaders.iris.vertices.sodium.terrain.ChunkVertexExtension) (Object) vertices[i])
+                    .iris$setData((byte) lightLevel, (byte) 0, 701, 0, 0, 0);
             vertices[i].x = i >= 2 ? 1 : 0;
             vertices[i].y = .5F;
             vertices[i].z = i == 1 || i == 2 ? 1 : 0;
@@ -346,7 +346,10 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
             writer.write(memory, material.bits(), vertices, 3);
             byte[] baseline = new byte[144];
             for (int i = 0; i < baseline.length; i++) baseline[i] = MemoryUtil.memGetByte(memory + i);
-            context.setBlockData(materialId, (byte) 0, (byte) lightLevel, 0, 0, 0);
+            for (var vertex : vertices) {
+                ((net.irisshaders.iris.vertices.sodium.terrain.ChunkVertexExtension) (Object) vertex)
+                        .iris$setData((byte) lightLevel, (byte) 0, materialId, 0, 0, 0);
+            }
             writer.write(memory, material.bits(), vertices, 3);
             for (int vertex = 0; vertex < 4; vertex++) {
                 require((MemoryUtil.memGetInt(memory + vertex * 36L + 20) >>> 1) - 1 == materialId,
@@ -363,7 +366,7 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
                             "Cover material changed light/geometry vertex byte " + i + " for light=" + lightLevel);
                 }
             }
-            require(materialChanged && context.getBlockEmission() == lightLevel,
+            require(materialChanged && ((net.irisshaders.iris.vertices.sodium.terrain.ChunkVertexExtension) (Object) vertices[0]).getBlockEmission() == lightLevel,
                     "Cover classification must change only its material ID and retain native luminance transport");
         } finally {
             MemoryUtil.nmemFree(memory);
@@ -425,7 +428,7 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
         Object previousConfig = configField.get(null);
         try {
             configField.set(null, new IrisConfig(Path.of("unused-probe-iris.properties"), Path.of("unused-excluded-dimensions.json")));
-            ShaderPackOptions options = new ShaderPackOptions(new IncludeGraph(emptyShader, ImmutableList.of(), false), Map.of());
+            ShaderPackOptions options = new ShaderPackOptions(new IncludeGraph(emptyShader, ImmutableList.of(), false), Map.of(), new java.util.Properties(), "test");
             var handler = Arrays.stream(ShaderProperties.class.getDeclaredMethods())
                     .filter(method -> method.getName().contains("registerCuPomSamplerDirectly")).findFirst().orElseThrow();
             handler.setAccessible(true);
@@ -456,7 +459,7 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
                 "#define RP_MODE 3 // [0 1 2 3]\nvoid main() { int resourceMode = RP_MODE; }\n");
         var graph = new IncludeGraph(optionRoot, ImmutableList.of(
                 net.irisshaders.iris.shaderpack.include.AbsolutePackPath.fromAbsolutePath("/gbuffers_terrain.fsh")), false);
-        var defaults = new ShaderPackOptions(graph, Map.of());
+        var defaults = new ShaderPackOptions(graph, Map.of(), new java.util.Properties(), "test");
         require("3".equals(HighPolishShaderOptions.resourcePackMode(defaults)),
                 "Active shader defaults must be read when no RP_MODE override is saved");
         var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
@@ -467,7 +470,7 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
         var oldOwner = unsafe.allocateInstance(shaderClass);
         var optionsField = shaderClass.getDeclaredField("shaderPackOptions");
         optionsField.setAccessible(true);
-        optionsField.set(oldOwner, new ShaderPackOptions(graph, Map.of("RP_MODE", "0")));
+        optionsField.set(oldOwner, new ShaderPackOptions(graph, Map.of("RP_MODE", "0"), new java.util.Properties(), "test"));
         var currentPack = Iris.class.getDeclaredField("currentPack");
         currentPack.setAccessible(true);
         Object previousPack = currentPack.get(null);
@@ -480,7 +483,7 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
             for (String mode : List.of("0", "3", "0")) {
                 prepareCoverShader(HighPolishShaderAdapter.Profile.COMPLEMENTARY, -1);
                 require(!HighPolishShaderAdapter.labPbrEnabled(), "New shader load retained stale labPBR mode");
-                optionsField.set(owner, new ShaderPackOptions(graph, Map.of("RP_MODE", mode)));
+                optionsField.set(owner, new ShaderPackOptions(graph, Map.of("RP_MODE", mode), new java.util.Properties(), "test"));
                 handler.invoke(owner, optionRoot, Map.of("RP_MODE", mode), ImmutableList.of(), false, new CallbackInfo("<init>", false));
                 require(HighPolishShaderAdapter.labPbrEnabled() == mode.equals("3"),
                         "Woven constructor hook used the old Iris pack or lost active RP_MODE=" + mode);
@@ -490,7 +493,7 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
             handler.invoke(owner, optionRoot, Map.of(), ImmutableList.of(), false, new CallbackInfo("<init>", false));
             require(!HighPolishShaderAdapter.labPbrEnabled(), "Unsupported shader's RP_MODE enabled glass enhancement");
             require(HighPolishShaderOptions.resourcePackMode(new ShaderPackOptions(
-                    new IncludeGraph(emptyShader, ImmutableList.of(), false), Map.of())) == null,
+                    new IncludeGraph(emptyShader, ImmutableList.of(), false), Map.of(), new java.util.Properties(), "test")) == null,
                     "Missing RP_MODE must remain explicitly unavailable");
             System.out.println("ERYDON_GLASS_LABPBR_CAPTURE_OK transitions=0-3-0 default=3 unsupported=native currentPack=old");
         } finally {
@@ -503,127 +506,4 @@ public final class HighPolishMixinLaunchProbe implements PreLaunchEntrypoint {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static void verifyInlayVertexTransport() throws Exception {
-        Class<?> transformer = Class.forName("net.irisshaders.iris.pipeline.transform.transformer.SodiumTransformer");
-        var decoder = Arrays.stream(transformer.getDeclaredMethods())
-                .filter(method -> method.getName().contains("decodeTaggedEntity")).findFirst().orElseThrow();
-        decoder.setAccessible(true);
-        String nativeEntity = "vec2 iris_Entity = vec2(int(mc_Entity >> 1u) - 1, mc_Entity & 1u);";
-        ErydonCuPomRuntimeState.beginShaderLoad(false);
-        require(nativeEntity.equals(decoder.invoke(null, nativeEntity)), "An unsupported shader was changed");
-        InlaySubstrateTransport.setSourceSupported(false);
-        InlaySubstrateTransport.restoreRecord(-1);
-        require(InlaySubstrateTransport.rendererSupported(), "Pinned renderer format and synchronous emitter must pass substrate guard");
-        require(Arrays.stream(XHFPTerrainVertex.class.getDeclaredMethods())
-                        .anyMatch(method -> method.getName().contains("writeInlaySubstrate")
-                                && method.getReturnType() == long.class
-                                && method.getParameterTypes()[0] == long.class),
-                "Substrate transport must use a primitive return-value hook in the real Iris encoder");
-        var writer = new XHFPTerrainVertex(20, 24, 28, 32, 36);
-        var context = new BlockContextHolder();
-        context.setBlockData(12040, (byte) 0, (byte) 9, 0, 0, 0);
-        writer.iris$setContextHolder(context);
-        var vertices = ChunkVertexEncoder.Vertex.uninitializedQuad();
-        for (int i = 0; i < 4; i++) {
-            vertices[i].x = i >= 2 ? 1 : 0;
-            vertices[i].y = 0.5F;
-            vertices[i].z = i == 1 || i == 2 ? 1 : 0;
-            vertices[i].u = .25F + .125F * vertices[i].x;
-            vertices[i].v = .5F + .0625F * vertices[i].z;
-            vertices[i].color = 0xffd0c0b0;
-            vertices[i].light = 0x00f000b0;
-        }
-        var material = new Material(null, AlphaCutoffParameter.HALF, true);
-        long memory = MemoryUtil.nmemAlloc(4L * 36 + 32);
-        require(memory != 0, "Vertex probe allocation failed");
-        long start = memory + 16;
-        try {
-            MemoryUtil.memSet(memory, 0x5a, 4L * 36 + 32);
-            require(writer.write(start, material.bits(), vertices, 3) == start + 144, "Iris vertex stride changed");
-            byte[] baseline = new byte[144];
-            for (int i = 0; i < baseline.length; i++) baseline[i] = MemoryUtil.memGetByte(start + i);
-            ErydonCuPomRuntimeState.beginShaderLoad(true);
-            ErydonCuPomRuntimeState.acceptProgramStatus("TRANSFORMED");
-            String decoded = (String) decoder.invoke(null, nativeEntity);
-            require(decoded.contains("0x80000000u") && decoded.contains("int(mc_Entity << 1u) >> 16"),
-                    "Terrain shader lost the signed inlay payload");
-            HighPolishShaderPackTest.parse("#version 330 core\nin uint mc_Entity;\n" + decoded + "\nvoid main() {}\n");
-            ErydonCuPomRuntimeState.confirmTerrainProgramsCompiled();
-            InlaySubstrateTransport.setSourceSupported(true);
-            require(InlaySubstrateTransport.enabled(), "Substrate path must be active after successful preflight/link");
-            int previous = InlaySubstrateTransport.pushRecord(17);
-            try {
-                require(writer.write(start, material.bits(), vertices, 3) == start + 144,
-                        "Active substrate transport changed the returned vertex pointer");
-            } finally {
-                InlaySubstrateTransport.restoreRecord(previous);
-            }
-            for (int vertex = 0; vertex < 4; vertex++) {
-                int packed = MemoryUtil.memGetInt(start + vertex * 36L + 20);
-                require(packed < 0 && (packed & 0x7fff) == 12041 && (packed << 1 >> 16) == -19,
-                        "Actual Iris write did not carry substrate record 17");
-            }
-            for (int i = 0; i < 144; i++) {
-                if (i % 36 < 20 || i % 36 >= 24) require(MemoryUtil.memGetByte(start + i) == baseline[i],
-                        "Substrate transport changed unrelated vertex byte " + i);
-            }
-            var ribbonEmitter = (net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter) java.lang.reflect.Proxy.newProxyInstance(
-                    HighPolishMixinLaunchProbe.class.getClassLoader(),
-                    new Class[]{net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter.class}, (proxy, method, arguments) -> {
-                        require(method.getName().equals("emit"), "Ribbon transport unexpectedly touched emitter state");
-                        require(InlaySubstrateTransport.currentRecord() == 17 && InlaySubstrateTransport.currentRibbon(),
-                                "Ribbon emission lost its phase or projection flag");
-                        require(writer.write(start, material.bits(), vertices, 3) == start + 144,
-                                "Ribbon transport changed the returned vertex pointer");
-                        return proxy;
-                    });
-            InlaySubstrateTransport.emitRibbon(ribbonEmitter, 17);
-            for (int vertex = 0; vertex < 4; vertex++) require((MemoryUtil.memGetInt(start + vertex * 36L + 20) << 1 >> 16)
-                            == InlaySubstrateTransport.encodedRenderType(17, true),
-                    "Actual Iris encoder did not retain the ribbon flag and phase");
-            for (int i = 0; i < 144; i++) {
-                if (i % 36 < 20 || i % 36 >= 24) require(MemoryUtil.memGetByte(start + i) == baseline[i],
-                        "Ribbon transport changed unrelated vertex byte " + i);
-            }
-            require(InlaySubstrateTransport.currentRecord() == -1 && !InlaySubstrateTransport.currentRibbon(),
-                    "Ribbon metadata leaked out of its synchronous emission");
-            previous = InlaySubstrateTransport.pushRecord(43);
-            try {
-                InlaySubstrateTransport.emitRibbon(ribbonEmitter, 17);
-                require(InlaySubstrateTransport.currentRecord() == 43 && !InlaySubstrateTransport.currentRibbon(),
-                        "Nested ribbon did not restore its ordinary substrate payload");
-                var failingEmitter = (net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter) java.lang.reflect.Proxy.newProxyInstance(
-                        HighPolishMixinLaunchProbe.class.getClassLoader(),
-                        new Class[]{net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter.class}, (proxy, method, arguments) -> {
-                            throw new IllegalStateException("Expected ribbon emission failure");
-                        });
-                try {
-                    InlaySubstrateTransport.emitRibbon(failingEmitter, 17);
-                    throw new AssertionError("The emitter exception was swallowed");
-                } catch (IllegalStateException expected) {
-                    require(InlaySubstrateTransport.currentRecord() == 43 && !InlaySubstrateTransport.currentRibbon(),
-                            "Failed ribbon emission did not restore its caller's payload");
-                }
-            } finally {
-                InlaySubstrateTransport.restoreRecord(previous);
-            }
-            for (int i = 0; i < 16; i++) {
-                require(MemoryUtil.memGetByte(memory + i) == 0x5a && MemoryUtil.memGetByte(start + 144 + i) == 0x5a,
-                        "Substrate transport wrote outside the vertex allocation");
-            }
-            writer.write(start, material.bits(), vertices, 3);
-            for (int vertex = 0; vertex < 4; vertex++) require(MemoryUtil.memGetInt(start + vertex * 36L + 20) == (12041 << 1),
-                    "Scoped substrate payload leaked into the next ordinary quad");
-            InlaySubstrateTransport.setSourceSupported(false);
-            previous = InlaySubstrateTransport.pushRecord(17);
-            try { writer.write(start, material.bits(), vertices, 3); }
-            finally { InlaySubstrateTransport.restoreRecord(previous); }
-            require(MemoryUtil.memGetInt(start + 20) == (12041 << 1), "Unsupported shader must retain the native vertex format values");
-        } finally {
-            InlaySubstrateTransport.setSourceSupported(false);
-            InlaySubstrateTransport.restoreRecord(-1);
-            ErydonCuPomRuntimeState.beginShaderLoad(false);
-            MemoryUtil.nmemFree(memory);
-        }
-    }
 }

@@ -1,10 +1,10 @@
 package com.oliver.erydon.block;
 
 import com.oliver.erydon.block.ArchRomanesqueBlock.Arrangement;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
@@ -30,8 +30,8 @@ final class ArchShapeTransformSharing {
 
     static void verifyEquivalent(VoxelShape candidate, VoxelShape reference, String key) {
         // Check both occupied volumes and the exact coordinates and order of the returned boxes.
-        if (VoxelShapes.matchesAnywhere(candidate, reference, BooleanBiFunction.NOT_SAME)
-                || !candidate.getBoundingBoxes().equals(reference.getBoundingBoxes())) {
+        if (Shapes.joinIsNotEmpty(candidate, reference, BooleanOp.NOT_SAME)
+                || !candidate.toAabbs().equals(reference.toAabbs())) {
             throw new IllegalStateException("Arch transform differs from original: " + key);
         }
     }
@@ -93,7 +93,7 @@ final class ArchShapeTransformSharing {
 
         private static VoxelShape finish(VoxelShape rotated, Arrangement arrangement, Direction facing, boolean reflected) {
             if (reflected) rotated = ArchRomanesqueBlock.reflectWorldShape(rotated, facing, arrangement.hasTopLarge());
-            return rotated.simplify();
+            return rotated.optimize();
         }
     }
 }

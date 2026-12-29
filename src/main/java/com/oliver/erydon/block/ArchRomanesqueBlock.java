@@ -2,38 +2,37 @@ package com.oliver.erydon.block;
 
 import com.oliver.erydon.state.ClusterManualLockState;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.HorizontalFacingBlock;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.Waterloggable;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.IntProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Hand;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 
 import java.util.*;
 
@@ -49,20 +48,16 @@ import java.util.*;
  * Void cells (centre of width-3 clusters below the keystone) remain selectable (outline full cube),
  * but have no collision so players can walk through.
  */
-public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterloggable, ClusterRebuildableBlock {
-    @Override
-    protected com.mojang.serialization.MapCodec<? extends ArchRomanesqueBlock> getCodec() {
-        return createCodec(ArchRomanesqueBlock::new);
-    }
+public class ArchRomanesqueBlock extends HorizontalDirectionalBlock implements SimpleWaterloggedBlock, ClusterRebuildableBlock {
 
 
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
-    public static final EnumProperty<Arrangement> ARRANGEMENT = EnumProperty.of("arr", Arrangement.class);
-    public static final IntProperty WIDTH = IntProperty.of("width", 1, 6);
-    public static final BooleanProperty WATERLOGGED = Properties.WATERLOGGED;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
+    public static final EnumProperty<Arrangement> ARRANGEMENT = EnumProperty.create("arr", Arrangement.class);
+    public static final IntegerProperty WIDTH = IntegerProperty.create("width", 1, 6);
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
     // Axiom needs reflection parity for asymmetric Modern and Gothic details.
     // Romanesque and Georgian mirror by swapping paired parts and rotating the facing.
-    public static final BooleanProperty REFLECTED = BooleanProperty.of("reflected");
+    public static final BooleanProperty REFLECTED = BooleanProperty.create("reflected");
     private static final String WIDTH_OVERRIDE_SCOPE = ClusterManualLockState.ROMANESQUE_ARCH_SCOPE + "_width";
     private static final int DEFAULT_WIDTH = 6;
 
@@ -88,7 +83,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
 
     // --- Shapes (authored in NORTH-facing space) ------------------------------
 
-    private static final VoxelShape SHAPE_EMPTY = VoxelShapes.empty();
+    private static final VoxelShape SHAPE_EMPTY = Shapes.empty();
 
     private static final VoxelShape SHAPE_CORNER_SMALL = makeCornerSmallShape();
     private static final VoxelShape SHAPE_CORNER_MEDIUM_LH = makeCornerMediumLHShape();
@@ -121,20 +116,20 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
 
     // --- Enums / properties --------------------------------------------------
 
-    public enum StyleSet implements StringIdentifiable {
+    public enum StyleSet implements StringRepresentable {
         BASE("base"),
         COLUMN("column");
 
         private final String id;
         StyleSet(String id) { this.id = id; }
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
 
         public StyleSet toggle() {
             return this == BASE ? COLUMN : BASE;
         }
     }
 
-    public enum Corner implements StringIdentifiable {
+    public enum Corner implements StringRepresentable {
         NONE("none"),
         SMALL("small"),
         MEDIUM("medium"),
@@ -143,10 +138,10 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
 
         private final String id;
         Corner(String id) { this.id = id; }
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
     }
 
-    public enum Side implements StringIdentifiable {
+    public enum Side implements StringRepresentable {
         NONE("none"),
         SMALL("small"),
         MEDIUM("medium"),
@@ -154,20 +149,20 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
 
         private final String id;
         Side(String id) { this.id = id; }
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
     }
 
-    public enum Upper implements StringIdentifiable {
+    public enum Upper implements StringRepresentable {
         NONE("none"),
         MEDIUM("medium"),
         LARGE("large");
 
         private final String id;
         Upper(String id) { this.id = id; }
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
     }
 
-    public enum Arrangement implements StringIdentifiable {
+    public enum Arrangement implements StringRepresentable {
         // 1-wide cluster
         SMALL_TOP("small_top", Corner.SMALL, false, Side.SMALL, Side.SMALL, Upper.NONE, Upper.NONE, false, false, false, false, false, false),
         SMALL_BODY("small_body", Corner.NONE, false, Side.SMALL, Side.SMALL, Upper.NONE, Upper.NONE, false, false, false, false, false, false),
@@ -482,7 +477,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
             return wideEdge < 0 ? width / 2 : wideRight ? width - 1 - wideEdge : wideEdge;
         }
 
-        @Override public String asString() { return id; }
+        @Override public String getSerializedName() { return id; }
 
         public Corner corner() { return corner; }
         public boolean cornerFlip() { return cornerFlip; }
@@ -607,14 +602,14 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
 
     }
 
-    public ArchRomanesqueBlock(Settings settings) {
-        super(settings);
-        this.setDefaultState(this.getStateManager().getDefaultState()
-                .with(FACING, Direction.NORTH)
-                .with(ARRANGEMENT, Arrangement.SMALL_TOP)
-                .with(WIDTH, DEFAULT_WIDTH)
-                .with(WATERLOGGED, false)
-                .withIfExists(REFLECTED, false)
+    public ArchRomanesqueBlock(Properties properties) {
+        super(properties);
+        this.registerDefaultState(this.getStateDefinition().any()
+                .setValue(FACING, Direction.NORTH)
+                .setValue(ARRANGEMENT, Arrangement.SMALL_TOP)
+                .setValue(WIDTH, DEFAULT_WIDTH)
+                .setValue(WATERLOGGED, false)
+                .trySetValue(REFLECTED, false)
         );
     }
 
@@ -623,11 +618,11 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
     }
 
     protected Direction getClusterRightDirection(Direction facing) {
-        return facing.rotateYClockwise();
+        return facing.getClockWise();
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, ARRANGEMENT, WIDTH, WATERLOGGED);
         if (usesReflectionProperty(this)) builder.add(REFLECTED);
     }
@@ -638,43 +633,43 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
     }
 
     public static boolean isReflected(BlockState state) {
-        return usesReflectionProperty(state.getBlock()) && state.get(REFLECTED);
+        return usesReflectionProperty(state.getBlock()) && state.getValue(REFLECTED);
     }
 
     @Override
-    public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        Direction facing = state.get(FACING);
-        Arrangement arrangement = state.get(ARRANGEMENT);
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        Direction facing = state.getValue(FACING);
+        Arrangement arrangement = state.getValue(ARRANGEMENT);
 
-        if (mirror != BlockMirror.NONE) {
+        if (mirror != Mirror.NONE) {
             arrangement = arrangement.mirrored();
         }
 
-        BlockState result = rotate(state, mirror.getRotation(facing)).with(ARRANGEMENT, arrangement);
-        return mirror == BlockMirror.NONE || !usesReflectionProperty(this)
-                ? result : result.with(REFLECTED, !state.get(REFLECTED));
+        BlockState result = rotate(state, mirror.getRotation(facing)).setValue(ARRANGEMENT, arrangement);
+        return mirror == Mirror.NONE || !usesReflectionProperty(this)
+                ? result : result.setValue(REFLECTED, !state.getValue(REFLECTED));
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        Direction facing = ctx.getHorizontalPlayerFacing();
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        Direction facing = ctx.getHorizontalDirection();
         int width = DEFAULT_WIDTH;
         boolean reflected = false;
 
         // If we're attaching to an existing arch cluster, inherit its facing.
-        World world = ctx.getWorld();
-        BlockPos pos = ctx.getBlockPos();
+        Level world = ctx.getLevel();
+        BlockPos pos = ctx.getClickedPos();
 
         for (Direction dir : new Direction[] { Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.UP, Direction.DOWN }) {
-            BlockState neighbour = world.getBlockState(pos.offset(dir));
+            BlockState neighbour = world.getBlockState(pos.relative(dir));
             if (isArchBlock(neighbour)) {
-                facing = neighbour.get(FACING);
-                width = neighbour.get(WIDTH);
+                facing = neighbour.getValue(FACING);
+                width = neighbour.getValue(WIDTH);
                 reflected = isReflected(neighbour);
                 break;
             }
@@ -683,42 +678,43 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         FluidState fluid = world.getFluidState(pos);
 
         // Default to a 1x1 top cell; component reflow will override as needed.
-        return this.getDefaultState()
-                .with(FACING, facing)
-                .with(ARRANGEMENT, Arrangement.SMALL_TOP)
-                .with(WIDTH, width)
-                .withIfExists(REFLECTED, reflected)
-                .with(WATERLOGGED, fluid.getFluid() == Fluids.WATER);
+        return this.defaultBlockState()
+                .setValue(FACING, facing)
+                .setValue(ARRANGEMENT, Arrangement.SMALL_TOP)
+                .setValue(WIDTH, width)
+                .trySetValue(REFLECTED, reflected)
+                .setValue(WATERLOGGED, fluid.getType() == Fluids.WATER);
     }
 
     @Override
-    public void onPlaced(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
-        super.onPlaced(world, pos, state, placer, itemStack);
-        if (!world.isClient) {
+    public void setPlacedBy(Level world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
+        super.setPlacedBy(world, pos, state, placer, itemStack);
+        if (!world.isClientSide()) {
             clearWidthOverride(world, pos);
             handleClusterChangeOnPlaced(world, pos);
         }
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        super.onStateReplaced(state, world, pos, newState, moved);
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
 
-        if (!world.isClient && !state.isOf(newState.getBlock())) {
+        if (!world.isClientSide() && !state.is(newState.getBlock())) {
             clearWidthOverride(world, pos);
             handleClusterChangeOnRemoved(world, pos);
         }
     }
 
     @Override
-    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
-        super.onBlockAdded(state, world, pos, oldState, notify);
-        if (world.isClient || !oldState.isOf(this) || isClusterStateSyncing()) {
+    public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
+        super.onPlace(state, world, pos, oldState, notify);
+        if (world.isClientSide() || !oldState.is(this) || isClusterStateSyncing()) {
             return;
         }
 
-        boolean widthChanged = state.get(WIDTH) != oldState.get(WIDTH);
-        boolean waterloggedChanged = state.get(WATERLOGGED) != oldState.get(WATERLOGGED);
+        boolean widthChanged = state.getValue(WIDTH) != oldState.getValue(WIDTH);
+        boolean waterloggedChanged = state.getValue(WATERLOGGED) != oldState.getValue(WATERLOGGED);
         if (!widthChanged && !waterloggedChanged) {
             return;
         }
@@ -726,7 +722,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         boolean started = beginClusterStateSync();
         try {
             if (widthChanged) {
-                applyWidthToCluster(world, pos, state.get(WIDTH));
+                applyWidthToCluster(world, pos, state.getValue(WIDTH));
             }
             if (waterloggedChanged) {
                 applyWaterloggedToSubmergedCluster(world, pos);
@@ -740,64 +736,65 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
     }
 
     @Override
-    public BlockRenderType getRenderType(BlockState state) {
-        return BlockRenderType.MODEL;
+    public RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
     }
 
     @Override
-    public boolean canReplace(BlockState state, ItemPlacementContext context) {
+    public boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
         // Allow placing into void cells without needing to break first.
         if (isVoidState(state)) {
             return true;
         }
-        return super.canReplace(state, context);
+        return super.canBeReplaced(state, context);
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state, Direction direction, BlockState neighborState,
-                                                WorldAccess world, BlockPos pos, BlockPos neighborPos) {
-        if (state.get(WATERLOGGED)) {
-            world.scheduleFluidTick(pos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        if (state.getValue(WATERLOGGED)) {
+            ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
         }
-        return super.getStateForNeighborUpdate(state, direction, neighborState, world, pos, neighborPos);
+        return super.updateShape(state, world, ticks, pos, direction, neighborPos, neighborState, random);
     }
 
     @Override
     public FluidState getFluidState(BlockState state) {
-        return state.get(WATERLOGGED) ? Fluids.WATER.getStill(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     // --- Use ---------------------------------------------------------------
 
     @Override
-    public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos, PlayerEntity player, Hand hand, BlockHitResult hit) {
-        ItemStack held = player.getStackInHand(hand);
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        ItemStack held = player.getItemInHand(hand);
 
         // Let the vanilla debug stick expose width and waterlogged as normal properties.
         if (isDebugStick(held)) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
         // Sneak right click should stay free for placing blocks against the arch.
-        if (player.isSneaking()) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        if (player.isShiftKeyDown()) {
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
         // Keep the outer sides and horizontal faces available for block placement.
-        if (hit.getSide().getAxis() != state.get(FACING).getAxis()) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        if (hit.getDirection().getAxis() != state.getValue(FACING).getAxis()) {
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
         // Normal right click: toggle the circular column set on the whole connected component.
-        if (hand == Hand.MAIN_HAND) {
-            if (world.isClient) {
-                return ItemActionResult.SUCCESS;
+        if (hand == InteractionHand.MAIN_HAND) {
+            if (world.isClientSide()) {
+                return InteractionResult.SUCCESS;
             }
             toggleStyleForComponent(world, pos);
-            return ItemActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
 
-        return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        return InteractionResult.TRY_WITH_EMPTY_HAND;
     }
 
     private boolean isDebugStick(ItemStack stack) {
@@ -805,10 +802,10 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
             return false;
         }
         // Vanilla debug stick (creative-only).
-        return stack.isOf(Items.DEBUG_STICK);
+        return stack.is(Items.DEBUG_STICK);
     }
 
-    private void toggleStyleForComponent(World world, BlockPos pos) {
+    private void toggleStyleForComponent(Level world, BlockPos pos) {
         ClusterInfo cluster = discoverCluster(world, pos);
         if (cluster == null || cluster.blocks.isEmpty()) {
             return;
@@ -820,7 +817,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         reflowCluster(world, cluster, newStyle);
     }
 
-    private void applyWidthToCluster(World world, BlockPos pos, int width) {
+    private void applyWidthToCluster(Level world, BlockPos pos, int width) {
         ClusterInfo cluster = discoverCluster(world, pos);
         if (cluster == null || cluster.blocks.isEmpty()) {
             return;
@@ -834,8 +831,8 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
             // A rendered segment's width may grow; an explicit debug cap does not.
             if (clusterWidth == DEFAULT_WIDTH) clearWidthOverride(world, clusterPos);
             else ClusterManualLockState.setInt(world, WIDTH_OVERRIDE_SCOPE, clusterPos, clusterWidth);
-            if (isArchBlock(clusterState) && clusterState.get(WIDTH) != clusterWidth) {
-                world.setBlockState(clusterPos, clusterState.with(WIDTH, clusterWidth), Block.NOTIFY_LISTENERS);
+            if (isArchBlock(clusterState) && clusterState.getValue(WIDTH) != clusterWidth) {
+                world.setBlock(clusterPos, clusterState.setValue(WIDTH, clusterWidth), Block.UPDATE_CLIENTS);
             }
         }
 
@@ -843,7 +840,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
     }
 
     /** Cycle the explicit cap rather than the current rendered segment width. */
-    public int cycleDebugWidth(World world, BlockPos pos, boolean backwards) {
+    public int cycleDebugWidth(Level world, BlockPos pos, boolean backwards) {
         ClusterInfo cluster = discoverCluster(world, pos);
         if (cluster == null || cluster.blocks.isEmpty()) return DEFAULT_WIDTH;
         int current = inferClusterWidth(world, cluster);
@@ -854,7 +851,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         return next;
     }
 
-    private void applyWaterloggedToSubmergedCluster(World world, BlockPos pos) {
+    private void applyWaterloggedToSubmergedCluster(Level world, BlockPos pos) {
         ClusterInfo cluster = discoverCluster(world, pos);
         if (cluster == null || cluster.blocks.isEmpty()) {
             return;
@@ -866,12 +863,12 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
                 continue;
             }
 
-            boolean waterlogged = world.getFluidState(clusterPos).getFluid() == Fluids.WATER;
-            if (clusterState.get(WATERLOGGED) != waterlogged) {
-                world.setBlockState(clusterPos, clusterState.with(WATERLOGGED, waterlogged), Block.NOTIFY_LISTENERS);
+            boolean waterlogged = world.getFluidState(clusterPos).getType() == Fluids.WATER;
+            if (clusterState.getValue(WATERLOGGED) != waterlogged) {
+                world.setBlock(clusterPos, clusterState.setValue(WATERLOGGED, waterlogged), Block.UPDATE_CLIENTS);
             }
             if (waterlogged) {
-                world.scheduleFluidTick(clusterPos, Fluids.WATER, Fluids.WATER.getTickRate(world));
+                world.scheduleTick(clusterPos, Fluids.WATER, Fluids.WATER.getTickDelay(world));
             }
         }
     }
@@ -886,8 +883,8 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
 
     private Direction[] getPlaneAdjacencyDirs(Direction facing) {
         // Vertical plane neighbours: UP/DOWN + left/right relative to facing
-        Direction left  = facing.rotateYClockwise();
-        Direction right = facing.rotateYCounterclockwise();
+        Direction left  = facing.getClockWise();
+        Direction right = facing.getCounterClockWise();
         return new Direction[] { Direction.UP, Direction.DOWN, left, right };
     }
 
@@ -924,13 +921,13 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         }
     }
 
-    private ClusterInfo discoverCluster(World world, BlockPos seed) {
+    private ClusterInfo discoverCluster(Level world, BlockPos seed) {
         BlockState seedState = ClusterRecalcSafety.getBlockState(world, seed);
         if (!isArchBlock(seedState)) {
             return null;
         }
 
-        Direction facing = seedState.get(FACING);
+        Direction facing = seedState.getValue(FACING);
         ClusterInfo cluster = new ClusterInfo(facing);
 
         ArrayDeque<BlockPos> q = new ArrayDeque<>();
@@ -942,7 +939,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         while (!q.isEmpty()) {
             BlockPos p = q.removeFirst();
             BlockState st = ClusterRecalcSafety.getBlockState(world, p);
-            if (!isArchBlock(st) || st.get(FACING) != facing) {
+            if (!isArchBlock(st) || st.getValue(FACING) != facing) {
                 continue;
             }
 
@@ -952,7 +949,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
             cluster.blocks.add(p);
 
             for (Direction dir : getPlaneAdjacencyDirs(facing)) {
-                BlockPos n = p.offset(dir);
+                BlockPos n = p.relative(dir);
                 if (visited.add(n)) {
                     q.add(n);
                 }
@@ -979,8 +976,8 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
 
         // +X in grid space is "to the right" as defined by our plane convention.
         Direction rightDir = getClusterRightDirection(cluster.facing);
-        int dx = rightDir.getOffsetX();
-        int dz = rightDir.getOffsetZ();
+        int dx = rightDir.getStepX();
+        int dz = rightDir.getStepZ();
 
         // Determine origin (top-left) in projected coordinates.
         int topY = Integer.MIN_VALUE;
@@ -988,8 +985,8 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
 
         // Enforce planar (1 block thick) along the facing axis.
         Direction forwardDir = cluster.facing;
-        int fx = forwardDir.getOffsetX();
-        int fz = forwardDir.getOffsetZ();
+        int fx = forwardDir.getStepX();
+        int fz = forwardDir.getStepZ();
         Integer depth = null;
 
         for (BlockPos p : positions) {
@@ -1017,7 +1014,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         }
     }
 
-    private void handleClusterChangeOnPlaced(World world, BlockPos pos) {
+    private void handleClusterChangeOnPlaced(Level world, BlockPos pos) {
         ClusterInfo cluster = discoverCluster(world, pos);
         if (cluster == null || cluster.blocks.isEmpty()) {
             return;
@@ -1025,12 +1022,12 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         reflowCluster(world, cluster);
     }
 
-    private void handleClusterChangeOnRemoved(World world, BlockPos removedPos) {
+    private void handleClusterChangeOnRemoved(Level world, BlockPos removedPos) {
         // Removal can split a component. Reflow each neighbouring component.
         Set<BlockPos> processed = new HashSet<>();
 
         for (Direction dir : new Direction[] { Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.UP, Direction.DOWN }) {
-            BlockPos neighbourPos = removedPos.offset(dir);
+            BlockPos neighbourPos = removedPos.relative(dir);
             if (processed.contains(neighbourPos)) {
                 continue;
             }
@@ -1057,12 +1054,12 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
      *  - automatic widths grow to six, then start another arch
      *  - examples: 5 -> 5, 7 -> 6 + 1, 11 -> 6 + 5
      */
-    private void reflowCluster(World world, ClusterInfo cluster) {
+    private void reflowCluster(Level world, ClusterInfo cluster) {
         reflowCluster(world, cluster, null, 0);
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         ClusterInfo cluster = discoverCluster(world, seed);
         if (cluster == null || cluster.blocks.isEmpty()) {
             return ClusterRecalcResult.none();
@@ -1077,11 +1074,11 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         return new ClusterRecalcResult(positions, true);
     }
 
-    private void reflowCluster(World world, ClusterInfo cluster, StyleSet forcedStyle) {
+    private void reflowCluster(Level world, ClusterInfo cluster, StyleSet forcedStyle) {
         reflowCluster(world, cluster, forcedStyle, 0);
     }
 
-    private void reflowCluster(World world, ClusterInfo cluster, StyleSet forcedStyle, int forcedWidth) {
+    private void reflowCluster(Level world, ClusterInfo cluster, StyleSet forcedStyle, int forcedWidth) {
         boolean started = beginClusterStateSync();
         try {
             if (cluster.blocks.isEmpty()) {
@@ -1165,11 +1162,11 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
                     Arrangement arrangement = computeArrangement(width, height, x, y, segStyle);
 
                     BlockState newState = st
-                            .with(ARRANGEMENT, arrangement)
-                            .with(WIDTH, width);
+                            .setValue(ARRANGEMENT, arrangement)
+                            .setValue(WIDTH, width);
 
                     if (newState != st) {
-                        world.setBlockState(p, newState, ClusterRecalcSafety.updateFlags(Block.NOTIFY_LISTENERS));
+                        world.setBlock(p, newState, ClusterRecalcSafety.updateFlags(Block.UPDATE_CLIENTS));
                     }
                 }
             }
@@ -1307,20 +1304,20 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         return -1;
     }
 
-    private static void clearWidthOverride(World world, BlockPos pos) {
+    private static void clearWidthOverride(Level world, BlockPos pos) {
         if (ClusterManualLockState.isPreservedForSwap(pos)) {
             return;
         }
         ClusterManualLockState.clearInt(world, WIDTH_OVERRIDE_SCOPE, pos);
     }
 
-    private static void clearWidthOverride(Set<BlockPos> positions, World world) {
+    private static void clearWidthOverride(Set<BlockPos> positions, Level world) {
         for (BlockPos pos : positions) {
             clearWidthOverride(world, pos);
         }
     }
 
-    private static int inferClusterWidth(WorldAccess world, ClusterInfo cluster) {
+    private static int inferClusterWidth(LevelAccessor world, ClusterInfo cluster) {
         int[] counts = new int[7];
         for (BlockPos pos : cluster.blocks) {
             int width = ClusterManualLockState.getInt(world, WIDTH_OVERRIDE_SCOPE, pos);
@@ -1337,20 +1334,20 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         return (width >= 1 && width <= 6) ? width : DEFAULT_WIDTH;
     }
 
-    private StyleSet inferComponentStyle(World world, ClusterInfo cluster) {
+    private StyleSet inferComponentStyle(Level world, ClusterInfo cluster) {
         for (BlockPos p : cluster.blocks) {
             BlockState st = world.getBlockState(p);
-            if (isArchBlock(st) && styleFromArrangement(st.get(ARRANGEMENT)) == StyleSet.COLUMN) {
+            if (isArchBlock(st) && styleFromArrangement(st.getValue(ARRANGEMENT)) == StyleSet.COLUMN) {
                 return StyleSet.COLUMN;
             }
         }
         return StyleSet.BASE;
     }
 
-    private StyleSet inferSegmentStyle(World world, List<BlockPos> segBlocks) {
+    private StyleSet inferSegmentStyle(Level world, List<BlockPos> segBlocks) {
         for (BlockPos p : segBlocks) {
             BlockState st = world.getBlockState(p);
-            if (isArchBlock(st) && styleFromArrangement(st.get(ARRANGEMENT)) == StyleSet.COLUMN) {
+            if (isArchBlock(st) && styleFromArrangement(st.getValue(ARRANGEMENT)) == StyleSet.COLUMN) {
                 return StyleSet.COLUMN;
             }
         }
@@ -1503,21 +1500,21 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
     // --- Shapes --------------------------------------------------------------
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        if (state.get(ARRANGEMENT).isWide()) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        if (state.getValue(ARRANGEMENT).isWide()) {
             VoxelShape shape = WideArchShapes.shape(state);
-            return shape.isEmpty() ? VoxelShapes.fullCube() : shape;
+            return shape.isEmpty() ? Shapes.block() : shape;
         }
         // Void cells must remain targetable so they can be deleted/changed.
         if (isVoidState(state)) {
-            return VoxelShapes.fullCube();
+            return Shapes.block();
         }
         return getWorldSpaceShape(state);
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        if (state.get(ARRANGEMENT).isWide()) return WideArchShapes.shape(state);
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        if (state.getValue(ARRANGEMENT).isWide()) return WideArchShapes.shape(state);
         // Players must be able to walk through the void.
         if (isVoidState(state)) {
             return SHAPE_EMPTY;
@@ -1526,13 +1523,13 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
     }
 
     protected boolean isVoidState(BlockState state) {
-        return state.get(ARRANGEMENT).isVoid()
-                || state.get(ARRANGEMENT).isWide() && WideArchShapes.shape(state).isEmpty();
+        return state.getValue(ARRANGEMENT).isVoid()
+                || state.getValue(ARRANGEMENT).isWide() && WideArchShapes.shape(state).isEmpty();
     }
 
     private VoxelShape getWorldSpaceShape(BlockState state) {
-        Direction facing = state.get(FACING);
-        Arrangement arrangement = state.get(ARRANGEMENT);
+        Direction facing = state.getValue(FACING);
+        Arrangement arrangement = state.getValue(ARRANGEMENT);
 
         boolean authoredRomanesque = getClass() == ArchRomanesqueBlock.class;
         if (authoredRomanesque && ArchShapeTransformSharing.ENABLED) {
@@ -1559,31 +1556,31 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         // Corner
         VoxelShape cornerShape = getCornerShape(arrangement.corner(), arrangement.cornerFlip());
         if (!cornerShape.isEmpty()) {
-            shape = VoxelShapes.union(shape, cornerShape);
+            shape = Shapes.or(shape, cornerShape);
         }
 
         // Left edge components (non-#)
-        shape = VoxelShapes.union(shape, getSideShape(arrangement.sideL(), false));
-        shape = VoxelShapes.union(shape, getUpperShape(arrangement.upperL(), false));
+        shape = Shapes.or(shape, getSideShape(arrangement.sideL(), false));
+        shape = Shapes.or(shape, getUpperShape(arrangement.upperL(), false));
         if (arrangement.columnL()) {
-            shape = VoxelShapes.union(shape, SHAPE_SIDE_COLUMN_LH);
+            shape = Shapes.or(shape, SHAPE_SIDE_COLUMN_LH);
         }
         if (arrangement.plinthL()) {
-            shape = VoxelShapes.union(shape, SHAPE_PLINTH_LH);
+            shape = Shapes.or(shape, SHAPE_PLINTH_LH);
         }
 
         // Right edge components (# / rotated in blockstates)
-        shape = VoxelShapes.union(shape, getSideShape(arrangement.sideR(), true));
-        shape = VoxelShapes.union(shape, getUpperShape(arrangement.upperR(), true));
+        shape = Shapes.or(shape, getSideShape(arrangement.sideR(), true));
+        shape = Shapes.or(shape, getUpperShape(arrangement.upperR(), true));
         if (arrangement.columnR()) {
-            shape = VoxelShapes.union(shape, SHAPE_SIDE_COLUMN_RH);
+            shape = Shapes.or(shape, SHAPE_SIDE_COLUMN_RH);
         }
         if (arrangement.plinthR()) {
-            shape = VoxelShapes.union(shape, SHAPE_PLINTH_RH);
+            shape = Shapes.or(shape, SHAPE_PLINTH_RH);
         }
 
         if (arrangement.hasTopLarge()) {
-            shape = VoxelShapes.union(shape, SHAPE_TOP_LARGE);
+            shape = Shapes.or(shape, SHAPE_TOP_LARGE);
         }
 
         // Rotate NORTH-authored shapes into the block's actual FACING.
@@ -1591,7 +1588,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         if (reflected) {
             rotated = reflectWorldShape(rotated, facing, arrangement.hasTopLarge());
         }
-        rotated = rotated.simplify();
+        rotated = rotated.optimize();
         SHAPE_CACHE[idx] = rotated;
         return rotated;
     }
@@ -1666,12 +1663,12 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         // needs its front/back axis reversed. The centre keystone has no pair
         // and instead needs a left/right reflection.
         boolean reflectX = (facing.getAxis() == Direction.Axis.X) != centre;
-        final VoxelShape[] result = { VoxelShapes.empty() };
-        shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
+        final VoxelShape[] result = { Shapes.empty() };
+        shape.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
             VoxelShape box = reflectX
-                    ? VoxelShapes.cuboid(1.0 - maxX, minY, minZ, 1.0 - minX, maxY, maxZ)
-                    : VoxelShapes.cuboid(minX, minY, 1.0 - maxZ, maxX, maxY, 1.0 - minZ);
-            result[0] = VoxelShapes.union(result[0], box);
+                    ? Shapes.create(1.0 - maxX, minY, minZ, 1.0 - minX, maxY, maxZ)
+                    : Shapes.create(minX, minY, 1.0 - maxZ, maxX, maxY, 1.0 - minZ);
+            result[0] = Shapes.or(result[0], box);
         });
         return result[0];
     }
@@ -1720,7 +1717,7 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
         int turns = switch (facing) { case EAST -> 1; case SOUTH -> 2; case WEST -> 3; default -> 0; };
         if (turns == 0 || shape.isEmpty()) return shape;
         var boxes = new ArrayList<double[]>();
-        shape.forEachBox((x0, y0, z0, x1, y1, z1) -> {
+        shape.forAllBoxes((x0, y0, z0, x1, y1, z1) -> {
             double[] box = {x0, y0, z0, x1, y1, z1};
             for (int turn = 0; turn < turns; turn++) {
                 box = new double[]{1-box[5], box[1], box[0], 1-box[2], box[4], box[3]};
@@ -1735,234 +1732,234 @@ public class ArchRomanesqueBlock extends HorizontalFacingBlock implements Waterl
             return shape;
         }
 
-        final VoxelShape[] result = { VoxelShapes.empty() };
+        final VoxelShape[] result = { Shapes.empty() };
 
-        shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
+        shape.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
             double newMinX = 1.0 - maxZ;
             double newMaxX = 1.0 - minZ;
             double newMinZ = minX;
             double newMaxZ = maxX;
 
-            VoxelShape rotatedBox = VoxelShapes.cuboid(newMinX, minY, newMinZ, newMaxX, maxY, newMaxZ);
-            result[0] = VoxelShapes.union(result[0], rotatedBox);
+            VoxelShape rotatedBox = Shapes.create(newMinX, minY, newMinZ, newMaxX, maxY, newMaxZ);
+            result[0] = Shapes.or(result[0], rotatedBox);
         });
 
         return result[0];
     }
 
     private static VoxelShape makeCornerSmallShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.08, 0.701434375, 0.015625, 0.144944375, 0.886444375, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.08, 0.886444375, 0.015625, 0.92, 1.000774375, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.144944375, 0.8215, 0.015625, 0.265274375, 0.886444375, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.855055625, 0.701434375, 0.015625, 0.92, 0.886444375, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.734725625, 0.8215, 0.015625, 0.855055625, 0.886444375, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.1892, 0.657315625, 0.1953125, 0.272764375, 0.7757225, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.1892, 0.7757225, 0.1953125, 0.8108, 0.825853125, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.272764375, 0.7341575, 0.1953125, 0.349775625, 0.7757225, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.727235625, 0.657315625, 0.1953125, 0.8108, 0.7757225, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.650224375, 0.7341575, 0.1953125, 0.727235625, 0.7757225, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.1115, 0.676690625, 0.1171875, 0.215955625, 0.82469875, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.1115, 0.82469875, 0.1171875, 0.8885, 0.8873625, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.215955625, 0.772743125, 0.1171875, 0.312219375, 0.82469875, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.784044375, 0.676690625, 0.1171875, 0.8885, 0.82469875, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.687780625, 0.772743125, 0.1171875, 0.784044375, 0.82469875, 0.8828125));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.08, 0.701434375, 0.015625, 0.144944375, 0.886444375, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.08, 0.886444375, 0.015625, 0.92, 1.000774375, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.144944375, 0.8215, 0.015625, 0.265274375, 0.886444375, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.855055625, 0.701434375, 0.015625, 0.92, 0.886444375, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.734725625, 0.8215, 0.015625, 0.855055625, 0.886444375, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.1892, 0.657315625, 0.1953125, 0.272764375, 0.7757225, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.1892, 0.7757225, 0.1953125, 0.8108, 0.825853125, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.272764375, 0.7341575, 0.1953125, 0.349775625, 0.7757225, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.727235625, 0.657315625, 0.1953125, 0.8108, 0.7757225, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.650224375, 0.7341575, 0.1953125, 0.727235625, 0.7757225, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.1115, 0.676690625, 0.1171875, 0.215955625, 0.82469875, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.1115, 0.82469875, 0.1171875, 0.8885, 0.8873625, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.215955625, 0.772743125, 0.1171875, 0.312219375, 0.82469875, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.784044375, 0.676690625, 0.1171875, 0.8885, 0.82469875, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.687780625, 0.772743125, 0.1171875, 0.784044375, 0.82469875, 0.8828125));
         return shape;
     }
 
     private static VoxelShape makeCornerMediumLHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.16000000000000014, 0.40165312499999994, 0.015625, 0.289889375, 0.771673125, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.289889375, 0.6417837500000001, 0.015625, 0.530549375, 0.771673125, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.16000000000000014, 0.771673125, 0.015625, 1, 1.000333125, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.22299999999999986, 0.6481818750000001, 0.115625, 1, 0.7735099999999999, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.22299999999999986, 0.35216562500000004, 0.115625, 0.43191124999999997, 0.6481818750000001, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.43191124999999997, 0.544270625, 0.115625, 0.624439375, 0.6481818750000001, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.37780000000000014, 0.55022875, 0.1953125, 1, 0.65049125, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.37840000000000007, 0.313415625, 0.1953125, 0.545529375, 0.55022875, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.545529375, 0.4670993750000001, 0.1953125, 0.6995512500000001, 0.55022875, 0.8046875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.16000000000000014, 0.40165312499999994, 0.015625, 0.289889375, 0.771673125, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.289889375, 0.6417837500000001, 0.015625, 0.530549375, 0.771673125, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.16000000000000014, 0.771673125, 0.015625, 1, 1.000333125, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.22299999999999986, 0.6481818750000001, 0.115625, 1, 0.7735099999999999, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0.22299999999999986, 0.35216562500000004, 0.115625, 0.43191124999999997, 0.6481818750000001, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0.43191124999999997, 0.544270625, 0.115625, 0.624439375, 0.6481818750000001, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0.37780000000000014, 0.55022875, 0.1953125, 1, 0.65049125, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.37840000000000007, 0.313415625, 0.1953125, 0.545529375, 0.55022875, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.545529375, 0.4670993750000001, 0.1953125, 0.6995512500000001, 0.55022875, 0.8046875));
         return shape;
     }
 
     private static VoxelShape makeCornerMediumRHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.710110625, 0.40165312499999994, 0.015625, 0.8399999999999999, 0.771673125, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.469450625, 0.6417837500000001, 0.015625, 0.710110625, 0.771673125, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.771673125, 0.015625, 0.8399999999999999, 1.000333125, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.6481818750000001, 0.115625, 0.7770000000000001, 0.7735099999999999, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.56808875, 0.35216562500000004, 0.115625, 0.7770000000000001, 0.6481818750000001, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.375560625, 0.544270625, 0.115625, 0.56808875, 0.6481818750000001, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.55022875, 0.1953125, 0.6221999999999999, 0.65049125, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.454470625, 0.313415625, 0.1953125, 0.6215999999999999, 0.55022875, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.30044874999999993, 0.4670993750000001, 0.1953125, 0.454470625, 0.55022875, 0.8046875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.710110625, 0.40165312499999994, 0.015625, 0.8399999999999999, 0.771673125, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.469450625, 0.6417837500000001, 0.015625, 0.710110625, 0.771673125, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0, 0.771673125, 0.015625, 0.8399999999999999, 1.000333125, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0, 0.6481818750000001, 0.115625, 0.7770000000000001, 0.7735099999999999, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0.56808875, 0.35216562500000004, 0.115625, 0.7770000000000001, 0.6481818750000001, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0.375560625, 0.544270625, 0.115625, 0.56808875, 0.6481818750000001, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0, 0.55022875, 0.1953125, 0.6221999999999999, 0.65049125, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.454470625, 0.313415625, 0.1953125, 0.6215999999999999, 0.55022875, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.30044874999999993, 0.4670993750000001, 0.1953125, 0.454470625, 0.55022875, 0.8046875));
         return shape;
     }
 
     private static VoxelShape makeCornerLargeUpperLHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.239, 0.65701, 0.015625, 1, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.23889000000000005, 0.10175, 0.015625, 0.43372374999999996, 0.65778, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.43372374999999996, 0.46217625, 0.015625, 0.79471375, 0.65701, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.647006875, 0.3157975, 0.1171875, 0.93579875, 0.471665, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.41813999999999996, 0.028, 0.125, 0.647006875, 0.47527375, 0.890625));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.33399999999999996, 0.471665, 0.1171875, 1, 0.659656875, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.81696625, 0.20004125, 0.1953125, 1, 0.324735, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.63024, 0, 0.1875, 0.81743375, 0.355219375, 0.796875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.5669500000000001, 0.324735, 0.1953125, 1, 0.47512875, 0.8046875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.239, 0.65701, 0.015625, 1, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.23889000000000005, 0.10175, 0.015625, 0.43372374999999996, 0.65778, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.43372374999999996, 0.46217625, 0.015625, 0.79471375, 0.65701, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.647006875, 0.3157975, 0.1171875, 0.93579875, 0.471665, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.41813999999999996, 0.028, 0.125, 0.647006875, 0.47527375, 0.890625));
+        shape = Shapes.or(shape, Shapes.create(0.33399999999999996, 0.471665, 0.1171875, 1, 0.659656875, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.81696625, 0.20004125, 0.1953125, 1, 0.324735, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.63024, 0, 0.1875, 0.81743375, 0.355219375, 0.796875));
+        shape = Shapes.or(shape, Shapes.create(0.5669500000000001, 0.324735, 0.1953125, 1, 0.47512875, 0.8046875));
         return shape;
     }
 
     private static VoxelShape makeCornerLargeUpperRHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.65701, 0.015625, 0.761, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.56627625, 0.10175, 0.015625, 0.76111, 0.65778, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.20528625, 0.46217625, 0.015625, 0.56627625, 0.65701, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.06420125, 0.3157975, 0.1171875, 0.352993125, 0.471665, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.352993125, 0.028, 0.125, 0.58186, 0.47527375, 0.890625));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.471665, 0.1171875, 0.666, 0.659656875, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.20004125, 0.1953125, 0.18303375, 0.324735, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.18256625, 0, 0.1875, 0.36976, 0.355219375, 0.796875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.324735, 0.1953125, 0.43305, 0.47512875, 0.8046875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0, 0.65701, 0.015625, 0.761, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.56627625, 0.10175, 0.015625, 0.76111, 0.65778, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.20528625, 0.46217625, 0.015625, 0.56627625, 0.65701, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.06420125, 0.3157975, 0.1171875, 0.352993125, 0.471665, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.352993125, 0.028, 0.125, 0.58186, 0.47527375, 0.890625));
+        shape = Shapes.or(shape, Shapes.create(0, 0.471665, 0.1171875, 0.666, 0.659656875, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0, 0.20004125, 0.1953125, 0.18303375, 0.324735, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.18256625, 0, 0.1875, 0.36976, 0.355219375, 0.796875));
+        shape = Shapes.or(shape, Shapes.create(0, 0.324735, 0.1953125, 0.43305, 0.47512875, 0.8046875));
         return shape;
     }
 
     private static VoxelShape makeSideSmallLHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0, 0.015625, 0.07962999999999998, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.07999999999999996, 0, 0.1171875, 0.16387375000000004, 1, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.163710625, 0, 0.1953125, 0.23112374999999996, 1, 0.8046875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0, 0, 0.015625, 0.07962999999999998, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.07999999999999996, 0, 0.1171875, 0.16387375000000004, 1, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.163710625, 0, 0.1953125, 0.23112374999999996, 1, 0.8046875));
         return shape;
     }
 
     private static VoxelShape makeSideSmallRHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.92037, 0, 0.015625, 1, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.83612625, 0, 0.1171875, 0.92, 1, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.76887625, 0, 0.1953125, 0.836289375, 1, 0.8046875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.92037, 0, 0.015625, 1, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.83612625, 0, 0.1171875, 0.92, 1, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.76887625, 0, 0.1953125, 0.836289375, 1, 0.8046875));
         return shape;
     }
 
     private static VoxelShape makeSideMediumLHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.32742125, 0, 0.1953125, 0.46224750000000014, 1, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.16000000000000014, 0, 0.11562499999999998, 0.32774812499999983, 1, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0, 0.015625, 0.15925999999999996, 1, 0.984375));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.32742125, 0, 0.1953125, 0.46224750000000014, 1, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.16000000000000014, 0, 0.11562499999999998, 0.32774812499999983, 1, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0, 0, 0.015625, 0.15925999999999996, 1, 0.984375));
         return shape;
     }
 
     private static VoxelShape makeSideMediumRHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.5377524999999999, 0, 0.1953125, 0.67257875, 1, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.6722518750000002, 0, 0.11562499999999998, 0.8399999999999999, 1, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.84074, 0, 0.015625, 1, 1, 0.984375));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.5377524999999999, 0, 0.1953125, 0.67257875, 1, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.6722518750000002, 0, 0.11562499999999998, 0.8399999999999999, 1, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0.84074, 0, 0.015625, 1, 1, 0.984375));
         return shape;
     }
 
     private static VoxelShape makeSideLargeLHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0, 0.015625, 0.23889000000000005, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.22889000000000004, 0, 0.1171875, 0.48051187500000003, 1, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.49113125, 0, 0.1953125, 0.69337125, 1, 0.8046875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0, 0, 0.015625, 0.23889000000000005, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.22889000000000004, 0, 0.1171875, 0.48051187500000003, 1, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.49113125, 0, 0.1953125, 0.69337125, 1, 0.8046875));
         return shape;
     }
 
     private static VoxelShape makeSideLargeRHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.76111, 0, 0.015625, 1, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.519488125, 0, 0.1171875, 0.77111, 1, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.30662875, 0, 0.1953125, 0.50886875, 1, 0.8046875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.76111, 0, 0.015625, 1, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.519488125, 0, 0.1171875, 0.77111, 1, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.30662875, 0, 0.1953125, 0.50886875, 1, 0.8046875));
         return shape;
     }
 
     private static VoxelShape makeSideMediumUpperLHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.32742125, 0.53125, 0.1953125, 0.46224750000000014, 1, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.16000000000000014, 0.53125, 0.115625, 0.32774812499999983, 1, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.53125, 0.015625, 0.15925999999999996, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.32742125, 0.4375, 0.1796875, 0.47787250000000014, 0.53125, 0.8203125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.16000000000000014, 0.4375, 0.09999999999999998, 0.34337312499999983, 0.53125, 0.9));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.4375, 0, 0.17488499999999996, 0.53125, 1));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.32742125, 0.53125, 0.1953125, 0.46224750000000014, 1, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.16000000000000014, 0.53125, 0.115625, 0.32774812499999983, 1, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0, 0.53125, 0.015625, 0.15925999999999996, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.32742125, 0.4375, 0.1796875, 0.47787250000000014, 0.53125, 0.8203125));
+        shape = Shapes.or(shape, Shapes.create(0.16000000000000014, 0.4375, 0.09999999999999998, 0.34337312499999983, 0.53125, 0.9));
+        shape = Shapes.or(shape, Shapes.create(0, 0.4375, 0, 0.17488499999999996, 0.53125, 1));
         return shape;
     }
 
     private static VoxelShape makeSideMediumUpperRHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.5377524999999999, 0.53125, 0.1953125, 0.67257875, 1, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.6722518750000002, 0.53125, 0.115625, 0.8399999999999999, 1, 0.884375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.84074, 0.53125, 0.015625, 1, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.5221274999999999, 0.4375, 0.1796875, 0.67257875, 0.53125, 0.8203125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.6566268750000002, 0.4375, 0.09999999999999998, 0.8399999999999999, 0.53125, 0.9));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.825115, 0.4375, 0, 1, 0.53125, 1));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.5377524999999999, 0.53125, 0.1953125, 0.67257875, 1, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.6722518750000002, 0.53125, 0.115625, 0.8399999999999999, 1, 0.884375));
+        shape = Shapes.or(shape, Shapes.create(0.84074, 0.53125, 0.015625, 1, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.5221274999999999, 0.4375, 0.1796875, 0.67257875, 0.53125, 0.8203125));
+        shape = Shapes.or(shape, Shapes.create(0.6566268750000002, 0.4375, 0.09999999999999998, 0.8399999999999999, 0.53125, 0.9));
+        shape = Shapes.or(shape, Shapes.create(0.825115, 0.4375, 0, 1, 0.53125, 1));
         return shape;
     }
 
     private static VoxelShape makeSideLargeUpperLHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.78125, 0.015625, 0.23889000000000005, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.22889000000000004, 0.78125, 0.1171875, 0.48051187500000003, 1, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.47550625, 0.78125, 0.1953125, 0.69337125, 1, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.71875, 0, 0.25451500000000005, 0.78125, 1));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.22889000000000004, 0.71875, 0.1015625, 0.49613687500000003, 0.78125, 0.8984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.0008553358726790528, 0.5299684367780975, 0.1015625, 0.30735533587267905, 0.7487184367780975, 0.8984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.0007334612875276036, 0.5299684665804199, 0, 0.06573346128752733, 0.7189684665804199, 1));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.49113125, 0.71875, 0.1796875, 0.70899625, 0.78125, 0.8203125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.27721471359951166, 0.5299684611095984, 0.1796875, 0.49596471359951166, 0.7487184611095984, 0.8203125));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0, 0.78125, 0.015625, 0.23889000000000005, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.22889000000000004, 0.78125, 0.1171875, 0.48051187500000003, 1, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.47550625, 0.78125, 0.1953125, 0.69337125, 1, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0, 0.71875, 0, 0.25451500000000005, 0.78125, 1));
+        shape = Shapes.or(shape, Shapes.create(0.22889000000000004, 0.71875, 0.1015625, 0.49613687500000003, 0.78125, 0.8984375));
+        shape = Shapes.or(shape, Shapes.create(0.0008553358726790528, 0.5299684367780975, 0.1015625, 0.30735533587267905, 0.7487184367780975, 0.8984375));
+        shape = Shapes.or(shape, Shapes.create(0.0007334612875276036, 0.5299684665804199, 0, 0.06573346128752733, 0.7189684665804199, 1));
+        shape = Shapes.or(shape, Shapes.create(0.49113125, 0.71875, 0.1796875, 0.70899625, 0.78125, 0.8203125));
+        shape = Shapes.or(shape, Shapes.create(0.27721471359951166, 0.5299684611095984, 0.1796875, 0.49596471359951166, 0.7487184611095984, 0.8203125));
         return shape;
     }
 
     private static VoxelShape makeSideLargeUpperRHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.76111, 0.78125, 0.015625, 1, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.519488125, 0.78125, 0.1171875, 0.77111, 1, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.30662875, 0.78125, 0.1953125, 0.52449375, 1, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.745485, 0.71875, 0, 1, 0.78125, 1));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.503863125, 0.71875, 0.1015625, 0.77111, 0.78125, 0.8984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.692644664127321, 0.5299684367780975, 0.1015625, 0.999144664127321, 0.7487184367780975, 0.8984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.9342665387124727, 0.5299684665804199, 0, 0.9992665387124724, 0.7189684665804199, 1));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.29100375, 0.71875, 0.1796875, 0.50886875, 0.78125, 0.8203125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.5040352864004883, 0.5299684611095984, 0.1796875, 0.7227852864004883, 0.7487184611095984, 0.8203125));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.76111, 0.78125, 0.015625, 1, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.519488125, 0.78125, 0.1171875, 0.77111, 1, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0.30662875, 0.78125, 0.1953125, 0.52449375, 1, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.745485, 0.71875, 0, 1, 0.78125, 1));
+        shape = Shapes.or(shape, Shapes.create(0.503863125, 0.71875, 0.1015625, 0.77111, 0.78125, 0.8984375));
+        shape = Shapes.or(shape, Shapes.create(0.692644664127321, 0.5299684367780975, 0.1015625, 0.999144664127321, 0.7487184367780975, 0.8984375));
+        shape = Shapes.or(shape, Shapes.create(0.9342665387124727, 0.5299684665804199, 0, 0.9992665387124724, 0.7189684665804199, 1));
+        shape = Shapes.or(shape, Shapes.create(0.29100375, 0.71875, 0.1796875, 0.50886875, 0.78125, 0.8203125));
+        shape = Shapes.or(shape, Shapes.create(0.5040352864004883, 0.5299684611095984, 0.1796875, 0.7227852864004883, 0.7487184611095984, 0.8203125));
         return shape;
     }
 
     private static VoxelShape makeSideColumnLHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.0005590214009751904, 0, 0.11086258599200038, 0.08502763052097895, 1, 0.8891374140080005));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.08416762884716389, -5.551115123125783e-17, 0.1641416505121679, 0.21481827623916838, 1, 0.8345948785281679));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.2143698754564829, 2.7755575615628914e-17, 0.27177955263936115, 0.32702052284848626, 1, 0.7269215806553615));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.32570042878138616, -5.551115123125783e-17, 0.41416196767126273, 0.38972607617338606, 1, 0.5736483956872607));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.0005590214009751904, 0, 0.11086258599200038, 0.08502763052097895, 1, 0.8891374140080005));
+        shape = Shapes.or(shape, Shapes.create(0.08416762884716389, -5.551115123125783e-17, 0.1641416505121679, 0.21481827623916838, 1, 0.8345948785281679));
+        shape = Shapes.or(shape, Shapes.create(0.2143698754564829, 2.7755575615628914e-17, 0.27177955263936115, 0.32702052284848626, 1, 0.7269215806553615));
+        shape = Shapes.or(shape, Shapes.create(0.32570042878138616, -5.551115123125783e-17, 0.41416196767126273, 0.38972607617338606, 1, 0.5736483956872607));
         return shape;
     }
 
     private static VoxelShape makeSideColumnRHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.914972369479021, 0, 0.11086258599200038, 0.9994409785990248, 1, 0.8891374140080005));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.7851817237608316, -5.551115123125783e-17, 0.1641416505121679, 0.9158323711528361, 1, 0.8345948785281679));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.6729794771515137, 2.7755575615628914e-17, 0.27177955263936115, 0.7856301245435171, 1, 0.7269215806553615));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.6102739238266139, -5.551115123125783e-17, 0.41416196767126273, 0.6742995712186138, 1, 0.5736483956872607));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.914972369479021, 0, 0.11086258599200038, 0.9994409785990248, 1, 0.8891374140080005));
+        shape = Shapes.or(shape, Shapes.create(0.7851817237608316, -5.551115123125783e-17, 0.1641416505121679, 0.9158323711528361, 1, 0.8345948785281679));
+        shape = Shapes.or(shape, Shapes.create(0.6729794771515137, 2.7755575615628914e-17, 0.27177955263936115, 0.7856301245435171, 1, 0.7269215806553615));
+        shape = Shapes.or(shape, Shapes.create(0.6102739238266139, -5.551115123125783e-17, 0.41416196767126273, 0.6742995712186138, 1, 0.5736483956872607));
         return shape;
     }
 
     private static VoxelShape makePlinthLHShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.3676688734725865, 0, 0.4135632738527729, 0.4367313734725864, 0.0625, 0.5874373507277729));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(-0.00033175090241366334, 0, 0.06343750010277294, 0.08660622409758645, 0.0625, 0.9375625001027729));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.08637003061156001, 0, 0.1299761660540692, 0.24724473186156004, 0.0625, 0.8705074160540693));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.24731777439050284, 0, 0.25292377997310206, 0.37019247564050284, 0.0625, 0.747330029973102));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0.3676688734725865, 0, 0.4135632738527729, 0.4367313734725864, 0.0625, 0.5874373507277729));
+        shape = Shapes.or(shape, Shapes.create(-0.00033175090241366334, 0, 0.06343750010277294, 0.08660622409758645, 0.0625, 0.9375625001027729));
+        shape = Shapes.or(shape, Shapes.create(0.08637003061156001, 0, 0.1299761660540692, 0.24724473186156004, 0.0625, 0.8705074160540693));
+        shape = Shapes.or(shape, Shapes.create(0.24731777439050284, 0, 0.25292377997310206, 0.37019247564050284, 0.0625, 0.747330029973102));
         return shape;
     }
 
     private static VoxelShape makePlinthRHShape() {
-        VoxelShape shape = VoxelShapes.empty();
+        VoxelShape shape = Shapes.empty();
         return shape;
     }
 
     private static VoxelShape makeTopLargeShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.324735, 0.1953125, 1, 0.47512875, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.471665, 0.1171875, 1, 0.659656875, 0.8828125));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0.65701, 0.015625, 1, 1, 0.984375));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.00043375, 0.20004125, 0.1953125, 0.0484675, 0.324735, 0.8046875));
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0.9515325, 0.20004125, 0.1953125, 0.99956625, 0.324735, 0.8046875));
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.or(shape, Shapes.create(0, 0.324735, 0.1953125, 1, 0.47512875, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0, 0.471665, 0.1171875, 1, 0.659656875, 0.8828125));
+        shape = Shapes.or(shape, Shapes.create(0, 0.65701, 0.015625, 1, 1, 0.984375));
+        shape = Shapes.or(shape, Shapes.create(0.00043375, 0.20004125, 0.1953125, 0.0484675, 0.324735, 0.8046875));
+        shape = Shapes.or(shape, Shapes.create(0.9515325, 0.20004125, 0.1953125, 0.99956625, 0.324735, 0.8046875));
         return shape;
     }
 

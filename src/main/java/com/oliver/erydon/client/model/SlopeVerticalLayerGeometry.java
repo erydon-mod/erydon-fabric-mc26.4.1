@@ -1,8 +1,8 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.SlopeVerticalLayerBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,9 +27,9 @@ final class SlopeVerticalLayerGeometry {
     }
 
     static SlopeVerticalLayerGeometry of(BlockState state) {
-        Direction firstCorner = state.get(SlopeVerticalLayerBlock.DIAGONAL) == SlopeVerticalLayerBlock.Diagonal.NORTH_SOUTH
+        Direction firstCorner = state.getValue(SlopeVerticalLayerBlock.DIAGONAL) == SlopeVerticalLayerBlock.Diagonal.NORTH_SOUTH
                 ? Direction.NORTH : Direction.EAST;
-        return of(firstCorner, state.get(SlopeVerticalLayerBlock.FIRST_LAYERS), state.get(SlopeVerticalLayerBlock.SECOND_LAYERS));
+        return of(firstCorner, state.getValue(SlopeVerticalLayerBlock.FIRST_LAYERS), state.getValue(SlopeVerticalLayerBlock.SECOND_LAYERS));
     }
 
     static SlopeVerticalLayerGeometry of(Direction firstCorner, int firstLayers, int secondLayers) {
@@ -118,7 +118,7 @@ final class SlopeVerticalLayerGeometry {
     }
 
     private static Direction rotate(Direction face, int turns) {
-        for (int turn = 0; turn < turns; turn++) face = face.rotateYClockwise();
+        for (int turn = 0; turn < turns; turn++) face = face.getClockWise();
         return face;
     }
 

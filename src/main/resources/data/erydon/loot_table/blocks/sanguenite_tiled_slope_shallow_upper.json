@@ -9,11 +9,9 @@
           "name": "erydon:sanguenite_tiled_slope_shallow_upper"
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ]
 }

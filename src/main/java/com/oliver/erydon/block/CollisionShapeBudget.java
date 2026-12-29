@@ -3,10 +3,10 @@ package com.oliver.erydon.block;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction.Axis;
-import net.minecraft.util.shape.BitSetVoxelSet;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction.Axis;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.Arrays;
 import java.util.List;
@@ -29,7 +29,7 @@ public final class CollisionShapeBudget {
     }
 
     private static Optional<VoxelShape> reduce(VoxelShape source) {
-        List<Box> boxes = source.getBoundingBoxes();
+        List<AABB> boxes = source.toAabbs();
         if (boxes.size() <= MAX_BOXES) return Optional.empty();
 
         double[] x = boundaries(boxes, Axis.X);
@@ -39,17 +39,17 @@ public final class CollisionShapeBudget {
         for (int resolution = 32; resolution > 3; resolution -= resolution / 4) {
             VoxelShape candidate = rasterize(boxes, coarsen(x, resolution), coarsen(y, resolution),
                     coarsen(z, resolution));
-            if (candidate.getBoundingBoxes().size() <= MAX_BOXES) return Optional.of(candidate);
+            if (candidate.toAabbs().size() <= MAX_BOXES) return Optional.of(candidate);
         }
         // Even without any merging, three intervals on each axis give at most 27 cells.
         return Optional.of(rasterize(boxes, coarsen(x, 3), coarsen(y, 3), coarsen(z, 3)));
     }
 
-    private static double[] boundaries(List<Box> boxes, Axis axis) {
+    private static double[] boundaries(List<AABB> boxes, Axis axis) {
         var planes = new TreeSet<Double>();
-        for (Box box : boxes) {
-            planes.add(box.getMin(axis));
-            planes.add(box.getMax(axis));
+        for (AABB box : boxes) {
+            planes.add(box.min(axis));
+            planes.add(box.max(axis));
         }
         return planes.stream().mapToDouble(Double::doubleValue).toArray();
     }
@@ -75,16 +75,16 @@ public final class CollisionShapeBudget {
         return Arrays.copyOf(result, count);
     }
 
-    private static VoxelShape rasterize(List<Box> boxes, double[] x, double[] y, double[] z) {
-        var cells = new BitSetVoxelSet(x.length - 1, y.length - 1, z.length - 1);
+    private static VoxelShape rasterize(List<AABB> boxes, double[] x, double[] y, double[] z) {
+        var cells = new BitSetDiscreteVoxelShape(x.length - 1, y.length - 1, z.length - 1);
         // Round outwards so thin supports and projecting pieces never disappear.
-        for (Box box : boxes) {
+        for (AABB box : boxes) {
             int x0 = floor(x, box.minX), x1 = ceil(x, box.maxX);
             int y0 = floor(y, box.minY), y1 = ceil(y, box.maxY);
             int z0 = floor(z, box.minZ), z1 = ceil(z, box.maxZ);
             for (int ix = x0; ix < x1; ix++) {
                 for (int iy = y0; iy < y1; iy++) {
-                    for (int iz = z0; iz < z1; iz++) cells.set(ix, iy, iz);
+                    for (int iz = z0; iz < z1; iz++) cells.fill(ix, iy, iz);
                 }
             }
         }

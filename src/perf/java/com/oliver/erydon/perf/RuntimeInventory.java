@@ -13,7 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL11;
 
 final class RuntimeInventory {
@@ -24,10 +24,10 @@ final class RuntimeInventory {
     static void requireOneErydon(Collection<String> identities) {
         if (identities.stream().filter("erydon"::equals).count() != 1) throw new IllegalStateException("Expected exactly one loaded ERYDON identity");
     }
-    static Map<String, Object> collect(MinecraftClient client) throws Exception {
+    static Map<String, Object> collect(Minecraft client) throws Exception {
         var loader = FabricLoader.getInstance();
         if (!loader.isDevelopmentEnvironment()) throw new IllegalStateException("Development runtime required");
-        JsonObject expected = new Gson().fromJson(Files.readString(Path.of(System.getProperty("erydon.perf.expected"))), JsonObject.class);
+        JsonObject expected = new Gson().fromJson(Files.readGreedy(Path.of(System.getProperty("erydon.perf.expected"))), JsonObject.class);
         if (!expected.has("source_sha256") || !expected.has("files")) throw new IllegalStateException("Missing source/build provenance");
         List<String> identities = new ArrayList<>();
         List<Object> mods = new ArrayList<>();
@@ -71,18 +71,18 @@ final class RuntimeInventory {
         result.put("processors", Runtime.getRuntime().availableProcessors());
         result.put("gpu", GL11.glGetString(GL11.GL_RENDERER)); result.put("driver", GL11.glGetString(GL11.GL_VERSION));
         result.put("window", List.of(client.getWindow().getFramebufferWidth(), client.getWindow().getFramebufferHeight()));
-        result.put("enabled_packs", client.getResourcePackManager().getEnabledNames());
+        result.put("enabled_packs", client.getResourcePackRepository().getEnabledNames());
         result.put("render_distance", client.options.getViewDistance().getValue());
         result.put("simulation_distance", client.options.getSimulationDistance().getValue());
         result.put("vsync", client.options.getEnableVsync().getValue()); result.put("max_fps", client.options.getMaxFps().getValue());
         result.put("cpu", System.getenv().getOrDefault("PROCESSOR_IDENTIFIER", "UNKNOWN"));
         result.put("power_mode", expected.get("power_mode"));
-        result.put("settings", settings(client.runDirectory.toPath()));
+        result.put("settings", properties(client.gameDirectory.toPath()));
         result.put("shader_in_use", loader.isModLoaded("iris") && net.irisshaders.iris.api.v0.IrisApi.getInstance().isShaderPackInUse());
         result.put("ram_bytes", ((com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean()).getTotalMemorySize());
         return result;
     }
-    static Map<String, String> settings(Path root) throws Exception {
+    static Map<String, String> properties(Path root) throws Exception {
         var result = new java.util.TreeMap<String, String>();
         if (Files.isRegularFile(root.resolve("options.txt"))) result.put("options.txt", sha256(root.resolve("options.txt")));
         for (String directory : List.of("config", "shaderpacks", "resourcepacks")) {

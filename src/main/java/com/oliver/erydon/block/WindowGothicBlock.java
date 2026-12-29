@@ -2,37 +2,36 @@ package com.oliver.erydon.block;
 
 import com.oliver.erydon.block.WindowFrenchGeorgianBlock.SillSide;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Hand;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.event.GameEvent;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gameevent.GameEvent;
 
 import java.util.ArrayDeque;
 import java.util.HashSet;
@@ -40,19 +39,19 @@ import java.util.Set;
 
 /** One fixed tracery head per column. Neighbours choose all pieces without saved layout states. */
 public final class WindowGothicBlock extends Block implements ClusterRebuildableBlock {
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
-    public static final EnumProperty<Join> JOIN = EnumProperty.of("join", Join.class);
-    public static final BooleanProperty OPEN = Properties.OPEN;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
+    public static final EnumProperty<Join> JOIN = EnumProperty.create("join", Join.class);
+    public static final BooleanProperty OPEN = BlockStateProperties.OPEN;
     public static final EnumProperty<WindowArchBlock.Glass> GLASS = WindowArchBlock.GLASS;
     public static final EnumProperty<SillSide> SILL_SIDE = WindowFrenchGeorgianBlock.SILL_SIDE;
 
-    public enum Join implements StringIdentifiable {
+    public enum Join implements StringRepresentable {
         HINGE_LEFT("hinge_left"), HINGE_RIGHT("hinge_right"),
         CORNER_LEFT("corner_left"), CORNER_RIGHT("corner_right");
 
         private final String name;
         Join(String name) { this.name = name; }
-        @Override public String asString() { return name; }
+        @Override public String getSerializedName() { return name; }
 
         private Join mirrored() {
             return switch (this) {
@@ -71,7 +70,7 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
     // No persisted piece/sill flags and no per-position cache. The furthest read is
     // one block down and one across, inside the normal section rebuild neighbourhood.
     private static final Layout[] LAYOUTS = new Layout[24];
-    private static final ThreadLocal<BlockPos.Mutable> PROBE = ThreadLocal.withInitial(BlockPos.Mutable::new);
+    private static final ThreadLocal<BlockPos.MutableBlockPos> PROBE = ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);
     private static final Direction[] SIDES = Direction.values();
     private static final ThreadLocal<Boolean> SYNCING = ThreadLocal.withInitial(() -> false);
 
@@ -85,133 +84,133 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
         }
     }
 
-    public WindowGothicBlock(Settings settings) {
-        super(settings);
-        setDefaultState(getDefaultState().with(FACING, Direction.NORTH).with(JOIN, Join.HINGE_LEFT)
-                .with(OPEN, false).with(GLASS, WindowArchBlock.Glass.NORMAL).with(SILL_SIDE, SillSide.OUTWARD));
+    public WindowGothicBlock(Properties properties) {
+        super(properties);
+        registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(JOIN, Join.HINGE_LEFT)
+                .setValue(OPEN, false).setValue(GLASS, WindowArchBlock.Glass.NORMAL).setValue(SILL_SIDE, SillSide.OUTWARD));
     }
 
-    @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, JOIN, OPEN, GLASS, SILL_SIDE);
     }
 
     public static Direction secondaryFacing(BlockState state) {
-        return switch (state.get(JOIN)) {
-            case CORNER_LEFT -> state.get(FACING).rotateYCounterclockwise();
-            case CORNER_RIGHT -> state.get(FACING).rotateYClockwise();
+        return switch (state.getValue(JOIN)) {
+            case CORNER_LEFT -> state.getValue(FACING).getCounterClockWise();
+            case CORNER_RIGHT -> state.getValue(FACING).getClockWise();
             default -> null;
         };
     }
 
     public static Direction postFacing(BlockState state) {
-        return state.get(JOIN) == Join.CORNER_RIGHT ? secondaryFacing(state) : state.get(FACING);
+        return state.getValue(JOIN) == Join.CORNER_RIGHT ? secondaryFacing(state) : state.getValue(FACING);
     }
 
     private static boolean occupies(BlockState state, Direction face) {
-        return state.get(FACING) == face || secondaryFacing(state) == face;
+        return state.getValue(FACING) == face || secondaryFacing(state) == face;
     }
 
     // Chunk meshing supplies its own snapshot. A live collision query must never
     // create a chunk or block a worker waiting for the server.
-    private static BlockState read(BlockView view, BlockPos pos) {
-        if (view instanceof ServerWorld server && server.getServer() != null) {
-            if (!server.getServer().isOnThread()) return Blocks.AIR.getDefaultState();
-            var chunk = server.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4);
-            return chunk == null ? Blocks.AIR.getDefaultState() : chunk.getBlockState(pos);
+    private static BlockState read(BlockGetter view, BlockPos pos) {
+        if (view instanceof ServerLevel server && server.getServer() != null) {
+            if (!server.getServer().isSameThread()) return Blocks.AIR.defaultBlockState();
+            var chunk = server.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            return chunk == null ? Blocks.AIR.defaultBlockState() : chunk.getBlockState(pos);
         }
         return view.getBlockState(pos);
     }
 
     private static boolean matches(BlockState other, Block block, Direction face) {
-        return other.isOf(block) && occupies(other, face);
+        return other.is(block) && occupies(other, face);
     }
 
     /** A detached editor or inventory model is an isolated one-block head. */
-    public static Layout layout(BlockState state, BlockView world, BlockPos pos) {
+    public static Layout layout(BlockState state, BlockGetter world, BlockPos pos) {
         if (world == null || pos == null) return LAYOUTS[7 * 3];
         Block block = state.getBlock();
-        Direction face = state.get(FACING);
+        Direction face = state.getValue(FACING);
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
-        BlockPos.Mutable p = PROBE.get();
+        BlockPos.MutableBlockPos p = PROBE.get();
         boolean top = !matches(read(world, p.set(x, y + 1, z)), block, face);
         BlockState below = read(world, p.set(x, y - 1, z));
         boolean bottom = !matches(below, block, face);
         int mask = (top ? 1 : 0) | (bottom ? 2 : 0);
         if (top && bottom) return LAYOUTS[7 * 3];
-        if (!state.get(OPEN) || secondaryFacing(state) != null) return LAYOUTS[mask * 3];
+        if (!state.getValue(OPEN) || secondaryFacing(state) != null) return LAYOUTS[mask * 3];
 
         // A stepped head takes its rail from the actual moving panel below.
         // Counting neighbours at the head instead can leave a floating rail.
         BlockState panel = top ? below : state;
         int row = top ? y - 1 : y;
-        Direction right = face.rotateYClockwise();
-        int dx = right.getOffsetX(), dz = right.getOffsetZ();
+        Direction right = face.getClockWise();
+        int dx = right.getStepX(), dz = right.getStepZ();
         boolean l = matches(read(world, p.set(x - dx, row, z - dz)), block, face);
         boolean r = matches(read(world, p.set(x + dx, row, z + dz)), block, face);
         if (!l && !r) mask |= 4;
         Wing wing = Wing.NONE;
-        if (panel.get(OPEN) && secondaryFacing(panel) == null && !(l && r)) {
-            wing = l ? Wing.LH : r ? Wing.RH : panel.get(JOIN) == Join.HINGE_LEFT ? Wing.LH : Wing.RH;
+        if (panel.getValue(OPEN) && secondaryFacing(panel) == null && !(l && r)) {
+            wing = l ? Wing.LH : r ? Wing.RH : panel.getValue(JOIN) == Join.HINGE_LEFT ? Wing.LH : Wing.RH;
         }
         return LAYOUTS[mask * 3 + wing.ordinal()];
     }
 
-    @Override public BlockState rotate(BlockState state, BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    @Override public BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
-    @Override public BlockState mirror(BlockState state, BlockMirror mirror) {
-        if (mirror == BlockMirror.NONE) return state;
-        return rotate(state, mirror.getRotation(state.get(FACING))).with(JOIN, state.get(JOIN).mirrored());
+    @Override public BlockState mirror(BlockState state, Mirror mirror) {
+        if (mirror == Mirror.NONE) return state;
+        return rotate(state, mirror.getRotation(state.getValue(FACING))).setValue(JOIN, state.getValue(JOIN).mirrored());
     }
 
-    @Override public boolean canReplace(BlockState state, ItemPlacementContext ctx) {
-        return ctx.getStack().isOf(asItem()) && corner(state, ctx) != null;
+    @Override public boolean canBeReplaced(BlockState state, BlockPlaceContext ctx) {
+        return ctx.getItemInHand().is(asItem()) && corner(state, ctx) != null;
     }
 
-    private static Join corner(BlockState state, ItemPlacementContext ctx) {
+    private static Join corner(BlockState state, BlockPlaceContext ctx) {
         if (secondaryFacing(state) != null) return null;
-        Direction side = ctx.getSide();
-        boolean direct = ctx.canReplaceExisting();
-        if (direct && (side.getAxis().isVertical() || ctx.shouldCancelInteraction())) return null;
+        Direction side = ctx.getClickedFace();
+        boolean direct = ctx.replacingClickedOnBlock();
+        if (direct && (side.getAxis().isVertical() || ctx.isSecondaryUseActive())) return null;
         Direction requested = !direct && side.getAxis().isHorizontal()
-                ? side : ctx.getHorizontalPlayerFacing().getOpposite();
-        Direction face = state.get(FACING);
+                ? side : ctx.getHorizontalDirection().getOpposite();
+        Direction face = state.getValue(FACING);
         if (requested.getAxis() == face.getAxis()
-                || matches(read(ctx.getWorld(), ctx.getBlockPos().offset(requested)), state.getBlock(), face)) return null;
-        return requested == face.rotateYClockwise() ? Join.CORNER_RIGHT : Join.CORNER_LEFT;
+                || matches(read(ctx.getLevel(), ctx.getClickedPos().relative(requested)), state.getBlock(), face)) return null;
+        return requested == face.getClockWise() ? Join.CORNER_RIGHT : Join.CORNER_LEFT;
     }
 
     private static Direction connectedFace(BlockState other, Direction side, Direction preferred) {
-        Direction first = other.get(FACING), second = secondaryFacing(other);
+        Direction first = other.getValue(FACING), second = secondaryFacing(other);
         if (side.getAxis().isVertical()) {
             return second != null && second.getAxis() == preferred.getAxis() ? second : first;
         }
         return side.getAxis() != first.getAxis() ? first : second;
     }
 
-    @Override public BlockState getPlacementState(ItemPlacementContext ctx) {
-        World world = ctx.getWorld();
-        BlockPos pos = ctx.getBlockPos();
+    @Override public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        Level world = ctx.getLevel();
+        BlockPos pos = ctx.getClickedPos();
         BlockState existing = world.getBlockState(pos);
-        if (existing.isOf(this)) {
+        if (existing.is(this)) {
             Join turn = corner(existing, ctx);
-            return turn == null ? null : existing.with(JOIN, turn);
+            return turn == null ? null : existing.setValue(JOIN, turn);
         }
-        Direction side = ctx.getSide();
-        Direction face = side.getAxis().isHorizontal() ? side : ctx.getHorizontalPlayerFacing().getOpposite();
-        BlockState clicked = read(world, pos.offset(side.getOpposite()));
+        Direction side = ctx.getClickedFace();
+        Direction face = side.getAxis().isHorizontal() ? side : ctx.getHorizontalDirection().getOpposite();
+        BlockState clicked = read(world, pos.relative(side.getOpposite()));
         Direction layer = StackableLayer.singleVerticalFace(clicked);
-        if (layer != null && side.getAxis() != layer.getAxis() && clicked.get(LayerVerticalBlock.LAYERS) == 2) {
+        if (layer != null && side.getAxis() != layer.getAxis() && clicked.getValue(LayerVerticalBlock.LAYERS) == 2) {
             face = layer;
         }
 
         BlockState source = clicked;
-        Direction plane = clicked.isOf(this) ? connectedFace(clicked, side, face) : null;
+        Direction plane = clicked.is(this) ? connectedFace(clicked, side, face) : null;
         if (plane == null) {
             for (Direction d : SIDES) {
-                BlockState other = read(world, pos.offset(d));
-                if (!other.isOf(this)) continue;
+                BlockState other = read(world, pos.relative(d));
+                if (!other.is(this)) continue;
                 Direction candidate = connectedFace(other, d, face);
                 if (candidate != null && candidate.getAxis() == face.getAxis()) {
                     source = other;
@@ -221,34 +220,34 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
             }
         }
         if (plane != null) {
-            Join hinge = secondaryFacing(source) == null ? source.get(JOIN) : hinge(ctx, plane);
-            return source.with(FACING, plane).with(JOIN, hinge);
+            Join hinge = secondaryFacing(source) == null ? source.getValue(JOIN) : hinge(ctx, plane);
+            return source.setValue(FACING, plane).setValue(JOIN, hinge);
         }
-        return getDefaultState().with(FACING, face).with(JOIN, hinge(ctx, face))
-                .with(OPEN, world.isReceivingRedstonePower(pos));
+        return defaultBlockState().setValue(FACING, face).setValue(JOIN, hinge(ctx, face))
+                .setValue(OPEN, world.hasNeighborSignal(pos));
     }
 
-    private static Join hinge(ItemPlacementContext ctx, Direction facing) {
-        BlockPos pos = ctx.getBlockPos();
-        Direction right = facing.rotateYClockwise();
+    private static Join hinge(BlockPlaceContext ctx, Direction facing) {
+        BlockPos pos = ctx.getClickedPos();
+        Direction right = facing.getClockWise();
         int score = 0;
         for (int i = 0; i < 2; i++) {
-            BlockPos a = pos.up(i).offset(right), b = pos.up(i).offset(right.getOpposite());
-            if (read(ctx.getWorld(), a).isOpaqueFullCube(ctx.getWorld(), a)) score++;
-            if (read(ctx.getWorld(), b).isOpaqueFullCube(ctx.getWorld(), b)) score--;
+            BlockPos a = pos.above(i).relative(right), b = pos.above(i).relative(right.getOpposite());
+            if (read(ctx.getLevel(), a).isSolidRender()) score++;
+            if (read(ctx.getLevel(), b).isSolidRender()) score--;
         }
         if (score != 0) return score > 0 ? Join.HINGE_LEFT : Join.HINGE_RIGHT;
-        double x = ctx.getHitPos().x - pos.getX() - .5, z = ctx.getHitPos().z - pos.getZ() - .5;
-        return x * right.getOffsetX() + z * right.getOffsetZ() < 0 ? Join.HINGE_LEFT : Join.HINGE_RIGHT;
+        double x = ctx.getClickLocation().x - pos.getX() - .5, z = ctx.getClickLocation().z - pos.getZ() - .5;
+        return x * right.getStepX() + z * right.getStepZ() < 0 ? Join.HINGE_LEFT : Join.HINGE_RIGHT;
     }
 
-    @Override public void onPlaced(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
-        super.onPlaced(world, pos, state, placer, stack);
-        if (world.isClient()) return;
+    @Override public void setPlacedBy(Level world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(world, pos, state, placer, stack);
+        if (world.isClientSide()) return;
         // Extension normally inherits the only neighbour's settings. Walk the
         // component only when joining runs that actually disagree.
         for (Direction d : SIDES) {
-            BlockState neighbour = read(world, pos.offset(d));
+            BlockState neighbour = read(world, pos.relative(d));
             if (joined(state, d, neighbour) && !sameSettings(state, neighbour)) {
                 sync(world, pos, state);
                 break;
@@ -256,64 +255,64 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
         }
     }
 
-    @Override public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
-        super.onBlockAdded(state, world, pos, oldState, notify);
-        if (!world.isClient() && oldState.isOf(this) && !SYNCING.get() && !sameSettings(state, oldState)) {
+    @Override public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
+        super.onPlace(state, world, pos, oldState, notify);
+        if (!world.isClientSide() && oldState.is(this) && !SYNCING.get() && !sameSettings(state, oldState)) {
             sync(world, pos, state);
         }
     }
 
-    @Override public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos,
-                                         PlayerEntity player, Hand hand, BlockHitResult hit) {
-        ItemStack stack = player.getStackInHand(hand);
-        if (stack.isOf(Items.DEBUG_STICK) || stack.isOf(asItem()) || player.isSneaking()
-                || hit.getSide().getAxis().isVertical()) return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-        if (world.isClient()) return ItemActionResult.SUCCESS;
-        boolean open = !state.get(OPEN);
-        sync(world, pos, state.with(OPEN, open));
-        world.playSound(null, pos, open ? SoundEvents.BLOCK_WOODEN_DOOR_OPEN : SoundEvents.BLOCK_WOODEN_DOOR_CLOSE,
-                SoundCategory.BLOCKS, 1, 1);
-        world.emitGameEvent(player, open ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, pos);
-        return ItemActionResult.CONSUME;
+    @Override public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
+                                         Player player, InteractionHand hand, BlockHitResult hit) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (stack.is(Items.DEBUG_STICK) || stack.is(asItem()) || player.isShiftKeyDown()
+                || hit.getDirection().getAxis().isVertical()) return InteractionResult.TRY_WITH_EMPTY_HAND;
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
+        boolean open = !state.getValue(OPEN);
+        sync(world, pos, state.setValue(OPEN, open));
+        world.playSound(null, pos, open ? SoundEvents.WOODEN_DOOR_OPEN : SoundEvents.WOODEN_DOOR_CLOSE,
+                SoundSource.BLOCKS, 1, 1);
+        world.gameEvent(player, open ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, pos);
+        return InteractionResult.CONSUME;
     }
 
-    @Override public void neighborUpdate(BlockState state, World world, BlockPos pos,
-                                          Block block, BlockPos from, boolean notify) {
-        if (!world.isClient() && !state.get(OPEN) && !SYNCING.get() && world.isReceivingRedstonePower(pos)) {
-            sync(world, pos, state.with(OPEN, true));
+    @Override public void neighborChanged(BlockState state, Level world, BlockPos pos,
+                                Block block, net.minecraft.world.level.redstone.Orientation orientation, boolean notify) {
+        if (!world.isClientSide() && !state.getValue(OPEN) && !SYNCING.get() && world.hasNeighborSignal(pos)) {
+            sync(world, pos, state.setValue(OPEN, true));
         }
     }
 
-    @Override public void afterBreak(World world, PlayerEntity player, BlockPos pos, BlockState state,
+    @Override public void playerDestroy(net.minecraft.server.level.ServerLevel world, net.minecraft.server.level.ServerPlayer player, BlockPos pos, BlockState state,
                                       BlockEntity entity, ItemStack tool) {
-        super.afterBreak(world, player, pos, state, entity, tool);
-        if (!world.isClient() && !player.getAbilities().creativeMode && secondaryFacing(state) != null) {
-            dropStack(world, pos, new ItemStack(this));
+        super.playerDestroy(world, player, pos, state, entity, tool);
+        if (!world.isClientSide() && !player.getAbilities().instabuild && secondaryFacing(state) != null) {
+            popResource(world, pos, new ItemStack(this));
         }
     }
 
     private static boolean sameSettings(BlockState a, BlockState b) {
-        return a.get(OPEN) == b.get(OPEN) && a.get(GLASS) == b.get(GLASS) && a.get(SILL_SIDE) == b.get(SILL_SIDE);
+        return a.getValue(OPEN) == b.getValue(OPEN) && a.getValue(GLASS) == b.getValue(GLASS) && a.getValue(SILL_SIDE) == b.getValue(SILL_SIDE);
     }
 
-    private static boolean sharesPlane(Direction plane, Direction offset, BlockState neighbour) {
-        return plane != null && plane.getAxis() != offset.getAxis() && occupies(neighbour, plane);
+    private static boolean sharesPlane(Direction plane, Direction move, BlockState neighbour) {
+        return plane != null && plane.getAxis() != move.getAxis() && occupies(neighbour, plane);
     }
 
-    private boolean joined(BlockState state, Direction offset, BlockState neighbour) {
-        return neighbour.isOf(this) && (sharesPlane(state.get(FACING), offset, neighbour)
-                || sharesPlane(secondaryFacing(state), offset, neighbour));
+    private boolean joined(BlockState state, Direction move, BlockState neighbour) {
+        return neighbour.is(this) && (sharesPlane(state.getValue(FACING), move, neighbour)
+                || sharesPlane(secondaryFacing(state), move, neighbour));
     }
 
-    @Override public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    @Override public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         BlockState state = ClusterRecalcSafety.getBlockState(world, seed);
-        return state.isOf(this) ? sync(world, seed, state) : ClusterRecalcResult.none();
+        return state.is(this) ? sync(world, seed, state) : ClusterRecalcResult.none();
     }
 
-    private ClusterRecalcResult sync(World world, BlockPos seed, BlockState settings) {
+    private ClusterRecalcResult sync(Level world, BlockPos seed, BlockState properties) {
         Set<BlockPos> component = new HashSet<>();
         ArrayDeque<BlockPos> todo = new ArrayDeque<>();
-        BlockPos anchor = seed.toImmutable();
+        BlockPos anchor = seed.immutable();
         component.add(anchor);
         todo.add(anchor);
         ClusterRecalcSafety.claim(anchor);
@@ -321,8 +320,8 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
             BlockPos pos = todo.remove();
             BlockState state = world.getBlockState(pos);
             for (Direction d : SIDES) {
-                if (d.getAxis() == state.get(FACING).getAxis() && secondaryFacing(state) == null) continue;
-                BlockPos next = pos.offset(d);
+                if (d.getAxis() == state.getValue(FACING).getAxis() && secondaryFacing(state) == null) continue;
+                BlockPos next = pos.relative(d);
                 if (component.contains(next)) continue;
                 BlockState neighbour = ClusterRecalcSafety.isActive()
                         ? ClusterRecalcSafety.getBlockState(world, next) : read(world, next);
@@ -338,10 +337,10 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
         try {
             for (BlockPos pos : component) {
                 BlockState before = world.getBlockState(pos);
-                if (!before.isOf(this) || sameSettings(before, settings)) continue;
-                BlockState after = before.with(OPEN, settings.get(OPEN)).with(GLASS, settings.get(GLASS))
-                        .with(SILL_SIDE, settings.get(SILL_SIDE));
-                world.setBlockState(pos, after, ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                if (!before.is(this) || sameSettings(before, properties)) continue;
+                BlockState after = before.setValue(OPEN, properties.getValue(OPEN)).setValue(GLASS, properties.getValue(GLASS))
+                        .setValue(SILL_SIDE, properties.getValue(SILL_SIDE));
+                world.setBlock(pos, after, ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
             }
         } finally {
             SYNCING.remove();
@@ -353,17 +352,17 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
     // material, with no shape unions or allocation in movement or raycasts.
     private enum Shape {
         FRAME(box(0, 0, 0, 16, 16, 4)),
-        TURN_LEFT(VoxelShapes.union(FRAME.north(), box(0, 0, 0, 4, 16, 16))),
-        TURN_RIGHT(VoxelShapes.union(FRAME.north(), box(12, 0, 0, 16, 16, 16))),
-        HEAD_LH(VoxelShapes.union(FRAME.north(), box(13, 0, 4, 16, 1.52, 16))),
-        HEAD_RH(VoxelShapes.union(FRAME.north(), box(0, 0, 4, 3, 1.52, 16))),
+        TURN_LEFT(Shapes.or(FRAME.north(), box(0, 0, 0, 4, 16, 16))),
+        TURN_RIGHT(Shapes.or(FRAME.north(), box(12, 0, 0, 16, 16, 16))),
+        HEAD_LH(Shapes.or(FRAME.north(), box(13, 0, 4, 16, 1.52, 16))),
+        HEAD_RH(Shapes.or(FRAME.north(), box(0, 0, 4, 3, 1.52, 16))),
         LEAF_LH(box(13, 0, 0, 16, 16, 16)),
         LEAF_RH(box(0, 0, 0, 3, 16, 16)),
-        SINGLE_LH(VoxelShapes.union(LEAF_LH.north(), box(0, 0, 0, 1.5, 16, 4))),
-        SINGLE_RH(VoxelShapes.union(LEAF_RH.north(), box(14.5, 0, 0, 16, 16, 4))),
+        SINGLE_LH(Shapes.or(LEAF_LH.north(), box(0, 0, 0, 1.5, 16, 4))),
+        SINGLE_RH(Shapes.or(LEAF_RH.north(), box(14.5, 0, 0, 16, 16, 4))),
         POST_LEFT(box(0, 0, 0, 4, 16, 4)),
         POST_RIGHT(box(12, 0, 0, 16, 16, 4)),
-        EMPTY(VoxelShapes.empty());
+        EMPTY(Shapes.empty());
 
         private final VoxelShape[] rotations = new VoxelShape[4];
         private final VoxelShape[] withSill = new VoxelShape[4];
@@ -379,9 +378,9 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
             for (Shape shape : values()) {
                 int corner = shape == TURN_LEFT || shape == POST_LEFT ? 3
                         : shape == TURN_RIGHT || shape == POST_RIGHT ? 1 : 0;
-                shape.withSill[0] = VoxelShapes.union(shape.north(), sill(corner, 0, 4, 0, 1.5));
-                shape.outward[0] = VoxelShapes.union(shape.withSill[0], sill(corner, -2.25, 0, -.875, .75));
-                shape.inward[0] = VoxelShapes.union(shape.withSill[0], sill(corner, 4, 6.25, -.875, .75));
+                shape.withSill[0] = Shapes.or(shape.north(), sill(corner, 0, 4, 0, 1.5));
+                shape.outward[0] = Shapes.or(shape.withSill[0], sill(corner, -2.25, 0, -.875, .75));
+                shape.inward[0] = Shapes.or(shape.withSill[0], sill(corner, 4, 6.25, -.875, .75));
                 for (int i = 1; i < 4; i++) {
                     shape.withSill[i] = turn(shape.withSill[i - 1]);
                     shape.outward[i] = turn(shape.outward[i - 1]);
@@ -397,22 +396,22 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
             if (corner == 0) return primary;
             VoxelShape secondary = primary;
             for (int i = 0; i < corner; i++) secondary = turn(secondary);
-            return VoxelShapes.union(primary, secondary);
+            return Shapes.or(primary, secondary);
         }
 
         private static VoxelShape box(double x0, double y0, double z0, double x1, double y1, double z1) {
-            return Block.createCuboidShape(x0, y0, z0, x1, y1, z1);
+            return Block.box(x0, y0, z0, x1, y1, z1);
         }
 
         private static VoxelShape turn(VoxelShape shape) {
-            VoxelShape[] result = {VoxelShapes.empty()};
-            shape.forEachBox((x0, y0, z0, x1, y1, z1) -> result[0] = VoxelShapes.union(result[0],
-                    VoxelShapes.cuboid(1 - z1, y0, x0, 1 - z0, y1, x1)));
+            VoxelShape[] result = {Shapes.empty()};
+            shape.forAllBoxes((x0, y0, z0, x1, y1, z1) -> result[0] = Shapes.or(result[0],
+                    Shapes.create(1 - z1, y0, x0, 1 - z0, y1, x1)));
             return result[0];
         }
 
         static Shape frame(BlockState state) {
-            return switch (state.get(JOIN)) {
+            return switch (state.getValue(JOIN)) {
                 case CORNER_LEFT -> TURN_LEFT;
                 case CORNER_RIGHT -> TURN_RIGHT;
                 default -> FRAME;
@@ -420,13 +419,13 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
         }
 
         static Shape select(BlockState state, Layout row) {
-            if (!state.get(OPEN)) return frame(state);
+            if (!state.getValue(OPEN)) return frame(state);
             if (row.top()) return switch (row.topRail()) {
                 case LH -> HEAD_LH;
                 case RH -> HEAD_RH;
                 case NONE -> frame(state);
             };
-            return switch (state.get(JOIN)) {
+            return switch (state.getValue(JOIN)) {
                 case CORNER_LEFT -> POST_LEFT;
                 case CORNER_RIGHT -> POST_RIGHT;
                 default -> switch (row.wing()) {
@@ -439,29 +438,29 @@ public final class WindowGothicBlock extends Block implements ClusterRebuildable
     }
 
     private static int rotation(BlockState state) {
-        return (state.get(FACING).getHorizontal() + 2) & 3;
+        return (state.getValue(FACING).get2DDataValue() + 2) & 3;
     }
 
-    @Override public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        if (!state.get(OPEN)) return Shape.frame(state).rotations[rotation(state)];
+    @Override public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        if (!state.getValue(OPEN)) return Shape.frame(state).rotations[rotation(state)];
         Layout row = layout(state, world, pos);
         Shape shape = Shape.select(state, row);
-        return (row.bottom() && state.get(SILL_SIDE) != SillSide.NONE ? shape.withSill : shape.rotations)[rotation(state)];
+        return (row.bottom() && state.getValue(SILL_SIDE) != SillSide.NONE ? shape.withSill : shape.rotations)[rotation(state)];
     }
 
-    @Override public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    @Override public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         Layout row = layout(state, world, pos);
         Shape shape = Shape.select(state, row);
         int index = rotation(state);
-        if (row.bottom() && state.get(SILL_SIDE) != SillSide.NONE) {
-            return (state.get(SILL_SIDE) == SillSide.INWARD ? shape.inward : shape.outward)[index];
+        if (row.bottom() && state.getValue(SILL_SIDE) != SillSide.NONE) {
+            return (state.getValue(SILL_SIDE) == SillSide.INWARD ? shape.inward : shape.outward)[index];
         }
         // Even with no glass or collision, the run can still be closed from its centre.
         return (shape == Shape.EMPTY ? Shape.FRAME : shape).rotations[index];
     }
 
-    @Override public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+    @Override public VoxelShape getOcclusionShape(BlockState state) {
         // Vanilla may cache culling by state alone. An open centre can be empty.
-        return state.get(OPEN) ? VoxelShapes.empty() : Shape.frame(state).rotations[rotation(state)];
+        return state.getValue(OPEN) ? Shapes.empty() : Shape.frame(state).rotations[rotation(state)];
     }
 }

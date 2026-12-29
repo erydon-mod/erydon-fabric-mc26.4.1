@@ -10,42 +10,16 @@ import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockType;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /** Real WorldEdit states, without querying its platform or generating Minecraft registries. */
 public final class WorldEditStateFixtures {
-    private static final Constructor<BlockState> CONSTRUCTOR;
-    private static final Method SET_STATE;
-    private static final Method POPULATE;
-    private static final Field STATES;
-
-    static {
-        try {
-            CONSTRUCTOR = BlockState.class.getDeclaredConstructor(BlockType.class);
-            SET_STATE = BlockState.class.getDeclaredMethod("setState", Property.class, Object.class);
-            POPULATE = BlockState.class.getDeclaredMethod("populate", Map.class);
-            STATES = BlockState.class.getDeclaredField("states");
-            CONSTRUCTOR.setAccessible(true);
-            SET_STATE.setAccessible(true);
-            POPULATE.setAccessible(true);
-            STATES.setAccessible(true);
-        } catch (ReflectiveOperationException failure) {
-            throw new ExceptionInInitializerError(failure);
-        }
-    }
-
     public record Fixture(BlockType type, List<Property<?>> properties,
                           ImmutableMap<Map<Property<?>, Object>, BlockState> states) { }
 
-    public static List<Fixture> representative() throws ReflectiveOperationException {
+    public static List<Fixture> representative() {
         return List.of(
                 create("minecraft:compact_probe_stairs", List.of(
                         new EnumProperty("facing", List.of("north", "south", "west", "east")),
@@ -59,41 +33,29 @@ public final class WorldEditStateFixtures {
                         new BooleanProperty("waterlogged", List.of(false, true)))));
     }
 
-    public static Fixture create(String id, List<Property<?>> properties) throws ReflectiveOperationException {
-        BlockType type = new BlockType(id);
+    public static Fixture create(String id, List<Property<?>> properties) {
+        var byName = properties.stream().collect(ImmutableMap.toImmutableMap(Property::name, p -> p));
+        // Keep the platform out of this fixture, but let WorldEdit construct and index every state.
+        BlockType type = new BlockType(id) {
+            @Override
+            public Map<String, ? extends Property<?>> getPropertyMap() { return byName; }
+        };
         ImmutableMap.Builder<Map<Property<?>, Object>, BlockState> states = ImmutableMap.builder();
-        addStates(type, properties, 0, new LinkedHashMap<>(), states);
-        return new Fixture(type, properties, states.build());
-    }
-
-    private static void addStates(BlockType type, List<Property<?>> properties, int property,
-                                  Map<Property<?>, Object> values,
-                                  ImmutableMap.Builder<Map<Property<?>, Object>, BlockState> states)
-            throws ReflectiveOperationException {
-        if (property == properties.size()) {
-            BlockState state = CONSTRUCTOR.newInstance(type);
-            for (var entry : values.entrySet()) {
-                SET_STATE.invoke(state, entry.getKey(), entry.getValue());
-            }
-            Map<Property<?>, Object> sorted = new TreeMap<>(Comparator.comparing(Property::getName));
-            sorted.putAll(values);
-            states.put(ImmutableMap.copyOf(sorted), state);
-            return;
-        }
-        Property<?> key = properties.get(property);
-        for (Object value : key.getValues()) {
-            values.put(key, value);
-            addStates(type, properties, property + 1, values, states);
-        }
+        for (BlockState state : type.getAllStates()) states.put(state.getStates(), state);
+        return new Fixture(type, properties, states.buildOrThrow());
     }
 
     /** The original 7.3.8 populate algorithm, including its identity-based current-value exclusion. */
     public static Table<Property<?>, Object, BlockState> original(
             Map<Map<Property<?>, Object>, BlockState> states, BlockState current) {
+        return original(states, current.getStates());
+    }
+
+    public static Table<Property<?>, Object, BlockState> original(
+            Map<Map<Property<?>, Object>, BlockState> states, Map<Property<?>, Object> currentValues) {
         ImmutableTable.Builder<Property<?>, Object, BlockState> result = ImmutableTable.builder();
-        Map<Property<?>, Object> currentValues = current.getStates();
         for (var entry : currentValues.entrySet()) {
-            for (Object value : entry.getKey().getValues()) {
+            for (Object value : entry.getKey().values()) {
                 if (value != entry.getValue()) {
                     ImmutableMap.Builder<Property<?>, Object> changed = ImmutableMap.builder();
                     for (var existing : currentValues.entrySet()) {
@@ -108,27 +70,6 @@ public final class WorldEditStateFixtures {
             }
         }
         return result.build();
-    }
-
-    public static void populate(BlockState state, Map<Map<Property<?>, Object>, BlockState> states)
-            throws ReflectiveOperationException {
-        POPULATE.invoke(state, states);
-    }
-
-    @SuppressWarnings("unchecked")
-    public static Table<Property<?>, Object, BlockState> table(BlockState state)
-            throws ReflectiveOperationException {
-        return (Table<Property<?>, Object, BlockState>) STATES.get(state);
-    }
-
-    public static void attach(BlockState state, Table<Property<?>, Object, BlockState> table)
-            throws ReflectiveOperationException {
-        STATES.set(state, table);
-    }
-
-    public static void setState(BlockState state, Property<?> property, Object value)
-            throws ReflectiveOperationException {
-        SET_STATE.invoke(state, property, value);
     }
 
     public static Map<Map<Property<?>, Object>, BlockState> sparse(Fixture fixture) {

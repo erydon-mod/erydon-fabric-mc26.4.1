@@ -16,16 +16,14 @@ import me.shedaniel.rei.impl.client.search.argument.CompoundArgument;
 import me.shedaniel.rei.impl.client.search.argument.type.TextArgumentType;
 import me.shedaniel.rei.impl.client.search.argument.type.TooltipArgumentType;
 import me.shedaniel.rei.impl.client.search.method.DefaultInputMethod;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.GameOptions;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.tag.TagKey;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.TagKey;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
@@ -42,7 +40,7 @@ public final class ReiFullBlockSearchLaunchChecks {
     private ReiFullBlockSearchLaunchChecks() { }
 
     public static void run() throws Exception {
-        Field singleton = field(MinecraftClient.class, "instance");
+        Field singleton = field(Minecraft.class, "instance");
         Field plugins = field(ClientInternals.class, "clientPluginManager");
         Field helpers = field(ClientInternals.class, "clientHelper");
         Object previousClient = singleton.get(null), previousPlugins = plugins.get(null), previousHelper = helpers.get(null);
@@ -69,10 +67,10 @@ public final class ReiFullBlockSearchLaunchChecks {
                 require(method.equals("getModFromModId"), "Unexpected client helper operation " + method);
                 return args[0];
             }), "clientHelper");
-            MinecraftClient client = allocate(MinecraftClient.class);
-            GameOptions options = allocate(GameOptions.class);
-            options.language = "en_us";
-            field(MinecraftClient.class, "options").set(client, options);
+            Minecraft client = allocate(Minecraft.class);
+            Options options = allocate(Options.class);
+            options.languageCode = "en_us";
+            field(Minecraft.class, "options").set(client, options);
             singleton.set(null, client);
             languageCache.set("en_us");
             Argument.cache = new ArgumentCache();
@@ -95,8 +93,7 @@ public final class ReiFullBlockSearchLaunchChecks {
             for (var name : names.entrySet()) {
                 if (!name.getKey().startsWith("block.erydon.")) continue;
                 String path = name.getKey().substring("block.erydon.".length());
-                Identifier id = Identifier.of("erydon", path);
-                if (!Registries.ITEM.containsId(id)) Registry.register(Registries.ITEM, id, new Item(new Item.Settings()));
+                Identifier id = Identifier.fromNamespaceAndPath("erydon", path);
                 // A representative third-party tooltip contains an incidental shape word.
                 // Its native REI branch must still match, while a plain block query stays strict.
                 EntryStack<?> entry = entry(id, name.getValue().getAsString(), "Connects beside a full block; supports full blocks.");
@@ -118,8 +115,8 @@ public final class ReiFullBlockSearchLaunchChecks {
             }
             require(checked > 9000 && full == 440 + 54 && inlays > 0 && nativeFalsePositives == checked - full,
                     "Incomplete actual REI category catalogue coverage");
-            EntryStack<?> slab = entry(Identifier.of("erydon", "glacium_slab"), "Glacium Slab", "A full block supports this slab; blockade.");
-            EntryStack<?> stairs = entry(Identifier.of("erydon", "glacium_stairs"), "Glacium Stairs", "A full block supports these stairs; blockade.");
+            EntryStack<?> slab = entry(Identifier.fromNamespaceAndPath("erydon", "glacium_slab"), "Glacium Slab", "A full block supports this slab; blockade.");
+            EntryStack<?> stairs = entry(Identifier.fromNamespaceAndPath("erydon", "glacium_stairs"), "Glacium Stairs", "A full block supports these stairs; blockade.");
             long slabHash = hash++, stairsHash = hash++;
             require(!matches(slab, slabHash, queries.get("block")) && matches(slab, slabHash, queries.get("#block")),
                     "Native tooltip false-positive control did not demonstrate the repaired distinction");
@@ -131,8 +128,7 @@ public final class ReiFullBlockSearchLaunchChecks {
             require(matches(slab, slabHash, queries.get("$block")), "Explicit tag query was filtered");
             require(matches(slab, slabHash, queries.get("@erydon")), "Explicit namespace query was filtered");
             require(matches(slab, slabHash, queries.get("r/.*Slab.*/")), "Explicit regex query was filtered");
-            Identifier foreignId = Identifier.of("rei_search_fixture", "decorative_block_stairs");
-            if (!Registries.ITEM.containsId(foreignId)) Registry.register(Registries.ITEM, foreignId, new Item(new Item.Settings()));
+            Identifier foreignId = Identifier.fromNamespaceAndPath("rei_search_fixture", "decorative_block_stairs");
             EntryStack<?> foreign = entry(foreignId, "Foreign Block Stairs", "Foreign full block instructions");
             require(matches(foreign, hash++, queries.get("block")), "Another namespace's native block search changed");
             require(!matches(foreign, hash++, queries.get("slab")), "Another namespace's negative native result changed");
@@ -154,10 +150,10 @@ public final class ReiFullBlockSearchLaunchChecks {
     }
 
     private static EntryStack<?> entry(Identifier id, String name, String extraTooltip) {
-        ItemStack stack = Registries.ITEM.get(id).getDefaultStack();
+        ItemStack stack = BuiltInRegistries.ITEM.getValue(id).getDefaultInstance();
         Tooltip.Entry line = proxy(Tooltip.Entry.class, (method, args) -> switch (method) {
             case "isText" -> true;
-            case "getAsText" -> Text.literal(name + "\n" + extraTooltip);
+            case "getAsText" -> Component.literal(name + "\n" + extraTooltip);
             default -> throw new AssertionError("Unexpected tooltip entry call " + method);
         });
         Tooltip tooltip = proxy(Tooltip.class, (method, args) -> {
@@ -166,11 +162,11 @@ public final class ReiFullBlockSearchLaunchChecks {
         });
         return proxy(EntryStack.class, (method, args) -> switch (method) {
             case "getValue" -> stack;
-            case "asFormattedText" -> Text.literal(name);
+            case "asFormattedText" -> Component.literal(name);
             case "getIdentifier" -> id;
             case "getContainingNamespace" -> id.getNamespace();
             case "getTooltip" -> tooltip;
-            case "getTagsFor" -> Stream.of(TagKey.of(RegistryKeys.ITEM, Identifier.of("rei_search_fixture", "block_shapes")));
+            case "getTagsFor" -> Stream.of(TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("rei_search_fixture", "block_shapes")));
             default -> throw new AssertionError("Unexpected entry call " + method);
         });
     }

@@ -2,9 +2,10 @@ package com.oliver.erydon.block;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -32,15 +33,17 @@ final class CopingHorizontalShape {
         if((legacy&CopingConnections.NORTH)!=0) lowZ+=Math.min(0,design.thickness()*Math.tan(Math.atan(joins.northGradient())/2));
         if((legacy&CopingConnections.SOUTH)!=0) highZ+=Math.max(0,design.thickness()*Math.tan(Math.atan(joins.southGradient())/2));
         if(joins.horizontal().isEmpty() && joins.hasCrossPitch())
-            return raster(rectangle(lowX,highX,lowZ,highZ),pose,design.thickness()).simplify();
+            return raster(rectangle(lowX,highX,lowZ,highZ),pose,design.thickness()).optimize();
         List<Double> xs=coordinates(lowX,highX,.5-halfRun,.5,.5+halfRun);
         List<Double> zs=coordinates(lowZ,highZ,.5-halfWidth,.5,.5+halfWidth);
-        VoxelShape result=VoxelShapes.empty();
+        // Shapes.or optimizes the entire grid on every call. Merge each row and
+        // bevel directly, then compact the completed outline once before caching.
+        VoxelShape result=Shapes.empty();
         for(int xi=1;xi<xs.size();xi++) for(int zi=1;zi<zs.size();zi++) {
             List<Point> polygon=new ArrayList<>();
             for(Point original:List.of(new Point(xs.get(xi-1),zs.get(zi-1)),new Point(xs.get(xi),zs.get(zi-1)),
                     new Point(xs.get(xi),zs.get(zi)),new Point(xs.get(xi-1),zs.get(zi)))) {
-                var point=CopingConnections.expand(original.x,original.z,joins.horizontal());
+                var point=CopingConnections.inflate(original.x,original.z,joins.horizontal());
                 polygon.add(new Point(point.x(),point.z()));
             }
             List<List<Point>> pieces=new ArrayList<>(); pieces.add(polygon);
@@ -51,7 +54,7 @@ final class CopingHorizontalShape {
             for(List<Point> piece:pieces) {
                 for(var end:joins.horizontal()) piece=clip(piece,p -> end.distance(p.x,p.z,0),0,end.sign()<0);
                 if(piece.size()<3) continue;
-                result=VoxelShapes.union(result,raster(piece,pose,design.thickness()));
+                result=Shapes.joinUnoptimized(result,raster(piece,pose,design.thickness()),BooleanOp.OR);
             }
         }
         // Body cuts use proportional core widths. Named bevels instead use the
@@ -77,7 +80,7 @@ final class CopingHorizontalShape {
                 for(var end:joins.horizontal()) split(pieces,p -> end.run(p.x,p.z),0);
                 for(List<Point> piece:pieces) {
                     List<Point> expanded=piece.stream().map(p -> {
-                        var point=CopingConnections.expand(p.x,p.z,joins.horizontal()); return new Point(point.x(),point.z());
+                        var point=CopingConnections.inflate(p.x,p.z,joins.horizontal()); return new Point(point.x(),point.z());
                     }).toList();
                     List<List<Point>> clipped=new ArrayList<>(); clipped.add(expanded);
                     for(var end:joins.horizontal()) if(CopingConnections.bevelBranch(edge,end)==0) {
@@ -86,12 +89,12 @@ final class CopingHorizontalShape {
                     }
                     for(List<Point> retained:clipped) {
                         for(var end:joins.horizontal()) retained=clip(retained,p -> end.distance(p.x,p.z,CopingConnections.bevelBranch(edge,end)),0,end.sign()<0);
-                        if(retained.size()>=3) result=VoxelShapes.union(result,raster(retained,pose,design.thickness()));
+                        if(retained.size()>=3) result=Shapes.joinUnoptimized(result,raster(retained,pose,design.thickness()),BooleanOp.OR);
                     }
                 }
             }
         }
-        return result.simplify();
+        return result.optimize();
     }
     private static List<Point> rectangle(double lowX,double highX,double lowZ,double highZ) {
         return List.of(new Point(lowX,lowZ),new Point(highX,lowZ),new Point(highX,highZ),new Point(lowX,highZ));
@@ -101,12 +104,12 @@ final class CopingHorizontalShape {
         List<Point> polygon=nativePolygon.stream().map(p -> new Point(pose.centreX()+(p.x-.5)*cosine-(p.z-.5)*sine,
                 pose.centreZ()+(p.x-.5)*sine+(p.z-.5)*cosine)).toList();
         double minZ=polygon.stream().mapToDouble(Point::z).min().orElseThrow(),maxZ=polygon.stream().mapToDouble(Point::z).max().orElseThrow();
-        int first=(int)Math.floor(minZ*32),last=(int)Math.ceil(maxZ*32); VoxelShape result=VoxelShapes.empty();
+        int first=(int)Math.floor(minZ*32),last=(int)Math.ceil(maxZ*32); VoxelShape result=Shapes.empty();
         for(int row=first;row<last;row++) {
             List<Point> strip=clip(clip(polygon,row/32.0,true),(row+1)/32.0,false);
             if(strip.size()<3) continue;
             double low=strip.stream().mapToDouble(Point::x).min().orElseThrow(),high=strip.stream().mapToDouble(Point::x).max().orElseThrow();
-            if(high-low>.000001) result=VoxelShapes.union(result,VoxelShapes.cuboid(low,0,row/32.0,high,thickness,(row+1)/32.0));
+            if(high-low>.000001) result=Shapes.joinUnoptimized(result,Shapes.create(low,0,row/32.0,high,thickness,(row+1)/32.0),BooleanOp.OR);
         }
         return result;
     }

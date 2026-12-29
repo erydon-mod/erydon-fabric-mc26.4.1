@@ -7,14 +7,15 @@ import org.objectweb.asm.tree.LdcInsnNode;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CornicePartVertexContractTest {
-    @Test void optionalShadowRequiresTheActualInstanceHolderField() throws Exception {
+    @Test void currentPerVertexContextExcludesLegacyInstanceHolder() throws Exception {
         var encoder = InlaySubstrateVertexFormat.read(InlaySubstrateVertexFormat.ENCODER);
-        assertTrue(InlaySubstrateVertexFormat.matchesEncoder(encoder));
-        assertTrue(encoder.fields.removeIf(field -> field.name.equals("contextHolder")));
+        assertTrue(encoder.methods.stream().anyMatch(method -> method.name.equals("packBlockId")
+                && method.desc.endsWith("/ChunkVertexExtension;)I")));
+        assertFalse(encoder.fields.stream().anyMatch(field -> field.name.equals("contextHolder")));
         assertFalse(InlaySubstrateVertexFormat.matchesEncoder(encoder),
                 "A matching write method must not enable a mixin whose mandatory shadow field is missing");
-        encoder = InlaySubstrateVertexFormat.read(InlaySubstrateVertexFormat.ENCODER);
-        encoder.fields.stream().filter(field -> field.name.equals("contextHolder")).findFirst().orElseThrow().desc = "Ljava/lang/Object;";
+        encoder.fields.add(new org.objectweb.asm.tree.FieldNode(Opcodes.ACC_PRIVATE,
+                "contextHolder", "Ljava/lang/Object;", null, null));
         assertFalse(InlaySubstrateVertexFormat.matchesEncoder(encoder), "A changed shadow descriptor must disable the optional hook");
     }
 
@@ -59,22 +60,28 @@ class CornicePartVertexContractTest {
         };
         Class<?> earlyGuard = Class.forName(helper, true, isolated);
         assertNotSame(InlaySubstrateVertexFormat.class, earlyGuard);
-        assertEquals(Boolean.TRUE, earlyGuard.getMethod("supported").invoke(null),
-                "The exact live renderer contract should be checkable with Minecraft and renderer classes unavailable");
+        assertEquals(Boolean.FALSE, earlyGuard.getMethod("supported").invoke(null),
+                "The guard must reject the new layout without loading Minecraft or renderer types");
     }
 
     @Test void partLuminanceWritesRequireTheExactPinnedByteOffset() throws Exception {
         var encoder = InlaySubstrateVertexFormat.read(InlaySubstrateVertexFormat.ENCODER);
-        assertTrue(InlaySubstrateVertexFormat.matchesEncoder(encoder));
+        assertFalse(InlaySubstrateVertexFormat.matchesEncoder(encoder));
         int changed = 0;
+        int emissionReads = 0;
         for (var method : encoder.methods) if (method.name.equals("write")) {
             for (var instruction : method.instructions) {
+                if (instruction instanceof org.objectweb.asm.tree.MethodInsnNode call
+                        && call.owner.endsWith("/ChunkVertexExtension") && call.name.equals("getBlockEmission")) {
+                    emissionReads++;
+                }
                 if (instruction instanceof LdcInsnNode value && Long.valueOf(3).equals(value.cst)) {
                     value.cst = 2L;
                     changed++;
                 }
             }
         }
+        assertEquals(1, emissionReads);
         assertEquals(1, changed);
         assertFalse(InlaySubstrateVertexFormat.matchesEncoder(encoder),
                 "An encoder with a moved luminance byte must disable shared-cell part transport");

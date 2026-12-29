@@ -1,9 +1,9 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
 
 /** Finite horizontal fits, measured from the rendered vertical-slope footprints. */
 public enum CopingHorizontalFit {
@@ -37,23 +37,23 @@ public enum CopingHorizontalFit {
     }
 
     /** A shallow fit is chosen only from an actual opposite, parallel wall edge. */
-    static CopingBlock.Support support(BlockState source,BlockView world,BlockPos pos) {
+    static CopingBlock.Support support(BlockState source,BlockGetter world,BlockPos pos) {
         if(source.getBlock() instanceof SlopeVerticalBlock)
             return new CopingBlock.Support(CopingBlock.Surface.DIAGONAL,
-                    source.get(SlopeVerticalBlock.FACING).rotateYClockwise());
+                    source.getValue(SlopeVerticalBlock.FACING).getClockWise());
         boolean broad=source.getBlock() instanceof SlopeVerticalShallowBroadBlock;
         boolean narrow=source.getBlock() instanceof SlopeVerticalShallowNarrowBlock;
         if(!broad && !narrow) return null;
-        Direction facing=broad ? source.get(SlopeVerticalShallowBroadBlock.FACING) : source.get(SlopeVerticalShallowNarrowBlock.FACING);
-        boolean left=broad ? source.get(SlopeVerticalShallowBroadBlock.HAND)==SlopeVerticalShallowBroadBlock.Handedness.LEFT
-                : source.get(SlopeVerticalShallowNarrowBlock.HAND)==SlopeVerticalShallowNarrowBlock.Handedness.LEFT;
+        Direction facing=broad ? source.getValue(SlopeVerticalShallowBroadBlock.FACING) : source.getValue(SlopeVerticalShallowNarrowBlock.FACING);
+        boolean left=broad ? source.getValue(SlopeVerticalShallowBroadBlock.HAND)==SlopeVerticalShallowBroadBlock.Handedness.LEFT
+                : source.getValue(SlopeVerticalShallowNarrowBlock.HAND)==SlopeVerticalShallowNarrowBlock.Handedness.LEFT;
         double best=shallowWidth(source,world,pos);
         if(!Double.isFinite(best)) return null;
         boolean reciprocal=false;
         for(int edge=0;edge<2;edge++) {
             BlockPos partner=partnerPos(pos,facing,left,edge);
             BlockState other=world.getBlockState(partner);
-            if(shallow(other) && other.get(SlopeVerticalShallowBroadBlock.FACING)==facing.getOpposite()
+            if(shallow(other) && other.getValue(SlopeVerticalShallowBroadBlock.FACING)==facing.getOpposite()
                     && left(other)==left && Math.abs(shallowWidth(other,world,partner)-best)<.00001) reciprocal=true;
         }
         if(!reciprocal) return null;
@@ -62,7 +62,7 @@ public enum CopingHorizontalFit {
                     : (left ? CopingBlock.Surface.SHALLOW_BROAD_LEFT : CopingBlock.Surface.SHALLOW_BROAD_RIGHT)
                 : best<.75 ? (left ? CopingBlock.Surface.SHALLOW_NARROW_THIN_LEFT : CopingBlock.Surface.SHALLOW_NARROW_THIN_RIGHT)
                     : (left ? CopingBlock.Surface.SHALLOW_NARROW_LEFT : CopingBlock.Surface.SHALLOW_NARROW_RIGHT);
-        return new CopingBlock.Support(surface,facing.rotateYClockwise());
+        return new CopingBlock.Support(surface,facing.getClockWise());
     }
 
     private static boolean shallow(BlockState state) {
@@ -70,32 +70,32 @@ public enum CopingHorizontalFit {
     }
     private static boolean left(BlockState state) {
         return state.getBlock() instanceof SlopeVerticalShallowBroadBlock
-                ? state.get(SlopeVerticalShallowBroadBlock.HAND)==SlopeVerticalShallowBroadBlock.Handedness.LEFT
-                : state.get(SlopeVerticalShallowNarrowBlock.HAND)==SlopeVerticalShallowNarrowBlock.Handedness.LEFT;
+                ? state.getValue(SlopeVerticalShallowBroadBlock.HAND)==SlopeVerticalShallowBroadBlock.Handedness.LEFT
+                : state.getValue(SlopeVerticalShallowNarrowBlock.HAND)==SlopeVerticalShallowNarrowBlock.Handedness.LEFT;
     }
     private static BlockPos partnerPos(BlockPos pos,Direction facing,boolean left,int edge) {
         int x=edge==0 ? -1 : 0,z=edge==1 ? (left ? 1 : -1) : 0;
-        for(int turn=0;turn<quarter(facing.rotateYClockwise());turn++) { int next=-z; z=x; x=next; }
-        return pos.add(x,0,z);
+        for(int turn=0;turn<quarter(facing.getClockWise());turn++) { int next=-z; z=x; x=next; }
+        return pos.offset(x,0,z);
     }
-    private static double shallowWidth(BlockState source,BlockView world,BlockPos pos) {
+    private static double shallowWidth(BlockState source,BlockGetter world,BlockPos pos) {
         boolean broad=source.getBlock() instanceof SlopeVerticalShallowBroadBlock;
-        Direction facing=source.get(SlopeVerticalShallowBroadBlock.FACING);
+        Direction facing=source.getValue(SlopeVerticalShallowBroadBlock.FACING);
         boolean left=left(source);
         // Conflicting parallel rails have no unique automatic wall width.
         double best=Double.POSITIVE_INFINITY;
         for(int edge=0;edge<2;edge++) {
             int x=edge==0 ? -1 : 0, z=edge==1 ? (left ? 1 : -1) : 0;
-            for(int turn=0;turn<CopingHorizontalFit.quarter(facing.rotateYClockwise());turn++) {
+            for(int turn=0;turn<CopingHorizontalFit.quarter(facing.getClockWise());turn++) {
                 int next=-z; z=x; x=next;
             }
-            BlockState other=world.getBlockState(pos.add(x,0,z));
+            BlockState other=world.getBlockState(pos.offset(x,0,z));
             boolean otherBroad=other.getBlock() instanceof SlopeVerticalShallowBroadBlock;
             boolean otherNarrow=other.getBlock() instanceof SlopeVerticalShallowNarrowBlock;
             if(!otherBroad && !otherNarrow) continue;
-            Direction otherFacing=otherBroad ? other.get(SlopeVerticalShallowBroadBlock.FACING) : other.get(SlopeVerticalShallowNarrowBlock.FACING);
-            boolean otherLeft=otherBroad ? other.get(SlopeVerticalShallowBroadBlock.HAND)==SlopeVerticalShallowBroadBlock.Handedness.LEFT
-                    : other.get(SlopeVerticalShallowNarrowBlock.HAND)==SlopeVerticalShallowNarrowBlock.Handedness.LEFT;
+            Direction otherFacing=otherBroad ? other.getValue(SlopeVerticalShallowBroadBlock.FACING) : other.getValue(SlopeVerticalShallowNarrowBlock.FACING);
+            boolean otherLeft=otherBroad ? other.getValue(SlopeVerticalShallowBroadBlock.HAND)==SlopeVerticalShallowBroadBlock.Handedness.LEFT
+                    : other.getValue(SlopeVerticalShallowNarrowBlock.HAND)==SlopeVerticalShallowNarrowBlock.Handedness.LEFT;
             if(otherFacing!=facing.getOpposite() || otherLeft!=left) continue;
             // Canonical RIGHT half-planes: broad x+.5z<=1, narrow<=.5.
             double outer=broad ? 1 : .5;

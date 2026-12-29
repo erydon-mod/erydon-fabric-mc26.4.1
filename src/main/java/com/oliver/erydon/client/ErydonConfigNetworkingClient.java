@@ -6,8 +6,8 @@ import com.oliver.erydon.network.ErydonConfigNetworking;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /** Client-only facade used by the Mod Menu screens. */
 public final class ErydonConfigNetworkingClient {
@@ -43,7 +43,7 @@ public final class ErydonConfigNetworkingClient {
         ClientTickEvents.END_CLIENT_TICK.register(client -> expirePendingRequests());
     }
 
-    public static ErydonConfig.ServerSnapshot settings() {
+    public static ErydonConfig.ServerSnapshot properties() {
         return ErydonConfig.serverSettings();
     }
 
@@ -52,7 +52,7 @@ public final class ErydonConfigNetworkingClient {
     }
 
     public static boolean canEdit() {
-        return !isConnectedToServer()
+        return !isMultiplayerServer()
                 || (ErydonConfig.hasServerSettingsMirror() && ErydonConfig.canEditServerSettings());
     }
 
@@ -72,7 +72,7 @@ public final class ErydonConfigNetworkingClient {
             status = Status.WAITING_FOR_SERVER;
             ClientPlayNetworking.send(new ErydonConfigNetworking.Request(requestNonce));
             return requestNonce;
-        } else if (isConnectedToServer()) {
+        } else if (isMultiplayerServer()) {
             status = Status.SERVER_UNSUPPORTED;
         } else {
             status = Status.LOCAL;
@@ -86,7 +86,7 @@ public final class ErydonConfigNetworkingClient {
      * one complete snapshot for permission-checked server persistence.
      */
     public static boolean save(ErydonConfig.ServerSnapshot requested, int updateFields) {
-        if (!isConnectedToServer()) {
+        if (!isMultiplayerServer()) {
             boolean saved = ErydonConfig.replaceServerSettings(requested);
             status = saved ? Status.LOCAL_SAVED : Status.SAVE_FAILED;
             return saved;
@@ -159,12 +159,12 @@ public final class ErydonConfigNetworkingClient {
         }
     }
 
-    public static boolean isConnectedToServer() {
-        return MinecraftClient.getInstance().getNetworkHandler() != null;
+    public static boolean isMultiplayerServer() {
+        return Minecraft.getInstance().getConnection() != null;
     }
 
-    private static boolean canSend(CustomPayload.Id<?> packetId) {
-        return isConnectedToServer() && ClientPlayNetworking.canSend(packetId);
+    private static boolean canSend(CustomPacketPayload.Type<?> packetId) {
+        return isMultiplayerServer() && ClientPlayNetworking.canSend(packetId);
     }
 
     private static int nextRequestNonce() {

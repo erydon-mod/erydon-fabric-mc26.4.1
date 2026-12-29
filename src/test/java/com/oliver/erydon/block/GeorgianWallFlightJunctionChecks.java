@@ -1,13 +1,13 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,11 +22,11 @@ final class GeorgianWallFlightJunctionChecks {
     private enum Arm {
         NONE, FLAT, SHALLOW_UP, STEEP_UP, STEEP_DOWN, SHALLOW_DOWN;
         boolean graded() { return this != NONE && this != FLAT; }
-        boolean up() { return this == SHALLOW_UP || this == STEEP_UP; }
+        boolean above() { return this == SHALLOW_UP || this == STEEP_UP; }
         boolean shallow() { return this == SHALLOW_UP || this == SHALLOW_DOWN; }
     }
 
-    static int verify(ServerWorld world, DiagonalWallBlock wall, BiConsumer<Boolean, String> check) {
+    static int verify(ServerLevel world, DiagonalWallBlock wall, BiConsumer<Boolean, String> check) {
         int count = 0;
         // The full landing accepts 27/45-degree ascents and 45-degree descents. A half-height
         // landing on a bottom slab accepts shallow descents. Empty and flat sides can be combined.
@@ -37,13 +37,13 @@ final class GeorgianWallFlightJunctionChecks {
                 if (List.of(arms).stream().filter(Arm::graded).count() < 2) continue;
                 BlockPos hub = new BlockPos(8 + 10 * (count % 32), 9, 628 + 10 * (count / 32));
                 Map<BlockPos, BlockState> supports = new LinkedHashMap<>();
-                supports.put(hub, (options.contains(Arm.SHALLOW_DOWN) ? Blocks.SMOOTH_STONE_SLAB : Blocks.SMOOTH_STONE).getDefaultState());
+                supports.put(hub, (options.contains(Arm.SHALLOW_DOWN) ? Blocks.SMOOTH_STONE_SLAB : Blocks.SMOOTH_STONE).defaultBlockState());
                 for (int i = 0; i < 4; i++) addArm(supports, hub, SIDES.get(i), arms[i]);
                 GeorgianWallGallery.placeLayout(world, wall, supports, (count & 1) == 0);
                 verifyHub(world, hub, arms, check);
                     verifyNoDiagonalBridges(world, hub, arms, check);
                     if (north == Arm.STEEP_DOWN && east == Arm.STEEP_UP && south == Arm.SHALLOW_UP && west == Arm.FLAT) {
-                        BlockPos tip = hub.north(2).down(2);
+                        BlockPos tip = hub.north(2).below(2);
                         GeorgianWallObstructionChecks.recalc(world, wall, tip, supports.keySet(), check);
                         verifyHub(world, hub, arms, check);
                     }
@@ -52,29 +52,29 @@ final class GeorgianWallFlightJunctionChecks {
         }
         int corners = 0;
         for (Direction facing : SIDES) {
-            for (StairShape shape : List.of(StairShape.INNER_LEFT, StairShape.INNER_RIGHT, StairShape.OUTER_LEFT, StairShape.OUTER_RIGHT)) {
+            for (StairsShape shape : List.of(StairsShape.INNER_LEFT, StairsShape.INNER_RIGHT, StairsShape.OUTER_LEFT, StairsShape.OUTER_RIGHT)) {
                 for (boolean ascendTurn : List.of(false, true)) {
-                    Direction turn = shape == StairShape.INNER_LEFT || shape == StairShape.OUTER_LEFT
-                            ? facing.rotateYCounterclockwise() : facing.rotateYClockwise();
-                    boolean inner = shape == StairShape.INNER_LEFT || shape == StairShape.INNER_RIGHT;
-                    Direction up = ascendTurn ? turn : facing;
-                    Direction down = (ascendTurn ? facing : turn).getOpposite();
+                    Direction turn = shape == StairsShape.INNER_LEFT || shape == StairsShape.OUTER_LEFT
+                            ? facing.getCounterClockWise() : facing.getClockWise();
+                    boolean inner = shape == StairsShape.INNER_LEFT || shape == StairsShape.INNER_RIGHT;
+                    Direction above = ascendTurn ? turn : facing;
+                    Direction below = (ascendTurn ? facing : turn).getOpposite();
                     Direction supportSide = inner ? facing.getOpposite() : facing;
                     // A same-height shaping stair cannot share the preceding rail's own cell.
-                    if (supportSide == down) continue;
+                    if (supportSide == below) continue;
                     BlockPos hub = new BlockPos(8 + 12 * corners++, 9, 840);
                     var arms = new Arm[]{Arm.NONE, Arm.NONE, Arm.NONE, Arm.NONE};
-                    arms[SIDES.indexOf(up)] = Arm.STEEP_UP;
-                    arms[SIDES.indexOf(down)] = Arm.STEEP_DOWN;
-                    BlockPos shaper = hub.down().offset(supportSide);
+                    arms[SIDES.indexOf(above)] = Arm.STEEP_UP;
+                    arms[SIDES.indexOf(below)] = Arm.STEEP_DOWN;
+                    BlockPos shaper = hub.below().relative(supportSide);
                     world.removeBlock(shaper, false);
                     Map<BlockPos, BlockState> supports = new LinkedHashMap<>();
-                    supports.put(hub, Blocks.STONE_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, facing));
-                    addArm(supports, hub, up, Arm.STEEP_UP);
-                    addArm(supports, hub, down, Arm.STEEP_DOWN);
+                    supports.put(hub, Blocks.STONE_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, facing));
+                    addArm(supports, hub, above, Arm.STEEP_UP);
+                    addArm(supports, hub, below, Arm.STEEP_DOWN);
                     GeorgianWallGallery.placeLayout(world, wall, supports, false);
-                    world.setBlockState(shaper, Blocks.STONE_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, turn), Block.NOTIFY_ALL);
-                    check.accept(world.getBlockState(hub.down()).get(Properties.STAIR_SHAPE) == shape,
+                    world.setBlock(shaper, Blocks.STONE_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, turn), Block.UPDATE_ALL);
+                    check.accept(world.getBlockState(hub.below()).getValue(BlockStateProperties.STAIRS_SHAPE) == shape,
                             "two-flight support did not form " + shape + " at " + hub);
                     verifyHub(world, hub, arms, check);
                 }
@@ -83,9 +83,9 @@ final class GeorgianWallFlightJunctionChecks {
         // Two nearby bottom slabs at the next elevation do not by themselves establish which way a flight travels.
         BlockPos weak = new BlockPos(8, 9, 856);
         Map<BlockPos, BlockState> incomplete = new LinkedHashMap<>();
-        incomplete.put(weak, Blocks.SMOOTH_STONE.getDefaultState());
-        incomplete.put(weak.north().up(), Blocks.SMOOTH_STONE_SLAB.getDefaultState());
-        incomplete.put(weak.east().up(), Blocks.SMOOTH_STONE_SLAB.getDefaultState());
+        incomplete.put(weak, Blocks.SMOOTH_STONE.defaultBlockState());
+        incomplete.put(weak.north().above(), Blocks.SMOOTH_STONE_SLAB.defaultBlockState());
+        incomplete.put(weak.east().above(), Blocks.SMOOTH_STONE_SLAB.defaultBlockState());
         GeorgianWallGallery.placeLayout(world, wall, incomplete, false);
         check.accept(!resolve(world, world.getBlockState(weak), weak).isJunction(), "ambiguous slab clutter invented flights at " + weak);
         // Keep a real diagonal at the same stair section which also has the phantom diagonal neighbour.
@@ -93,15 +93,15 @@ final class GeorgianWallFlightJunctionChecks {
         for (Direction facing : SIDES) {
             for (Arm grade : List.of(Arm.STEEP_UP, Arm.STEEP_DOWN, Arm.SHALLOW_UP, Arm.SHALLOW_DOWN)) {
                 BlockPos hub = new BlockPos(8 + 12 * diagonals++, 9, 872);
-                Direction right = facing.rotateYClockwise();
+                Direction right = facing.getClockWise();
                 Map<BlockPos, BlockState> supports = new LinkedHashMap<>();
                 Block center = grade == Arm.SHALLOW_DOWN ? Blocks.SMOOTH_STONE_SLAB : Blocks.SMOOTH_STONE;
-                supports.put(hub, center.getDefaultState());
+                supports.put(hub, center.defaultBlockState());
                 addArm(supports, hub, facing, grade);
                 addArm(supports, hub, right, grade);
-                BlockPos first = hub.offset(facing).up(grade.up() ? 1 : -1);
-                BlockPos landing = first.offset(facing.getOpposite()).offset(right.getOpposite());
-                supports.put(landing, Blocks.SMOOTH_STONE.getDefaultState());
+                BlockPos first = hub.relative(facing).above(grade.above() ? 1 : -1);
+                BlockPos landing = first.relative(facing.getOpposite()).relative(right.getOpposite());
+                supports.put(landing, Blocks.SMOOTH_STONE.defaultBlockState());
                 GeorgianWallGallery.placeLayout(world, wall, supports, true);
                 Direction genuine = firstDiagonal(facing.getOpposite(), right.getOpposite());
                 diagonal(world, first, genuine, true, check);
@@ -115,26 +115,26 @@ final class GeorgianWallFlightJunctionChecks {
         return count + corners + 1 + diagonals;
     }
 
-    private static void verifyNoDiagonalBridges(ServerWorld world, BlockPos hub, Arm[] arms,
+    private static void verifyNoDiagonalBridges(ServerLevel world, BlockPos hub, Arm[] arms,
                                                 BiConsumer<Boolean, String> check) {
         for (int i = 0; i < 4; i++) {
             Direction first = SIDES.get(i);
-            Direction next = first.rotateYClockwise();
+            Direction next = first.getClockWise();
             Arm a = arms[i];
             Arm b = arms[(i + 1) % 4];
-            if (!a.graded() || !b.graded() || a.up() != b.up()) continue;
-            int dy = a.up() ? 1 : -1;
+            if (!a.graded() || !b.graded() || a.above() != b.above()) continue;
+            int dy = a.above() ? 1 : -1;
             Direction shortcut = firstDiagonal(first.getOpposite(), next);
-            diagonal(world, hub.offset(first).up(dy), shortcut, false, check);
-            diagonal(world, hub.offset(next).up(dy), shortcut.getOpposite(), false, check);
+            diagonal(world, hub.relative(first).above(dy), shortcut, false, check);
+            diagonal(world, hub.relative(next).above(dy), shortcut.getOpposite(), false, check);
         }
     }
 
     private static Direction firstDiagonal(Direction side, Direction other) {
-        return side.rotateYClockwise() == other ? side : other;
+        return side.getClockWise() == other ? side : other;
     }
 
-    private static void diagonal(ServerWorld world, BlockPos pos, Direction side, boolean expected,
+    private static void diagonal(ServerLevel world, BlockPos pos, Direction side, boolean expected,
                                  BiConsumer<Boolean, String> check) {
         BlockState state = world.getBlockState(pos);
         var property = switch (side) {
@@ -145,7 +145,7 @@ final class GeorgianWallFlightJunctionChecks {
             default -> throw new IllegalArgumentException("Expected horizontal diagonal");
         };
         Mode mode = resolve(world, state, pos);
-        boolean saved = state.get(property);
+        boolean saved = state.getValue(property);
         boolean rendered = mode.isSlope()
                 ? (GeorgianWallJunction.levelArms(world, pos, state, mode) & GeorgianWallJunction.diagonalBit(side)) != 0
                 : saved;
@@ -157,25 +157,25 @@ final class GeorgianWallFlightJunctionChecks {
     private static void addArm(Map<BlockPos, BlockState> supports, BlockPos center, Direction outward, Arm arm) {
         if (arm == Arm.NONE) return;
         if (arm == Arm.FLAT) {
-            supports.put(center.offset(outward), Blocks.SMOOTH_STONE.getDefaultState());
+            supports.put(center.relative(outward), Blocks.SMOOTH_STONE.defaultBlockState());
         } else {
             for (int step = 1; step <= 2; step++) {
                 int height = arm.shallow() ? 1 : step;
-                BlockPos pos = center.offset(outward, step).up(arm.up() ? height : -height);
+                BlockPos pos = center.relative(outward, step).above(arm.above() ? height : -height);
                 BlockState support;
                 if (arm.shallow()) {
-                    boolean halfHeight = arm.up() ? step == 1 : step == 2;
-                    support = (halfHeight ? Blocks.SMOOTH_STONE_SLAB : Blocks.SMOOTH_STONE).getDefaultState();
+                    boolean halfHeight = arm.above() ? step == 1 : step == 2;
+                    support = (halfHeight ? Blocks.SMOOTH_STONE_SLAB : Blocks.SMOOTH_STONE).defaultBlockState();
                 } else {
-                    Direction uphill = arm.up() ? outward : outward.getOpposite();
-                    support = Blocks.STONE_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, uphill);
+                    Direction uphill = arm.above() ? outward : outward.getOpposite();
+                    support = Blocks.STONE_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, uphill);
                 }
                 supports.put(pos, support);
             }
         }
     }
 
-    private static void verifyHub(ServerWorld world, BlockPos pos, Arm[] arms, BiConsumer<Boolean, String> check) {
+    private static void verifyHub(ServerLevel world, BlockPos pos, Arm[] arms, BiConsumer<Boolean, String> check) {
         BlockState state = world.getBlockState(pos);
         Mode hub = resolve(world, state, pos);
         int mask = GeorgianWallJunction.levelArms(world, pos, state, hub);
@@ -187,7 +187,7 @@ final class GeorgianWallFlightJunctionChecks {
             boolean graded = hub.isJunction() ? flight.isSlope() : normalRun;
             boolean connected = !expected.graded() ? !graded : graded
                     && flight.profile() == (expected.shallow() ? Profile.SHALLOW_27 : Profile.STEEP_45)
-                    && flight.uphill() == (expected.up() ? outward : outward.getOpposite());
+                    && flight.uphill() == (expected.above() ? outward : outward.getOpposite());
             check.accept(connected, "shared-cell " + outward + " expected " + expected + " at " + pos
                     + ", arms " + List.of(arms) + ", resolved " + hub);
             check.accept(((mask & GeorgianWallJunction.bit(outward)) != 0) == (expected == Arm.FLAT),

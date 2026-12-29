@@ -1,21 +1,22 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 import java.util.HashMap;
 import java.util.List;
@@ -28,8 +29,8 @@ public final class ShallowStairShapeLaunchProbe implements PreLaunchEntrypoint {
     @Override
     public void onPreLaunch() {
         try {
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             GlazingShallowSlopeLaunchChecks.run();
             verifySpiralCollisionShapes();
             SpiralStairCollisionLaunchChecks.run();
@@ -40,11 +41,11 @@ public final class ShallowStairShapeLaunchProbe implements PreLaunchEntrypoint {
                     bottom(Blocks.GLASS), top(Blocks.GLASS));
             var executor = Executors.newFixedThreadPool(12);
             try {
-                BlockState concurrentState = blocks.get(0).getDefaultState()
-                        .with(StairsBlock.SHAPE, StairShape.INNER_RIGHT).with(StairsBlock.FACING, Direction.EAST);
+                BlockState concurrentState = blocks.get(0).defaultBlockState()
+                        .setValue(StairBlock.SHAPE, StairsShape.INNER_RIGHT).setValue(StairBlock.FACING, Direction.EAST);
                 var calls = new java.util.ArrayList<java.util.concurrent.Callable<VoxelShape>>();
                 for (int i = 0; i < 120; i++) {
-                    calls.add(() -> blocks.get(0).getOutlineShape(concurrentState, null, BlockPos.ORIGIN, null));
+                    calls.add(() -> blocks.get(0).getShape(concurrentState, null, BlockPos.ZERO, null));
                 }
                 var results = executor.invokeAll(calls);
                 VoxelShape first = results.get(0).get(20, TimeUnit.SECONDS);
@@ -64,26 +65,26 @@ public final class ShallowStairShapeLaunchProbe implements PreLaunchEntrypoint {
                         && block.getClass() != ShallowStairsBottomBlock.class) {
                     throw new AssertionError("Unreviewed shallow-stair subclass: " + block.getClass());
                 }
-                for (Direction facing : Direction.Type.HORIZONTAL) {
-                    for (StairShape shape : StairShape.values()) {
+                for (Direction facing : Direction.Plane.HORIZONTAL) {
+                    for (StairsShape shape : StairsShape.values()) {
                         boolean upper = block instanceof ShallowStairsTopBlock;
                         VoxelShape expected = ShallowStairShapes.create(upper, facing, shape);
-                        for (BlockHalf half : BlockHalf.values()) {
+                        for (Half half : Half.values()) {
                             for (boolean waterlogged : new boolean[]{false, true}) {
-                                BlockState state = block.getDefaultState()
-                                        .with(StairsBlock.FACING, facing)
-                                        .with(StairsBlock.SHAPE, shape)
-                                        .with(StairsBlock.HALF, half)
-                                        .with(ShallowStairsBlockBase.WATERLOGGED, waterlogged);
-                                VoxelShape actual = state.getOutlineShape(null, BlockPos.ORIGIN, null);
-                                if (VoxelShapes.matchesAnywhere(expected, actual, BooleanBiFunction.NOT_SAME)
-                                        || actual != block.getCollisionShape(state, null, BlockPos.ORIGIN, null)) {
+                                BlockState state = block.defaultBlockState()
+                                        .setValue(StairBlock.FACING, facing)
+                                        .setValue(StairBlock.SHAPE, shape)
+                                        .setValue(StairBlock.HALF, half)
+                                        .setValue(ShallowStairsBlockBase.WATERLOGGED, waterlogged);
+                                VoxelShape actual = state.getShape(null, BlockPos.ZERO, null);
+                                if (Shapes.joinIsNotEmpty(expected, actual, BooleanOp.NOT_SAME)
+                                        || actual != block.getCollisionShape(state, null, BlockPos.ZERO, null)) {
                                     throw new AssertionError("Changed voxels: " + block.getClass() + " " + state);
                                 }
-                                if ((block.getFluidState(state).getFluid() == Fluids.WATER) != waterlogged) {
+                                if ((block.getFluidState(state).getType() == Fluids.WATER) != waterlogged) {
                                     throw new AssertionError("Changed waterlogging: " + block.getClass() + " " + state);
                                 }
-                                int slot = StairShapeSlots.index(upper, facing.getHorizontal(), shape.ordinal());
+                                int slot = StairShapeSlots.index(upper, facing.get2DDataValue(), shape.ordinal());
                                 VoxelShape prior = slots.putIfAbsent(slot, actual);
                                 if (prior != null && prior != actual) {
                                     throw new AssertionError("Shape reference was not shared for slot " + slot);
@@ -95,17 +96,17 @@ public final class ShallowStairShapeLaunchProbe implements PreLaunchEntrypoint {
                 }
             }
             if (slots.size() != StairShapeSlots.COUNT) throw new AssertionError("Incomplete shared slots");
-            BlockState bottomStraight = blocks.get(0).getDefaultState()
-                    .with(StairsBlock.SHAPE, StairShape.STRAIGHT);
-            if (blocks.get(0).getOutlineShape(bottomStraight, null, BlockPos.ORIGIN, null)
-                    .getMin(Direction.Axis.Y) >= 0) {
+            BlockState bottomStraight = blocks.get(0).defaultBlockState()
+                    .setValue(StairBlock.SHAPE, StairsShape.STRAIGHT);
+            if (blocks.get(0).getShape(bottomStraight, null, BlockPos.ZERO, null)
+                    .min(Direction.Axis.Y) >= 0) {
                 throw new AssertionError("Bottom stair lost negative-Y overhang");
             }
-            VoxelShape outerLeft = blocks.get(0).getOutlineShape(
-                    bottomStraight.with(StairsBlock.SHAPE, StairShape.OUTER_LEFT), null, BlockPos.ORIGIN, null);
-            VoxelShape outerRight = blocks.get(0).getOutlineShape(
-                    bottomStraight.with(StairsBlock.SHAPE, StairShape.OUTER_RIGHT), null, BlockPos.ORIGIN, null);
-            if (!VoxelShapes.matchesAnywhere(outerLeft, outerRight, BooleanBiFunction.NOT_SAME)) {
+            VoxelShape outerLeft = blocks.get(0).getShape(
+                    bottomStraight.setValue(StairBlock.SHAPE, StairsShape.OUTER_LEFT), null, BlockPos.ZERO, null);
+            VoxelShape outerRight = blocks.get(0).getShape(
+                    bottomStraight.setValue(StairBlock.SHAPE, StairsShape.OUTER_RIGHT), null, BlockPos.ZERO, null);
+            if (!Shapes.joinIsNotEmpty(outerLeft, outerRight, BooleanOp.NOT_SAME)) {
                 throw new AssertionError("Outer corners lost handedness");
             }
             System.out.println("ERYDON_SHALLOW_STAIRS_OK: blocks=" + blocks.size() + " states=" + cases
@@ -119,42 +120,42 @@ public final class ShallowStairShapeLaunchProbe implements PreLaunchEntrypoint {
     }
 
     private static ShallowStairsBlockBase bottom(Block base) {
-        return new ShallowStairsBottomBlock(base.getDefaultState(), AbstractBlock.Settings.copy(base));
+        return new ShallowStairsBottomBlock(base.defaultBlockState(), FixtureProperties.copy(base));
     }
 
     private static ShallowStairsBlockBase top(Block base) {
-        return new ShallowStairsTopBlock(base.getDefaultState(), AbstractBlock.Settings.copy(base));
+        return new ShallowStairsTopBlock(base.defaultBlockState(), FixtureProperties.copy(base));
     }
 
     private static void verifySpiralCollisionShapes() throws Exception {
-        var block = new StairsSpiralLargeBlock(AbstractBlock.Settings.copy(Blocks.STONE));
-        var otherMaterial = new StairsSpiralLargeBlock(AbstractBlock.Settings.copy(Blocks.OAK_PLANKS));
+        var block = new StairsSpiralLargeBlock(FixtureProperties.copy(Blocks.STONE));
+        var otherMaterial = new StairsSpiralLargeBlock(FixtureProperties.copy(Blocks.OAK_PLANKS));
         int cases = 0;
-        for (Direction facing : Direction.Type.HORIZONTAL) {
-            String suffix = facing.rotateYClockwise().name();
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            String suffix = facing.getClockWise().name();
             for (var part : StairsSpiralLargeBlock.Part.values()) {
                 for (boolean cap : new boolean[]{false, true}) {
-                    BlockState state = block.getDefaultState().with(StairsSpiralLargeBlock.FACING, facing)
-                            .with(StairsSpiralLargeBlock.PART, part).with(StairsSpiralLargeBlock.CAP, cap);
+                    BlockState state = block.defaultBlockState().setValue(StairsSpiralLargeBlock.FACING, facing)
+                            .setValue(StairsSpiralLargeBlock.PART, part).setValue(StairsSpiralLargeBlock.CAP, cap);
                     VoxelShape expected = spiralShape((part == StairsSpiralLargeBlock.Part.B
                             ? "BASE_SECTION_" : "COLLISION_" + part.name() + "_") + suffix);
                     if (part == StairsSpiralLargeBlock.Part.B && cap) {
-                        expected = VoxelShapes.union(expected, spiralShape("OFFSTEP_SECTION_" + suffix));
+                        expected = Shapes.or(expected, spiralShape("OFFSTEP_SECTION_" + suffix));
                     }
-                    VoxelShape actual = block.getCollisionShape(state, null, BlockPos.ORIGIN, null);
-                    if (VoxelShapes.matchesAnywhere(expected, actual, BooleanBiFunction.NOT_SAME)) {
+                    VoxelShape actual = block.getCollisionShape(state, null, BlockPos.ZERO, null);
+                    if (Shapes.joinIsNotEmpty(expected, actual, BooleanOp.NOT_SAME)) {
                         throw new AssertionError("Spiral collision changed: " + state);
                     }
-                    BlockState other = otherMaterial.getDefaultState().with(StairsSpiralLargeBlock.FACING, facing)
-                            .with(StairsSpiralLargeBlock.PART, part).with(StairsSpiralLargeBlock.CAP, cap);
-                    VoxelShape selection = state.getOutlineShape(null, BlockPos.ORIGIN, null);
+                    BlockState other = otherMaterial.defaultBlockState().setValue(StairsSpiralLargeBlock.FACING, facing)
+                            .setValue(StairsSpiralLargeBlock.PART, part).setValue(StairsSpiralLargeBlock.CAP, cap);
+                    VoxelShape selection = state.getShape(null, BlockPos.ZERO, null);
                     for (int repeated = 0; repeated < 10; repeated++) {
-                        if (actual != block.getCollisionShape(state, null, BlockPos.ORIGIN, null)
-                                || selection != state.getOutlineShape(null, BlockPos.ORIGIN, null)
-                                || selection != state.getRaycastShape(null, BlockPos.ORIGIN)
-                                || selection != otherMaterial.getOutlineShape(other, null, BlockPos.ORIGIN, null)
-                                || actual != block.getCullingShape(state, null, BlockPos.ORIGIN)
-                                || actual != otherMaterial.getCollisionShape(other, null, BlockPos.ORIGIN, null)) {
+                        if (actual != block.getCollisionShape(state, null, BlockPos.ZERO, null)
+                                || selection != state.getShape(null, BlockPos.ZERO, null)
+                                || selection != state.getInteractionShape(null, BlockPos.ZERO)
+                                || selection != otherMaterial.getShape(other, null, BlockPos.ZERO, null)
+                                || actual != block.getOcclusionShape(state)
+                                || actual != otherMaterial.getCollisionShape(other, null, BlockPos.ZERO, null)) {
                             throw new AssertionError("Spiral shape was rebuilt instead of shared: " + state);
                         }
                     }

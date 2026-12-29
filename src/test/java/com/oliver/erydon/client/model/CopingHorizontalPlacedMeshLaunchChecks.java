@@ -4,12 +4,12 @@ import com.google.gson.JsonParser;
 import com.oliver.erydon.block.CollisionShapeChecks;
 import com.oliver.erydon.block.CopingBlock;
 import com.oliver.erydon.block.CopingConnections;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
 import java.io.InputStreamReader;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -29,25 +29,25 @@ public final class CopingHorizontalPlacedMeshLaunchChecks {
                 "assets/erydon/authoring_models/block/coping/georgian/coping_georgian_flat.json");
         if(stream==null) throw new AssertionError("Missing flat coping parent");
         try(var reader=new InputStreamReader(stream,StandardCharsets.UTF_8)) {
-            flatSource=CopingGeometry.parse(JsonParser.parseReader(reader).getAsJsonObject(),Identifier.of("erydon","coping"),CopingBlock.Surface.FLAT);
+            flatSource=CopingGeometry.parse(JsonParser.parseReader(reader).getAsJsonObject(),Identifier.fromNamespaceAndPath("erydon","coping"),CopingBlock.Surface.FLAT);
         }
         return flatSource;
     }
-    public static void verifyPair(BlockView view,BlockState source,BlockState target,BlockPos other) throws Exception {
-        pairSamples+=unionSeams(geometry(),view,Map.of(BlockPos.ORIGIN,source,other,target)); pairCount++;
+    public static void verifyPair(BlockGetter view,BlockState source,BlockState target,BlockPos other) throws Exception {
+        pairSamples+=unionSeams(geometry(),view,Map.of(BlockPos.ZERO,source,other,target)); pairCount++;
     }
-    public static int verifyJunction(BlockView view,Map<BlockPos,BlockState> placed) throws Exception {
+    public static int verifyJunction(BlockGetter view,Map<BlockPos,BlockState> placed) throws Exception {
         int samples=unionSeams(geometry(),view,placed);
         for(var entry:placed.entrySet()) {
-            var state=entry.getValue(); var owner=entry.getKey(); var profile=state.get(CopingBlock.SURFACE);
+            var state=entry.getValue(); var owner=entry.getKey(); var profile=state.getValue(CopingBlock.SURFACE);
             var facing=CopingConnections.facing(view,state,owner); var joins=CopingConnections.resolve(view,state,owner,facing);
-            var shape=state.getOutlineShape(view,owner);
+            var shape=state.getShape(view,owner);
             CollisionShapeChecks.check(shape, state.getCollisionShape(view, owner));
             var transform=new CopingHorizontalTransform(profile.fit.pose(facing));
             var fitted=FITTED.computeIfAbsent(profile.fit,geometry()::fitted);
             for(var surface:fitted.joined(profile,joins)) for(var vertex:surface.vertices()) {
                 double x=transform.x(vertex.x(),vertex.z()),z=transform.z(vertex.x(),vertex.z());
-                if(shape.getBoundingBoxes().stream().noneMatch(box -> x>=box.minX-.00003 && x<=box.maxX+.00003
+                if(shape.toAabbs().stream().noneMatch(box -> x>=box.minX-.00003 && x<=box.maxX+.00003
                         && z>=box.minZ-.00003 && z<=box.maxZ+.00003 && vertex.y()>=box.minY-.00003 && vertex.y()<=box.maxY+.00003))
                     throw new AssertionError("Actual support-derived junction vertex is outside outline/collision: "+state+" "+owner+" "+vertex+" "+joins);
                 junctionShapeVertices++;
@@ -55,7 +55,7 @@ public final class CopingHorizontalPlacedMeshLaunchChecks {
         }
         return samples;
     }
-    public static void verifySavedShallowContour(BlockView view,BlockState corner,BlockPos owner,boolean right,net.minecraft.util.BlockRotation rotation) throws Exception {
+    public static void verifySavedShallowContour(BlockGetter view,BlockState corner,BlockPos owner,boolean right,net.minecraft.world.level.block.Rotation rotation) throws Exception {
         var joins=CopingConnections.resolve(view,corner,owner);
         var mesh=geometry().joined(CopingBlock.Surface.FLAT,joins);
         int endEdge=joins.horizontal().get(0).edge();
@@ -64,15 +64,15 @@ public final class CopingHorizontalPlacedMeshLaunchChecks {
         // Independent continued exterior rays: incoming x=1.125; outgoing
         // broadLEFT/SOUTH has centre(.4,1.3), tangent(-2,1)/sqrt5,
         // width2/sqrt5, and the same .125 base overhang.
-        var targetOwner=owner.add(new BlockPos(0,0,1).rotate(rotation)); var target=view.getBlockState(targetOwner);
-        var targetProfile=target.get(CopingBlock.SURFACE); var targetFacing=CopingConnections.facing(view,target,targetOwner);
+        var targetOwner=owner.offset(new BlockPos(0,0,1).rotate(rotation)); var target=view.getBlockState(targetOwner);
+        var targetProfile=target.getValue(CopingBlock.SURFACE); var targetFacing=CopingConnections.facing(view,target,targetOwner);
         var targetJoins=CopingConnections.resolve(view,target,targetOwner,targetFacing);
         var targetMesh=FITTED.computeIfAbsent(targetProfile.fit,geometry()::fitted).joined(targetProfile,targetJoins);
         if(targetMesh.stream().anyMatch(surface -> surface.edge()==CopingConnections.WEST))
             throw new AssertionError("Actual shallow corner retains its free native-west bevel toe");
         var targetTransform=new CopingHorizontalTransform(targetProfile.fit.pose(targetFacing));
-        int turns=rotation==net.minecraft.util.BlockRotation.CLOCKWISE_90 ? 1 : rotation==net.minecraft.util.BlockRotation.CLOCKWISE_180 ? 2
-                : rotation==net.minecraft.util.BlockRotation.COUNTERCLOCKWISE_90 ? 3 : 0;
+        int turns=rotation==net.minecraft.world.level.block.Rotation.CLOCKWISE_90 ? 1 : rotation==net.minecraft.world.level.block.Rotation.CLOCKWISE_180 ? 2
+                : rotation==net.minecraft.world.level.block.Rotation.COUNTERCLOCKWISE_90 ? 3 : 0;
         for(double overhang:new double[]{.125,.03125}) {
             double height=overhang==.125 ? 0 : .1875;
             double half=1/Math.sqrt(5)+overhang,edgeX=.4+half/Math.sqrt(5),edgeZ=1.3+2*half/Math.sqrt(5);
@@ -97,40 +97,40 @@ public final class CopingHorizontalPlacedMeshLaunchChecks {
     }
     public static void run(CopingBlock coping) throws Exception {
         CopingGeometry geometry=geometry();
-        BlockState flat=coping.getDefaultState();
-        BlockState diagonal=flat.with(CopingBlock.SURFACE,CopingBlock.Surface.DIAGONAL);
-        BlockState broad=flat.with(CopingBlock.SURFACE,CopingBlock.Surface.SHALLOW_BROAD_RIGHT).with(CopingBlock.FACING,Direction.NORTH);
-        int checked=check(geometry,flat,Map.of(BlockPos.ORIGIN,flat,new BlockPos(0,0,1),diagonal,new BlockPos(1,0,0),diagonal),true);
-        checked+=check(geometry,flat,Map.of(BlockPos.ORIGIN,flat,new BlockPos(0,0,1),diagonal,new BlockPos(1,0,0),broad),true);
-        var left=flat.with(CopingBlock.SURFACE,CopingBlock.Surface.SHALLOW_BROAD_LEFT).with(CopingBlock.FACING,Direction.SOUTH);
-        checked+=check(geometry,flat,Map.of(BlockPos.ORIGIN,flat,new BlockPos(0,0,1),diagonal,new BlockPos(1,0,0),left),true);
+        BlockState flat=coping.defaultBlockState();
+        BlockState diagonal=flat.setValue(CopingBlock.SURFACE,CopingBlock.Surface.DIAGONAL);
+        BlockState broad=flat.setValue(CopingBlock.SURFACE,CopingBlock.Surface.SHALLOW_BROAD_RIGHT).setValue(CopingBlock.FACING,Direction.NORTH);
+        int checked=check(geometry,flat,Map.of(BlockPos.ZERO,flat,new BlockPos(0,0,1),diagonal,new BlockPos(1,0,0),diagonal),true);
+        checked+=check(geometry,flat,Map.of(BlockPos.ZERO,flat,new BlockPos(0,0,1),diagonal,new BlockPos(1,0,0),broad),true);
+        var left=flat.setValue(CopingBlock.SURFACE,CopingBlock.Surface.SHALLOW_BROAD_LEFT).setValue(CopingBlock.FACING,Direction.SOUTH);
+        checked+=check(geometry,flat,Map.of(BlockPos.ZERO,flat,new BlockPos(0,0,1),diagonal,new BlockPos(1,0,0),left),true);
         for(boolean east:new boolean[]{false,true}) for(boolean reverse:new boolean[]{false,true}) {
-            BlockState pitched=flat.with(CopingBlock.SURFACE,CopingBlock.Surface.SLOPE)
-                    .with(CopingBlock.FACING,reverse ? Direction.WEST : Direction.EAST);
+            BlockState pitched=flat.setValue(CopingBlock.SURFACE,CopingBlock.Surface.SLOPE)
+                    .setValue(CopingBlock.FACING,reverse ? Direction.WEST : Direction.EAST);
             BlockPos owner=new BlockPos(east ? 1 : -1,east==reverse ? 1 : 0,0);
-            checked+=check(geometry,flat,Map.of(BlockPos.ORIGIN,flat,new BlockPos(0,0,1),diagonal,owner,pitched),false);
+            checked+=check(geometry,flat,Map.of(BlockPos.ZERO,flat,new BlockPos(0,0,1),diagonal,owner,pitched),false);
         }
         System.out.println("ERYDON_COPING_JUNCTION_MESH_SHAPE_OK: "+checked+" actual raw vertices in multi-port and both-sign pitch/horizontal placed outlines");
         System.out.println("ERYDON_COPING_SUPPORTED_JUNCTION_SHAPES_OK: "+junctionShapeVertices+" actual raw vertices in all twelve rotated support-derived junction outlines/collisions");
         System.out.println("ERYDON_COPING_PLACED_PAIR_MESH_SEAMS_OK: "+pairCount+" actual resolver-selected saved owner/facing/profile pairs, "+pairSamples+" visible envelope and raw-solid seam samples, "+concealedSamples+" bevel lip samples proved strictly inside their own body");
     }
     private static int check(CopingGeometry geometry,BlockState flat,Map<BlockPos,BlockState> states,boolean twoPorts) {
-        BlockView view=(BlockView)Proxy.newProxyInstance(BlockView.class.getClassLoader(),new Class[]{BlockView.class},(proxy,method,args) -> {
-            if(method.getName().equals("getBlockState")) return states.getOrDefault(args[0],Blocks.AIR.getDefaultState());
+        BlockGetter view=(BlockGetter)Proxy.newProxyInstance(BlockGetter.class.getClassLoader(),new Class[]{BlockGetter.class},(proxy,method,args) -> {
+            if(method.getName().equals("getBlockState")) return states.getOrDefault(args[0],Blocks.AIR.defaultBlockState());
             if(method.getName().equals("getHeight")) return 384;
             if(method.getName().equals("getBottomY")) return -64;
             if(method.isDefault()) return InvocationHandler.invokeDefault(proxy,method,args);
             throw new UnsupportedOperationException(method.toString());
         });
-        Direction facing=CopingConnections.facing(view,flat,BlockPos.ORIGIN);
-        var joins=CopingConnections.resolve(view,flat,BlockPos.ORIGIN,facing);
+        Direction facing=CopingConnections.facing(view,flat,BlockPos.ZERO);
+        var joins=CopingConnections.resolve(view,flat,BlockPos.ZERO,facing);
         if(joins.horizontal().isEmpty() || (twoPorts && joins.horizontal().size()<2)) throw new AssertionError("Junction fixture lost its horizontal joins");
         if(twoPorts) System.out.println("ERYDON_COPING_THREE_PIECE_UNION_OK: "+unionSeams(geometry,view,states)+" actual top/base/bevel seam endpoints and midpoints covered by neighbouring raw meshes");
-        var shape=flat.getOutlineShape(view,BlockPos.ORIGIN); var transform=new CopingHorizontalTransform(CopingBlock.Surface.FLAT.fit.pose(facing));
+        var shape=flat.getShape(view,BlockPos.ZERO); var transform=new CopingHorizontalTransform(CopingBlock.Surface.FLAT.fit.pose(facing));
         int vertices=0;
         for(var surface:geometry.joined(CopingBlock.Surface.FLAT,joins)) for(var vertex:surface.vertices()) {
             double x=transform.x(vertex.x(),vertex.z()),z=transform.z(vertex.x(),vertex.z());
-            if(shape.getBoundingBoxes().stream().noneMatch(box -> x>=box.minX-.00003 && x<=box.maxX+.00003
+            if(shape.toAabbs().stream().noneMatch(box -> x>=box.minX-.00003 && x<=box.maxX+.00003
                     && z>=box.minZ-.00003 && z<=box.maxZ+.00003 && vertex.y()>=box.minY-.00003 && vertex.y()<=box.maxY+.00003))
                 throw new AssertionError("Actual horizontal/pitch junction mesh vertex is outside its placed outline: "+vertex+" "+joins);
             if(x<=-2 || x>=3 || z<=-2 || z>=3) throw new AssertionError("Actual multi-port junction escaped two-owner picking extent");
@@ -140,10 +140,10 @@ public final class CopingHorizontalPlacedMeshLaunchChecks {
     }
     private record Placed(BlockPos owner,BlockState state,CopingConnections.Joins joins,
                           List<CopingGeometry.Surface> surfaces,CopingHorizontalTransform transform) { }
-    private static int unionSeams(CopingGeometry flat,BlockView view,Map<BlockPos,BlockState> states) {
+    private static int unionSeams(CopingGeometry flat,BlockGetter view,Map<BlockPos,BlockState> states) {
         List<Placed> pieces=new ArrayList<>();
         for(var entry:states.entrySet()) {
-            var state=entry.getValue(); var profile=state.get(CopingBlock.SURFACE);
+            var state=entry.getValue(); var profile=state.getValue(CopingBlock.SURFACE);
             Direction facing=CopingConnections.facing(view,state,entry.getKey());
             var joins=CopingConnections.resolve(view,state,entry.getKey(),facing);
             var fitted=FITTED.computeIfAbsent(profile.fit,flat::fitted);
@@ -189,8 +189,8 @@ public final class CopingHorizontalPlacedMeshLaunchChecks {
         // A lip on the actual body cut is exposed, even if vertical min/max ranges overlap.
         if(piece.joins.horizontal().stream().anyMatch(end -> end.sign()*end.distance(vertex.x(),vertex.z(),0)>=-margin)) return false;
         // Require a small open neighbourhood in the actual clipped, non-bevel body volume.
-        for(double[] offset:new double[][]{{margin,0},{-margin,0},{0,margin},{0,-margin}})
-            if(!insideBodyColumn(piece,x+offset[0],y,z+offset[1],margin)) return false;
+        for(double[] relative:new double[][]{{margin,0},{-margin,0},{0,margin},{0,-margin}})
+            if(!insideBodyColumn(piece,x+relative[0],y,z+relative[1],margin)) return false;
         concealedSamples++;
         return true;
     }

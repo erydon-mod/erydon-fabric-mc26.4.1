@@ -1,18 +1,19 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.oliver.erydon.state.ClusterManualLockState;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.fluid.Fluid;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.item.AutomaticItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.PersistentStateManager;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.item.context.DirectionalPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.storage.SavedDataStorage;
 
 import java.io.File;
 import java.util.ArrayDeque;
@@ -34,7 +35,7 @@ import static com.oliver.erydon.block.AlcoveBlock.*;
  * benchmark or a time-based test assertion. Reuse unchanged for before/after captures.
  */
 public final class AlcoveUpdateRegressionChecks {
-    private static final Direction[] DIRECTIONS = Direction.values();
+    private static final Direction[] UPDATE_SHAPE_ORDER = Direction.values();
     private static final int MAX_READS_PER_OPERATION = 2_000_000;
     private static final int MAX_WRITES_PER_OPERATION = 20_000;
     private static final int MAX_NOTIFICATIONS_PER_OPERATION = 120_000;
@@ -49,7 +50,7 @@ public final class AlcoveUpdateRegressionChecks {
         profiles.add(new Profile("plain-stone", Blocks.STONE));
         for (GeometryProfile geometry : GeometryProfile.values()) {
             profiles.add(new Profile(geometry.name().toLowerCase(Locale.ROOT),
-                    new AlcoveBlock(AbstractBlock.Settings.create().nonOpaque(), 3, geometry)));
+                    new AlcoveBlock(FixtureProperties.block().noOcclusion(), 3, geometry)));
         }
         List<Size> sizes = new ArrayList<>(List.of(new Size(1, 1), new Size(3, 3), new Size(12, 4)));
         if (Boolean.getBoolean("erydon.alcove_test.extendedUpdateTiming")) sizes.add(new Size(24, 8));
@@ -57,7 +58,7 @@ public final class AlcoveUpdateRegressionChecks {
         int cases = 0;
         for (Profile profile : profiles) for (Size size : sizes) {
             List<Measurement> removals = new ArrayList<>(), placements = new ArrayList<>();
-            for (Direction facing : Direction.Type.HORIZONTAL) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
                 // End removal can split a vertical component; an interior hole can leave
                 // all four removal seeds in one connected component. Both matter here.
                 int[] columns = size.width() == 1 ? new int[]{0} : new int[]{0, size.width() / 2};
@@ -76,12 +77,12 @@ public final class AlcoveUpdateRegressionChecks {
 
                     world.resetMetrics();
                     started = System.nanoTime();
-                    var context = new AutomaticItemPlacementContext(world, target, facing.getOpposite(),
+                    var context = new DirectionalPlaceContext(world, target, facing.getOpposite(),
                             ItemStack.EMPTY, Direction.UP) {
-                        @Override public Direction getHorizontalPlayerFacing() { return facing.getOpposite(); }
+                        @Override public Direction getHorizontalDirection() { return facing.getOpposite(); }
                     };
-                    BlockState placed = profile.block().getPlacementState(context);
-                    require(placed != null && world.setBlockState(target, placed, Block.NOTIFY_ALL),
+                    BlockState placed = profile.block().getStateForPlacement(context);
+                    require(placed != null && world.setBlock(target, placed, Block.UPDATE_ALL),
                             "Placement did not restore its target");
                     Measurement placement = world.measurement(System.nanoTime() - started);
                     assertLayout(world, profile, size, facing, null);
@@ -118,7 +119,7 @@ public final class AlcoveUpdateRegressionChecks {
         require(world.pending.isEmpty(), "Neighbour callbacks did not settle");
         for (int y = 0; y < size.height(); y++) for (int x = 0; x < size.width(); x++) {
             BlockPos pos = position(facing, x, y);
-            BlockState actual = world.states.getOrDefault(pos, Blocks.AIR.getDefaultState());
+            BlockState actual = world.states.getOrDefault(pos, Blocks.AIR.defaultBlockState());
             if (pos.equals(hole)) {
                 require(actual.isAir(), "Removed cell was recreated");
             } else {
@@ -131,7 +132,7 @@ public final class AlcoveUpdateRegressionChecks {
 
     /** The existing pure run-partition audit covers partition arithmetic separately. */
     private static BlockState expected(Block block, Size size, Direction facing, int x, int y, BlockPos hole) {
-        if (!(block instanceof AlcoveBlock)) return block.getDefaultState();
+        if (!(block instanceof AlcoveBlock)) return block.defaultBlockState();
         boolean below = present(size, facing, x, y - 1, hole);
         boolean above = present(size, facing, x, y + 1, hole);
         AlcovePart part = below ? (above ? AlcovePart.MIDDLE : AlcovePart.TOP)
@@ -150,8 +151,8 @@ public final class AlcoveUpdateRegressionChecks {
             };
             default -> throw new AssertionError("Invalid partition");
         };
-        return block.getDefaultState().with(FACING, facing).with(PART, part).with(SPAN, span)
-                .with(WATERLOGGED, false);
+        return block.defaultBlockState().setValue(FACING, facing).setValue(PART, part).setValue(SPAN, span)
+                .setValue(WATERLOGGED, false);
     }
 
     private static boolean present(Size size, Direction facing, int x, int y, BlockPos hole) {
@@ -162,16 +163,16 @@ public final class AlcoveUpdateRegressionChecks {
     private static BlockPos position(Direction facing, int x, int y) {
         Direction across = frontRightDirection(facing);
         // Exercise negative coordinates and a loaded chunk boundary without loading chunks.
-        return new BlockPos(-2 + across.getOffsetX() * x, 64 + y, 15 + across.getOffsetZ() * x);
+        return new BlockPos(-2 + across.getStepX() * x, 64 + y, 15 + across.getStepZ() * x);
     }
 
     private static MemoryWorld world() throws Exception {
         MemoryWorld world = DoubleColumnRepairLaunchProbe.allocate(MemoryWorld.class);
         world.states = new HashMap<>();
         world.pending = new ArrayDeque<>();
-        world.persistentStates = new PersistentStateManager(new File("alcove-memory-only-never-saved"), null, net.minecraft.registry.DynamicRegistryManager.EMPTY);
+        world.persistentStates = new SavedDataStorage(java.nio.file.Path.of("alcove-memory-only-never-saved"), null, net.minecraft.core.RegistryAccess.EMPTY);
         // Seed the actual key so getOrCreate never attempts a file read. No save method is called.
-        world.persistentStates.set("erydon_cluster_manual_locks", new ClusterManualLockState());
+        ClusterManualLockState.get(world);
         return world;
     }
 
@@ -198,15 +199,15 @@ public final class AlcoveUpdateRegressionChecks {
     private record Notification(BlockPos source, Block sourceBlock, int flags) { }
 
     /** Constructor bypass follows the existing headless fixtures; every used operation is overridden. */
-    static final class MemoryWorld extends ServerWorld {
+    static final class MemoryWorld extends ServerLevel {
         Map<BlockPos, BlockState> states;
         ArrayDeque<Notification> pending;
-        PersistentStateManager persistentStates;
+        SavedDataStorage persistentStates;
         long reads, writes, addedCallbacks, replacedCallbacks, neighbourShapeCallbacks, notifications;
         int mutationDepth;
         boolean draining;
 
-        private MemoryWorld() { super(null, null, null, null, null, null, null, false, 0, List.of(), false, null); }
+        private MemoryWorld() { super(null, null, null, null, null, null, java.util.List.of(), false); }
 
         void resetMetrics() {
             require(pending.isEmpty() && mutationDepth == 0 && !draining, "Previous operation did not finish");
@@ -217,23 +218,24 @@ public final class AlcoveUpdateRegressionChecks {
 
         @Override public BlockState getBlockState(BlockPos pos) {
             require(++reads <= MAX_READS_PER_OPERATION, "Alcove operation exceeded bounded fixture read budget");
-            return states.getOrDefault(pos, Blocks.AIR.getDefaultState());
+            return states.getOrDefault(pos, Blocks.AIR.defaultBlockState());
         }
         @Override public FluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
-        @Override public PersistentStateManager getPersistentStateManager() { return persistentStates; }
-        @Override public boolean isChunkLoaded(BlockPos pos) { return true; }
-        @Override public int getBottomY() { return -64; }
+        @Override public SavedDataStorage getDataStorage() { return persistentStates; }
+        @Override public boolean isLoaded(BlockPos pos) { return true; }
+        @Override public boolean hasChunk(int chunkX, int chunkZ) { return true; }
+        @Override public int getMinY() { return -64; }
         @Override public int getHeight() { return 384; }
-        @Override public void scheduleFluidTick(BlockPos pos, Fluid fluid, int delay) {
+        @Override public void scheduleTick(BlockPos pos, Fluid fluid, int delay) {
             throw new AssertionError("Dry placement fixture unexpectedly scheduled fluid work");
         }
 
         @Override public boolean removeBlock(BlockPos pos, boolean moved) {
-            return setBlockState(pos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+            return setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }
 
-        @Override public boolean setBlockState(BlockPos pos, BlockState state, int flags) {
-            BlockPos immutable = pos.toImmutable();
+        @Override public boolean setBlock(BlockPos pos, BlockState state, int flags) {
+            BlockPos immutable = pos.immutable();
             BlockState old = getBlockState(immutable);
             if (old == state) return false;
             require(++writes <= MAX_WRITES_PER_OPERATION, "Alcove callbacks failed to converge");
@@ -241,10 +243,10 @@ public final class AlcoveUpdateRegressionChecks {
             mutationDepth++;
             try {
                 replacedCallbacks++;
-                old.onStateReplaced(this, immutable, state, false);
+                old.affectNeighborsAfterRemoval(this, immutable, false);
                 if (old.getBlock() != state.getBlock()) {
                     addedCallbacks++;
-                    state.onBlockAdded(this, immutable, old, false);
+                    state.onPlace(this, immutable, old, false);
                 }
                 pending.addLast(new Notification(immutable, old.getBlock(), flags));
             } finally {
@@ -259,19 +261,18 @@ public final class AlcoveUpdateRegressionChecks {
             try {
                 while (!pending.isEmpty()) {
                     Notification notification = pending.removeFirst();
-                    for (Direction direction : DIRECTIONS) {
+                    for (Direction direction : UPDATE_SHAPE_ORDER) {
                         require(++notifications <= MAX_NOTIFICATIONS_PER_OPERATION,
                                 "Alcove neighbour queue exceeded bounded fixture budget");
-                        BlockPos target = notification.source().offset(direction);
+                        BlockPos target = notification.source().relative(direction);
                         BlockState before = getBlockState(target);
-                        if ((notification.flags() & Block.NOTIFY_NEIGHBORS) != 0) {
-                            before.neighborUpdate(this, target, notification.sourceBlock(), notification.source(), false);
+                        if ((notification.flags() & Block.UPDATE_NEIGHBORS) != 0) {
+                            before.handleNeighborChanged(this, target, notification.sourceBlock(), null, false);
                         }
-                        if ((notification.flags() & Block.FORCE_STATE) == 0) {
+                        if ((notification.flags() & Block.UPDATE_KNOWN_SHAPE) == 0) {
                             neighbourShapeCallbacks++;
-                            BlockState after = before.getStateForNeighborUpdate(direction.getOpposite(),
-                                    getBlockState(notification.source()), this, target, notification.source());
-                            if (after != before) setBlockState(target, after, Block.NOTIFY_ALL);
+                            BlockState after = before.updateShape(this, this, target, direction.getOpposite(), notification.source(), getBlockState(notification.source()), net.minecraft.util.RandomSource.create(0));
+                            if (after != before) setBlock(target, after, Block.UPDATE_ALL);
                         }
                     }
                 }

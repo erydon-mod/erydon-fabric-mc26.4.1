@@ -1,7 +1,7 @@
 package com.oliver.erydon.util;
 
 import com.oliver.erydon.ErydonConfig;
-import net.minecraft.block.BlockState;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
 

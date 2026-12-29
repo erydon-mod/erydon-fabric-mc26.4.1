@@ -4,24 +4,19 @@ import com.oliver.erydon.Erydon;
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.oliver.erydon.block.AlcoveBlock;
 import com.oliver.erydon.util.ErydonIdNaming;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Block;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,7 +25,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
+public final class AlcoveBakedModel implements ErydonModel {
     private static final String GEORGIAN_MODEL_ROOT = "block/alcove/georgian/";
     private static final String GOTHIC_MODEL_ROOT = "block/alcove/gothic/";
     private static final String MODERN_MODEL_ROOT = "block/alcove/modern/";
@@ -68,13 +63,13 @@ public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
     private static final List<List<String>> GEORGIAN_SUFFIXES_BY_STATE = componentSuffixTable(true);
     private static final List<List<String>> OTHER_SUFFIXES_BY_STATE = componentSuffixTable(false);
 
-    private final BakedModel wrapped;
-    private final Sprite particle;
+    private final ErydonModel wrapped;
+    private final TextureAtlasSprite particle;
     private volatile ResolvedComponents resolvedComponents;
 
-    public AlcoveBakedModel(BakedModel wrapped) {
+    public AlcoveBakedModel(ErydonModel wrapped) {
         this.wrapped = wrapped;
-        this.particle = wrapped.getParticleSprite();
+        this.particle = wrapped.getParticleIcon();
     }
 
     @Override
@@ -84,35 +79,35 @@ public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
 
     @Override
     @SuppressWarnings("removal")
-    public void emitBlockQuads(BlockRenderView view,
+    public void emitBlockQuads(BlockAndTintGetter view,
                                BlockState state,
                                BlockPos pos,
-                               Supplier<Random> randomSupplier,
+                               Supplier<RandomSource> randomSupplier,
                                RenderContext context) {
         if (!isAlcoveState(state)) {
             context.fallbackConsumer().accept(wrapped);
             return;
         }
 
-        int degrees = yRotation(state.get(AlcoveBlock.FACING));
+        int degrees = yRotation(state.getValue(AlcoveBlock.FACING));
         ComponentModels components = componentsFor(state.getBlock());
         if (components == null) {
             return;
         }
-        for (BakedModel component : components.forState(state.get(AlcoveBlock.PART), state.get(AlcoveBlock.SPAN))) {
+        for (ErydonModel component : components.forState(state.getValue(AlcoveBlock.PART), state.getValue(AlcoveBlock.SPAN))) {
             emit(context, component, degrees);
         }
     }
 
     @Override
     @SuppressWarnings("removal")
-    public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
+    public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
         if (stack.getItem() instanceof BlockItem blockItem) {
-            Identifier blockId = Registries.BLOCK.getId(blockItem.getBlock());
+            Identifier blockId = BuiltInRegistries.BLOCK.getKey(blockItem.getBlock());
             if (blockId != null && Erydon.MOD_ID.equals(blockId.getNamespace())
                     && ErydonModelFamilyIndex.isAlcoveBlock(blockId.getPath())) {
                 ComponentModels components = componentsFor(blockItem.getBlock());
-                BakedModel icon = components == null ? null : components.icon;
+                ErydonModel icon = components == null ? null : components.icon;
                 if (icon != null) {
                     SharedGeometryChildModel.emit(context, icon);
                     return;
@@ -201,12 +196,12 @@ public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
     private static boolean isAlcoveState(BlockState state) {
         return state != null
                 && state.getBlock() instanceof AlcoveBlock
-                && state.contains(AlcoveBlock.FACING)
-                && state.contains(AlcoveBlock.PART)
-                && state.contains(AlcoveBlock.SPAN);
+                && state.hasProperty(AlcoveBlock.FACING)
+                && state.hasProperty(AlcoveBlock.PART)
+                && state.hasProperty(AlcoveBlock.SPAN);
     }
 
-    private static void emit(RenderContext context, BakedModel model, int degrees) {
+    private static void emit(RenderContext context, ErydonModel model, int degrees) {
         WorldAlignedYRotation.emit(context, model, degrees);
     }
 
@@ -221,12 +216,12 @@ public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
             if (cached != null && cached.block == block) {
                 return cached.models;
             }
-            Identifier blockId = Registries.BLOCK.getId(block);
+            Identifier blockId = BuiltInRegistries.BLOCK.getKey(block);
             if (blockId == null || !Erydon.MOD_ID.equals(blockId.getNamespace())) {
                 return null;
             }
-            var manager = MinecraftClient.getInstance().getBakedModelManager();
-            ComponentModels models = new ComponentModels(blockId.getPath(), manager::getModel);
+            var manager = Minecraft.getInstance().getModelManager();
+            ComponentModels models = new ComponentModels(blockId.getPath(), ModelParts::get);
             resolvedComponents = new ResolvedComponents(block, models);
             return models;
         }
@@ -235,22 +230,22 @@ public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
     private record ResolvedComponents(Block block, ComponentModels models) { }
 
     static final class ComponentModels {
-        private final List<List<BakedModel>> selections;
-        private final BakedModel icon;
+        private final List<List<ErydonModel>> selections;
+        private final ErydonModel icon;
 
-        ComponentModels(String blockPath, Function<Identifier, BakedModel> resolver) {
+        ComponentModels(String blockPath, Function<Identifier, ErydonModel> resolver) {
             boolean georgian = ErydonModelFamilyIndex.isGeorgianAlcoveBlock(blockPath);
-            Map<String, BakedModel> children = new HashMap<>();
+            Map<String, ErydonModel> children = new HashMap<>();
             for (String suffix : modelSuffixes(blockPath)) {
                 children.put(suffix, resolver.apply(modelId(blockPath, suffix)));
             }
             icon = children.get("icon");
-            List<List<BakedModel>> states = new ArrayList<>(AlcoveBlock.AlcovePart.values().length * SPAN_COUNT);
+            List<List<ErydonModel>> states = new ArrayList<>(AlcoveBlock.AlcovePart.values().length * SPAN_COUNT);
             for (var part : AlcoveBlock.AlcovePart.values()) {
                 for (var span : AlcoveBlock.AlcoveSpan.values()) {
-                    List<BakedModel> selected = new ArrayList<>(4);
+                    List<ErydonModel> selected = new ArrayList<>(4);
                     for (String suffix : componentSuffixes(part, span, georgian)) {
-                        BakedModel child = children.get(suffix);
+                        ErydonModel child = children.get(suffix);
                         if (child != null) {
                             selected.add(child);
                         }
@@ -261,7 +256,7 @@ public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
             selections = List.copyOf(states);
         }
 
-        List<BakedModel> forState(AlcoveBlock.AlcovePart part, AlcoveBlock.AlcoveSpan span) {
+        List<ErydonModel> forState(AlcoveBlock.AlcovePart part, AlcoveBlock.AlcoveSpan span) {
             return selections.get(part.ordinal() * SPAN_COUNT + span.ordinal());
         }
     }
@@ -270,7 +265,7 @@ public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
         String resourcePath = ErydonIdMigration.legacyResourcePath(blockPath);
         boolean aged = ErydonIdNaming.isAged(resourcePath);
         String basePath = ErydonIdNaming.withoutAged(resourcePath);
-        return Identifier.of(Erydon.MOD_ID, modelRoot(basePath) + basePath + "_" + suffix + (aged ? "_aged" : ""));
+        return Identifier.fromNamespaceAndPath(Erydon.MOD_ID, modelRoot(basePath) + basePath + "_" + suffix + (aged ? "_aged" : ""));
     }
 
     private static String modelRoot(String blockPath) {
@@ -302,19 +297,19 @@ public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+    public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
         if (!isAlcoveState(state)) {
-            return wrapped.getQuads(state, face, random);
+            return wrapped.getQuads(state, face, getRandom);
         }
 
-        List<BakedQuad> quads = new ArrayList<>();
-        int degrees = yRotation(state.get(AlcoveBlock.FACING));
+        List<GeometryQuad> quads = new ArrayList<>();
+        int degrees = yRotation(state.getValue(AlcoveBlock.FACING));
         ComponentModels components = componentsFor(state.getBlock());
         if (components == null) {
             return quads;
         }
-        for (BakedModel component : components.forState(state.get(AlcoveBlock.PART), state.get(AlcoveBlock.SPAN))) {
-            AxiomFallbackQuads.add(quads, component, degrees, face, random, true);
+        for (ErydonModel component : components.forState(state.getValue(AlcoveBlock.PART), state.getValue(AlcoveBlock.SPAN))) {
+            AxiomFallbackQuads.add(quads, component, degrees, face, getRandom, true);
         }
         return quads;
     }
@@ -325,32 +320,32 @@ public final class AlcoveBakedModel implements BakedModel, FabricBakedModel {
     }
 
     @Override
-    public boolean hasDepth() {
-        return wrapped.hasDepth();
+    public boolean isGui3d() {
+        return wrapped.isGui3d();
     }
 
     @Override
-    public boolean isSideLit() {
-        return wrapped.isSideLit();
+    public boolean usesBlockLight() {
+        return wrapped.usesBlockLight();
     }
 
     @Override
-    public boolean isBuiltin() {
-        return wrapped.isBuiltin();
+    public boolean isCustomRenderer() {
+        return wrapped.isCustomRenderer();
     }
 
     @Override
-    public Sprite getParticleSprite() {
+    public TextureAtlasSprite getParticleIcon() {
         return particle;
     }
 
     @Override
-    public ModelTransformation getTransformation() {
-        return wrapped.getTransformation();
+    public ItemTransforms getTransform() {
+        return wrapped.getTransform();
     }
 
     @Override
-    public ModelOverrideList getOverrides() {
+    public ItemOverrides getOverrides() {
         return wrapped.getOverrides();
     }
 }

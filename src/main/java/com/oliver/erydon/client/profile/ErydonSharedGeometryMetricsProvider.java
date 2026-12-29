@@ -2,7 +2,7 @@ package com.oliver.erydon.client.profile;
 
 import com.google.gson.Gson;
 import com.oliver.erydon.Erydon;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -171,7 +171,7 @@ final class ErydonSharedGeometryMetricsProvider {
         recordBakedModel(backing, geometryKey, modelIdentifier, surfaceCount, durationNanos,
                 materialBindingHash(materialBinding));
         geometryCreated(backing, geometryKey, surfaceCount,
-                (long) surfaceCount * 32L * Integer.BYTES, "exact BakedQuad int payload");
+                (long) surfaceCount * 32L * Integer.BYTES, "exact GeometryQuad int payload");
     }
 
     public static void sharedGeometryCreated(Object backing,

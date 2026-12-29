@@ -1,16 +1,16 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 
 public final class WallLightBlock extends LightBlock {
-    public WallLightBlock(Settings settings) {
-        super(settings, Layout.WALL);
+    public WallLightBlock(Properties properties) {
+        super(properties, Layout.WALL);
     }
 
     @Override
@@ -19,15 +19,15 @@ public final class WallLightBlock extends LightBlock {
     }
 
     @Override
-    public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos, PlayerEntity player, Hand hand, BlockHitResult hit) {
-        var held = player.getStackInHand(hand);
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        var held = player.getItemInHand(hand);
         var lightItem = asItem();
-        if (hand == Hand.MAIN_HAND && held.isEmpty() && player.getStackInHand(Hand.OFF_HAND).isOf(lightItem)) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        if (hand == InteractionHand.MAIN_HAND && held.isEmpty() && player.getItemInHand(InteractionHand.OFF_HAND).is(lightItem)) {
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
-        if (!held.isOf(lightItem)) return super.onUseWithItem(usedStack, state, world, pos, player, hand, hit);
-        if (player.shouldCancelInteraction()) return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-        if (!world.isClient) world.setBlockState(pos, state.cycle(STYLE), NOTIFY_ALL);
-        return ItemActionResult.SUCCESS;
+        if (!held.is(lightItem)) return super.useItemOn(usedStack, state, world, pos, player, hand, hit);
+        if (player.isSecondaryUseActive()) return InteractionResult.TRY_WITH_EMPTY_HAND;
+        if (!world.isClientSide()) world.setBlock(pos, state.cycle(STYLE), UPDATE_ALL);
+        return InteractionResult.SUCCESS;
     }
 }

@@ -6,7 +6,7 @@ def galleryServer = { String directory, String entrypoint, String goal -> { ->
     def gallery = layout.buildDirectory.dir(directory)
     classpath = sourceSets.test.runtimeClasspath + files(gallery.map { it.dir('probe-mod') })
     mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotServer'
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     maxHeapSize = providers.gradleProperty('erydon.galleryHeap').getOrElse('16G')
     doFirst {
         def root = gallery.get().asFile
@@ -32,8 +32,7 @@ def galleryServer = { String directory, String entrypoint, String goal -> { ->
         java.nio.file.Files.deleteIfExists(new File(root, 'verified.txt').toPath())
         java.nio.file.Files.deleteIfExists(new File(root, 'gallery-report.txt').toPath())
         systemProperty 'fabric.development', 'true'
-        systemProperty 'fabric.remapClasspathFile', file('.gradle/loom-cache/remapClasspath.txt').absolutePath
-        def gameJar = classpath.files.find { it.name.startsWith('minecraft-merged-') && it.name.endsWith('.jar') }
+        def gameJar = classpath.files.find { it.name.startsWith('minecraft-') && it.name.endsWith('.jar') }
         if (gameJar == null) throw new GradleException('Missing the named Minecraft server archive')
         systemProperty 'fabric.gameJarPath', gameJar.absolutePath
         if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')) {

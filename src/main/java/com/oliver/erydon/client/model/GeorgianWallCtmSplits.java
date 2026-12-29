@@ -5,7 +5,7 @@ import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.oliver.erydon.client.model.SpiralStairCtmGeometry.Fragment;
 import com.oliver.erydon.client.model.SpiralStairCtmGeometry.Vertex;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 import java.util.List;
 

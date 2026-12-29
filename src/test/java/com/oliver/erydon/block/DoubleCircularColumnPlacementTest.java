@@ -1,6 +1,6 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -18,9 +18,9 @@ class DoubleCircularColumnPlacementTest {
         Set<BlockPos> checked = new HashSet<>();
         assertTrue(ColumnPlacementArea.isClear(ANCHOR, 4, checked::add));
         assertEquals(16, checked.size());
-        assertTrue(checked.contains(ANCHOR.add(1, 3, 1)));
+        assertTrue(checked.contains(ANCHOR.offset(1, 3, 1)));
         assertFalse(ColumnPlacementArea.isClear(ANCHOR, 4,
-                cell -> !cell.equals(ANCHOR.add(1, 3, 1))));
+                cell -> !cell.equals(ANCHOR.offset(1, 3, 1))));
     }
 
     @Test
@@ -29,6 +29,6 @@ class DoubleCircularColumnPlacementTest {
         assertTrue(ColumnPlacementArea.isClear(ANCHOR, 1, checked::add));
         assertEquals(4, checked.size());
         assertFalse(ColumnPlacementArea.isClear(ANCHOR, 1,
-                cell -> !cell.equals(ANCHOR.add(1, 0, 1))));
+                cell -> !cell.equals(ANCHOR.offset(1, 0, 1))));
     }
 }

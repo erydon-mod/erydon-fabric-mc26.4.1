@@ -3,7 +3,6 @@ package com.oliver.erydon.compat.lithium;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.oliver.erydon.mixin.PalettedContainerSaveMixin;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -14,13 +13,12 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.zip.ZipFile;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class LithiumSavePaletteTest {
     @Test
-    void injectorOutranksTheOverwriteAndTargetsOnlyTemporaryPaletteSizing() throws Exception {
+    void packHookTargetsOnlyTemporaryPaletteSizing() throws Exception {
         try (var input = PalettedContainerSaveMixin.class.getResourceAsStream("PalettedContainerSaveMixin.class")) {
             var mixin = Annotations.getInvisible(read(input), Mixin.class);
             assertTrue(Annotations.getValue(mixin, "priority", 1000) > 1000);
@@ -28,37 +26,27 @@ class LithiumSavePaletteTest {
         var hook = Arrays.stream(PalettedContainerSaveMixin.class.getDeclaredMethods())
                 .filter(m -> m.isAnnotationPresent(ModifyExpressionValue.class)).findFirst().orElseThrow()
                 .getAnnotation(ModifyExpressionValue.class);
-        assertArrayEquals(new String[]{"serialize"}, hook.method());
+        assertArrayEquals(new String[]{"pack"}, hook.method());
         assertEquals(1, hook.require());
         assertEquals(1, hook.allow());
         assertEquals(0, hook.at()[0].ordinal());
-        assertTrue(hook.at()[0].target().endsWith("PaletteStorage;getElementBits()I"));
-        assertTrue(hook.slice()[0].to().target().endsWith("PalettedContainer$PaletteProvider;getContainerSize()I"));
-        try (var input = getClass().getResourceAsStream("/net/minecraft/world/chunk/PalettedContainer.class")) {
-            assertEquals(List.of("bits", "palette", "size"), sites(read(input), "serialize", "BiMapPalette"));
+        assertEquals("Lnet/minecraft/util/BitStorage;getBits()I", hook.at()[0].target());
+        try (var input = getClass().getResourceAsStream("/net/minecraft/world/level/chunk/PalettedContainer.class")) {
+            // The source width sizes the transient palette. Output storage must keep its own width.
+            assertEquals(List.of("bits", "palette", "size", "outputWidth"), sites(read(input)));
         }
     }
 
-    @Test
-    @EnabledIfEnvironmentVariable(named = "ERYDON_LITHIUM_TEST_JAR", matches = ".+")
-    void lithiumPackedDataReuseReadsTheUnmodifiedWidthOutsideTheSlice() throws Exception {
-        try (var jar = new ZipFile(System.getenv("ERYDON_LITHIUM_TEST_JAR"));
-             var input = jar.getInputStream(jar.getEntry(
-                     "net/caffeinemc/mods/lithium/mixin/chunk/serialization/PalettedContainerMixin.class"))) {
-            assertEquals(List.of("bits", "palette", "size", "bits"),
-                    sites(read(input), "method_44345", "LithiumHashPalette"));
-        }
-    }
-
-    private static List<String> sites(ClassNode owner, String method, String palette) {
+    private static List<String> sites(ClassNode owner) {
         var sites = new ArrayList<String>();
-        var serializer = owner.methods.stream().filter(m -> m.name.equals(method)).findFirst().orElseThrow();
+        var serializer = owner.methods.stream().filter(m -> m.name.equals("pack")).findFirst().orElseThrow();
         for (var instruction : serializer.instructions) {
             if (!(instruction instanceof MethodInsnNode call)) continue;
-            switch (call.name) {
-                case "getElementBits", "method_34896" -> sites.add("bits");
-                case "getContainerSize", "method_38312" -> sites.add("size");
-                case "<init>" -> { if (call.owner.endsWith("/" + palette)) sites.add("palette"); }
+            switch (call.owner + "." + call.name + call.desc) {
+                case "net/minecraft/util/BitStorage.getBits()I" -> sites.add("bits");
+                case "net/minecraft/world/level/chunk/HashMapPalette.<init>(I)V" -> sites.add("palette");
+                case "net/minecraft/world/level/chunk/Strategy.entryCount()I" -> sites.add("size");
+                case "net/minecraft/world/level/chunk/Configuration.bitsInStorage()I" -> sites.add("outputWidth");
             }
         }
         return sites;

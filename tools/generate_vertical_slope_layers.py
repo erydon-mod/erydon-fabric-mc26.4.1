@@ -55,20 +55,20 @@ def json_data(value):
 
 def layer_loot(identifier):
     def count_at(property_name, value, *, add):
-        function = {"function": "minecraft:set_count", "count": value}
+        function = {"type": "minecraft:set_count", "count": value}
         if add:
             function["add"] = True
-        function["conditions"] = [{
-            "condition": "minecraft:block_state_property",
-            "block": identifier,
-            "properties": {property_name: str(value)},
-        }]
+        function["condition"] = {
+            "type": "minecraft:match_block",
+            "blocks": identifier,
+            "state": {property_name: str(value)},
+        }
         return function
 
     functions = [count_at("first_layers", depth, add=False) for depth in range(9)]
     functions.extend(count_at("second_layers", depth, add=True) for depth in range(1, 9))
-    entry = {"type": "minecraft:item", "name": identifier, "functions": functions}
-    pool = {"rolls": 1, "entries": [entry], "conditions": [{"condition": "minecraft:survives_explosion"}]}
+    entry = {"type": "minecraft:item", "name": identifier, "modifier": functions}
+    pool = {"rolls": 1, "entries": [entry], "condition": {"type": "minecraft:survives_explosion"}}
     # The functions repeat the same condition shape at every depth. Keep that list compact on disk.
     return (json.dumps({"type": "minecraft:block", "pools": [pool]}, separators=(",", ":")) + "\n").encode("utf-8")
 

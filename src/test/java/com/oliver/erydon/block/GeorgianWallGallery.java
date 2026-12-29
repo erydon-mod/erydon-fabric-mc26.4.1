@@ -3,23 +3,23 @@ package com.oliver.erydon.block;
 import com.oliver.erydon.util.ClusterRecalcSafety;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.block.enums.WallShape;
-import net.minecraft.item.AutomaticItemPlacementContext;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.level.block.state.properties.WallSide;
+import net.minecraft.world.item.context.DirectionalPlaceContext;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,8 +34,8 @@ import static com.oliver.erydon.block.GeorgianWallSlopeResolver.*;
 /** A saved gallery built using the actual registered block item, neighbour callbacks and recalc. */
 public final class GeorgianWallGallery implements ModInitializer {
     private static final List<Direction> FACINGS = List.of(Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST);
-    private static final List<EnumProperty<WallShape>> CARDINALS = List.of(
-            Properties.NORTH_WALL_SHAPE, Properties.EAST_WALL_SHAPE, Properties.SOUTH_WALL_SHAPE, Properties.WEST_WALL_SHAPE);
+    private static final List<EnumProperty<WallSide>> CARDINALS = List.of(
+            BlockStateProperties.NORTH_WALL, BlockStateProperties.EAST_WALL, BlockStateProperties.SOUTH_WALL, BlockStateProperties.WEST_WALL);
     private static final List<BooleanProperty> DIAGONALS = List.of(
             DiagonalWallBlock.NORTH_EAST, DiagonalWallBlock.SOUTH_EAST, DiagonalWallBlock.SOUTH_WEST, DiagonalWallBlock.NORTH_WEST);
 
@@ -65,9 +65,9 @@ public final class GeorgianWallGallery implements ModInitializer {
 
     private void build(MinecraftServer server) {
         try {
-            ServerWorld world = server.getOverworld();
-            world.setSpawnPos(new BlockPos(108, 4, 25), 0.0F);
-            world.setTimeOfDay(6000);
+            ServerLevel world = server.overworld();
+            world.setRespawnData(net.minecraft.world.level.storage.LevelData.RespawnData.of(world.dimension(), new BlockPos(108, 4, 25), 0.0F, 0.0F));
+            world.clockManager().setTotalTicks(world.registryAccess().getOrThrow(net.minecraft.world.clock.WorldClocks.OVERWORLD), 6000);
             DiagonalWallBlock wall = (DiagonalWallBlock) block("aganite_wall_georgian");
             for (int pitch = 0; pitch < 2; pitch++) {
                 for (int facing = 0; facing < 4; facing++) {
@@ -90,8 +90,8 @@ public final class GeorgianWallGallery implements ModInitializer {
                         row++;
                     }
                     int index = 0;
-                    for (StairShape shape : List.of(StairShape.INNER_LEFT, StairShape.INNER_RIGHT,
-                            StairShape.OUTER_LEFT, StairShape.OUTER_RIGHT)) {
+                    for (StairsShape shape : List.of(StairsShape.INNER_LEFT, StairsShape.INNER_RIGHT,
+                            StairsShape.OUTER_LEFT, StairsShape.OUTER_RIGHT)) {
                         for (boolean turned : List.of(false, true)) {
                             BlockPos pos = new BlockPos(108 + 10 * index++, 6, 168 + 10 * (pitch * 4 + facing));
                             layout = "corner support pitch=" + pitch + " facing=" + FACINGS.get(facing)
@@ -139,7 +139,7 @@ public final class GeorgianWallGallery implements ModInitializer {
             int glazedSlopes = GeorgianWallGlazingChecks.verify(world, wall, this::check);
             layout = "piers where a flight meets a level run";
             int pierLayouts = GeorgianWallSlopePierChecks.verify(world, wall, this::check);
-            server.saveAll(false, true, true);
+            server.saveEverything(false, true, true);
             int connectionPairs = 0;
             try {
                 connectionPairs = GeorgianWallConnectionMatrix.verify(wall);
@@ -200,11 +200,11 @@ public final class GeorgianWallGallery implements ModInitializer {
             System.err.println("Georgian gallery interrupted at " + layout);
             failure.printStackTrace();
         } finally {
-            server.stop(false);
+            server.halt(false);
         }
     }
 
-    private void slope(ServerWorld world, DiagonalWallBlock wall, BlockPos base, Direction uphill,
+    private void slope(ServerLevel world, DiagonalWallBlock wall, BlockPos base, Direction uphill,
                        Profile pitch, int lowMask, int highMask) {
         slopeRuns++;
         boolean shallow = pitch == Profile.SHALLOW_27;
@@ -230,51 +230,51 @@ public final class GeorgianWallGallery implements ModInitializer {
                              boolean shallow, boolean useSlabs) {
         BlockPos[] run = new BlockPos[4];
         for (int i = 0; i < run.length; i++) {
-            run[i] = base.offset(uphill, i).up(shallow ? (i + 1) / 2 : i);
+            run[i] = base.relative(uphill, i).above(shallow ? (i + 1) / 2 : i);
             BlockState support;
             if (i == 0) {
-                support = Blocks.SMOOTH_STONE.getDefaultState();
+                support = Blocks.SMOOTH_STONE.defaultBlockState();
             } else if (!shallow) {
-                support = Blocks.STONE_STAIRS.getDefaultState().with(Properties.HORIZONTAL_FACING, uphill);
+                support = Blocks.STONE_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, uphill);
             } else if (useSlabs) {
-                support = (i % 2 == 0 ? Blocks.SMOOTH_STONE : Blocks.SMOOTH_STONE_SLAB).getDefaultState();
+                support = (i % 2 == 0 ? Blocks.SMOOTH_STONE : Blocks.SMOOTH_STONE_SLAB).defaultBlockState();
             } else {
                 support = block(i % 2 == 0 ? "aganite_stairs_shallow_top" : "aganite_stairs_shallow_bottom")
-                        .getDefaultState().with(Properties.HORIZONTAL_FACING, uphill);
+                        .defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, uphill);
             }
             supports.put(run[i], support);
         }
         return run;
     }
 
-    static void placeLayout(ServerWorld world, DiagonalWallBlock wall,
+    static void placeLayout(ServerLevel world, DiagonalWallBlock wall,
                             Map<BlockPos, BlockState> supports, boolean reverse) {
         // On reruns clear the previous gallery pieces before invoking normal item placement.
         for (BlockPos pos : supports.keySet()) world.removeBlock(pos, false);
-        supports.forEach((pos, support) -> world.setBlockState(pos.down(), support, Block.NOTIFY_ALL));
+        supports.forEach((pos, support) -> world.setBlock(pos.below(), support, Block.UPDATE_ALL));
         var placements = new ArrayList<>(supports.keySet());
         if (reverse) Collections.reverse(placements);
-        for (BlockPos pos : placements) place(world, wall, pos);
+        for (BlockPos pos : placements) placeBlock(world, wall, pos);
     }
 
-    private void flatPierSpacing(ServerWorld world, DiagonalWallBlock wall, BlockPos start, Direction facing) {
+    private void flatPierSpacing(ServerLevel world, DiagonalWallBlock wall, BlockPos start, Direction facing) {
         int length = 9;
         Map<BlockPos, BlockState> supports = new LinkedHashMap<>();
         for (int index = 0; index < length; index++) {
-            supports.put(start.offset(facing, index), Blocks.SMOOTH_STONE.getDefaultState());
+            supports.put(start.relative(facing, index), Blocks.SMOOTH_STONE.defaultBlockState());
         }
         placeLayout(world, wall, supports, true);
         for (int index = 0; index < length; index++) {
             // Simulate a saved straight run without a fixed starting pier.
-            BlockState saved = wall.getDefaultState()
-                    .with(cardinal(facing), index + 1 < length ? WallShape.LOW : WallShape.NONE)
-                    .with(cardinal(facing.getOpposite()), index > 0 ? WallShape.LOW : WallShape.NONE);
-            world.setBlockState(start.offset(facing, index), saved, Block.FORCE_STATE | Block.NOTIFY_LISTENERS);
+            BlockState saved = wall.defaultBlockState()
+                    .setValue(cardinal(facing), index + 1 < length ? WallSide.LOW : WallSide.NONE)
+                    .setValue(cardinal(facing.getOpposite()), index > 0 ? WallSide.LOW : WallSide.NONE);
+            world.setBlock(start.relative(facing, index), saved, Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_CLIENTS);
         }
-        for (BlockPos seed : List.of(start, start.offset(facing, length - 1))) {
+        for (BlockPos seed : List.of(start, start.relative(facing, length - 1))) {
             GeorgianWallObstructionChecks.recalc(world, wall, seed, supports.keySet(), this::check);
             for (int index = 0; index < length; index++) {
-                BlockState state = world.getBlockState(start.offset(facing, index));
+                BlockState state = world.getBlockState(start.relative(facing, index));
                 check(DiagonalWallBlock.isPierSection(state) == (index % 4 == 0),
                         "nine-block run should have piers on sections 1, 5 and 9, checking section " + (index + 1));
             }
@@ -283,15 +283,15 @@ public final class GeorgianWallGallery implements ModInitializer {
         // the same tick must still be able to repair a missing centre pier.
         check(DiagonalWallBlock.rebuildScheduledRun(world, start), "first scheduled rebuild skipped at " + start);
         for (int i = 1; i < length; i++) {
-            check(!DiagonalWallBlock.rebuildScheduledRun(world, start.offset(facing, i)),
-                    "duplicate scheduled rebuild at " + start.offset(facing, i));
+            check(!DiagonalWallBlock.rebuildScheduledRun(world, start.relative(facing, i)),
+                    "duplicate scheduled rebuild at " + start.relative(facing, i));
         }
-        BlockPos centre = start.offset(facing, 4);
+        BlockPos centre = start.relative(facing, 4);
         BlockState pier = world.getBlockState(centre);
-        world.setBlockState(centre, pier.with(cardinal(facing), WallShape.LOW)
-                        .with(cardinal(facing.getOpposite()), WallShape.LOW),
-                Block.FORCE_STATE | Block.NOTIFY_LISTENERS);
-        check(DiagonalWallBlock.rebuildScheduledRun(world, start.offset(facing, 8))
+        world.setBlock(centre, pier.setValue(cardinal(facing), WallSide.LOW)
+                        .setValue(cardinal(facing.getOpposite()), WallSide.LOW),
+                Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_CLIENTS);
+        check(DiagonalWallBlock.rebuildScheduledRun(world, start.relative(facing, 8))
                         && world.getBlockState(centre) == pier,
                 "same-tick edit did not restore the centre pier at " + centre);
         GeorgianWallObstructionChecks.recalc(world, wall, start, supports.keySet(), this::check);
@@ -305,8 +305,8 @@ public final class GeorgianWallGallery implements ModInitializer {
             spacing = spacing.next();
             int interval = spacing.interval();
             for (int i = 0; i < length; i++) {
-                BlockPos pos = start.offset(facing, i);
-                int fromLowEnd = facing.getDirection() == Direction.AxisDirection.POSITIVE ? i : length - 1 - i;
+                BlockPos pos = start.relative(facing, i);
+                int fromLowEnd = facing.getAxisDirection() == Direction.AxisDirection.POSITIVE ? i : length - 1 - i;
                 boolean expected = interval > 0 && fromLowEnd % interval == 0;
                 check(DiagonalWallBlock.isPierSection(world.getBlockState(pos)) == expected,
                         "wrong pier immediately after switching to " + spacing + " at " + pos);
@@ -314,52 +314,52 @@ public final class GeorgianWallGallery implements ModInitializer {
         } while (spacing != GeorgianWallPierSpacing.EVERY_4);
     }
 
-    private void flatCornerPierSpacing(ServerWorld world, DiagonalWallBlock wall, BlockPos joint, Direction facing) {
+    private void flatCornerPierSpacing(ServerLevel world, DiagonalWallBlock wall, BlockPos joint, Direction facing) {
         int armLength = 7;
-        BlockPos tip = joint.offset(facing, armLength);
-        BlockState support = Blocks.SMOOTH_STONE.getDefaultState();
+        BlockPos tip = joint.relative(facing, armLength);
+        BlockState support = Blocks.SMOOTH_STONE.defaultBlockState();
         Map<BlockPos, BlockState> supports = new LinkedHashMap<>();
         for (int distance = armLength; distance >= 0; distance--) {
-            supports.put(joint.offset(facing, distance), support);
+            supports.put(joint.relative(facing, distance), support);
         }
-        supports.put(joint.offset(facing.rotateYClockwise()), support);
+        supports.put(joint.relative(facing.getClockWise()), support);
         // Place the free tip first to exercise the originally isolated block gaining a neighbour.
         placeLayout(world, wall, supports, false);
         GeorgianWallObstructionChecks.loadNeighbours(world, supports.keySet());
-        wall.scheduledTick(world.getBlockState(tip), world, tip, world.getRandom());
+        wall.tick(world.getBlockState(tip), world, tip, world.getRandom());
         verifyFlatCornerPiers(world, joint, facing, armLength);
 
         // An existing wall may carry the old marker at its free tip or where it grew in both directions.
-        BlockState savedTip = world.getBlockState(tip).with(Properties.UP, true)
-                .with(cardinal(facing.getOpposite()), WallShape.TALL);
-        BlockPos middle = joint.offset(facing, 2);
-        BlockState savedMiddle = world.getBlockState(middle).with(Properties.UP, true)
-                .with(cardinal(facing.getOpposite()), WallShape.TALL);
-        world.setBlockState(tip, savedTip, Block.FORCE_STATE | Block.NOTIFY_LISTENERS);
-        world.setBlockState(middle, savedMiddle, Block.FORCE_STATE | Block.NOTIFY_LISTENERS);
+        BlockState savedTip = world.getBlockState(tip).setValue(BlockStateProperties.UP, true)
+                .setValue(cardinal(facing.getOpposite()), WallSide.TALL);
+        BlockPos middle = joint.relative(facing, 2);
+        BlockState savedMiddle = world.getBlockState(middle).setValue(BlockStateProperties.UP, true)
+                .setValue(cardinal(facing.getOpposite()), WallSide.TALL);
+        world.setBlock(tip, savedTip, Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_CLIENTS);
+        world.setBlock(middle, savedMiddle, Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_CLIENTS);
         GeorgianWallObstructionChecks.recalc(world, wall, joint, supports.keySet(), this::check);
         verifyFlatCornerPiers(world, joint, facing, armLength);
-        check(world.getBlockState(tip).get(Properties.UP), "free tip should retain its spindle at " + tip);
-        check(!world.getBlockState(middle).get(Properties.UP), "old pier should become a through section at " + middle);
+        check(world.getBlockState(tip).getValue(BlockStateProperties.UP), "free tip should retain its spindle at " + tip);
+        check(!world.getBlockState(middle).getValue(BlockStateProperties.UP), "old pier should become a through section at " + middle);
     }
 
-    private void verifyFlatCornerPiers(ServerWorld world, BlockPos joint, Direction facing, int armLength) {
+    private void verifyFlatCornerPiers(ServerLevel world, BlockPos joint, Direction facing, int armLength) {
         for (int distance = 0; distance <= armLength; distance++) {
-            BlockPos pos = joint.offset(facing, distance);
+            BlockPos pos = joint.relative(facing, distance);
             boolean expectedPier = distance % 4 == 0;
             check(DiagonalWallBlock.isPierSection(world.getBlockState(pos)) == expectedPier,
                     "joint-anchored run expected pier=" + expectedPier + " at " + pos + " distance=" + distance);
         }
     }
 
-    private void checkSavedStateRepair(ServerWorld world, DiagonalWallBlock wall, BlockPos[] run,
+    private void checkSavedStateRepair(ServerLevel world, DiagonalWallBlock wall, BlockPos[] run,
                                        Map<BlockPos, BlockState> supports, Direction uphill, Profile pitch,
                                        int lowMask, int highMask) {
         // Mixed materials are a normal published build: keep the neighbouring block identity through repair.
-        BlockPos corner = run[3].offset(uphill.rotateYCounterclockwise());
+        BlockPos corner = run[3].relative(uphill.getCounterClockWise());
         DiagonalWallBlock accent = (DiagonalWallBlock) block("aterzon_herringbone_bronze_wall_georgian");
         world.removeBlock(corner, false);
-        place(world, accent, corner);
+        placeBlock(world, accent, corner);
         // All neighbours and the command read halo are available, including at chunk boundaries.
         for (BlockPos pos : supports.keySet()) {
             for (int dx : new int[]{-2, 2}) for (int dz : new int[]{-2, 2}) {
@@ -369,72 +369,72 @@ public final class GeorgianWallGallery implements ModInitializer {
         // Simulate stale published states without notifying neighbours, as on deserialization.
         // Force obsolete diagonals on both decks, drop the correct side, retain a real saved fluid.
         for (BlockPos pos : run) {
-            BlockState stale = world.getBlockState(pos).with(Properties.WATERLOGGED, true);
-            for (BooleanProperty diagonal : DIAGONALS) stale = stale.with(diagonal, true);
-            for (EnumProperty<WallShape> cardinal : CARDINALS) stale = stale.with(cardinal, WallShape.NONE);
-            stale = stale.with(cardinal(uphill.rotateYClockwise()), WallShape.TALL);
-            world.setBlockState(pos, stale, Block.FORCE_STATE | Block.NOTIFY_LISTENERS);
+            BlockState stale = world.getBlockState(pos).setValue(BlockStateProperties.WATERLOGGED, true);
+            for (BooleanProperty diagonal : DIAGONALS) stale = stale.setValue(diagonal, true);
+            for (EnumProperty<WallSide> cardinal : CARDINALS) stale = stale.setValue(cardinal, WallSide.NONE);
+            stale = stale.setValue(cardinal(uphill.getClockWise()), WallSide.TALL);
+            world.setBlock(pos, stale, Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_CLIENTS);
         }
         var repair = ClusterRecalcSafety.run(world, () -> wall.recalcCluster(world, run[0]));
         check(repair.recalculated() && repair.positions().containsAll(supports.keySet()),
                 "single recalc missed members: " + repair);
-        check(world.getBlockState(corner).isOf(accent), "recalc replaced the mixed-material landing wall");
+        check(world.getBlockState(corner).is(accent), "recalc replaced the mixed-material landing wall");
         verifyRun(world, run, uphill, pitch, lowMask, highMask);
         for (BlockPos pos : run) {
-            check(world.getBlockState(pos).get(Properties.WATERLOGGED), "recalc lost water at " + pos);
+            check(world.getBlockState(pos).getValue(BlockStateProperties.WATERLOGGED), "recalc lost water at " + pos);
         }
         world.removeBlock(corner, false);
-        check(world.getBlockState(run[3]).get(cardinal(uphill.rotateYCounterclockwise())) == WallShape.NONE,
+        check(world.getBlockState(run[3]).getValue(cardinal(uphill.getCounterClockWise())) == WallSide.NONE,
                 "removed landing arm remains connected");
-        place(world, accent, corner);
+        placeBlock(world, accent, corner);
         verifyRun(world, run, uphill, pitch, lowMask, highMask);
         // Preserve a dry, inspectable gallery after exercising the waterlogged save state.
         for (BlockPos pos : run) {
-            world.setBlockState(pos, world.getBlockState(pos).with(Properties.WATERLOGGED, false),
-                    Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+            world.setBlock(pos, world.getBlockState(pos).setValue(BlockStateProperties.WATERLOGGED, false),
+                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         }
     }
 
-    private void checkFlightBranches(ServerWorld world, DiagonalWallBlock wall, BlockPos base, Direction uphill,
+    private void checkFlightBranches(ServerLevel world, DiagonalWallBlock wall, BlockPos base, Direction uphill,
                                      Profile pitch, int branches) {
         slopeRuns++;
         Map<BlockPos, BlockState> supports = new LinkedHashMap<>();
         BlockPos[] run = flight(supports, base, uphill, pitch == Profile.SHALLOW_27, (branches & 1) == 0);
         for (int i = 0; i < 4; i++) {
-            Direction side = i % 2 == 0 ? uphill.rotateYCounterclockwise() : uphill.rotateYClockwise();
+            Direction side = i % 2 == 0 ? uphill.getCounterClockWise() : uphill.getClockWise();
             if ((branches & (1 << i)) != 0) {
-                supports.put(run[1 + i / 2].offset(side), Blocks.SMOOTH_STONE.getDefaultState());
+                supports.put(run[1 + i / 2].relative(side), Blocks.SMOOTH_STONE.defaultBlockState());
             }
         }
         placeLayout(world, wall, supports, (branches & 1) != 0);
         verifyRun(world, run, uphill, pitch, 0, 0);
         for (int i = 0; i < 4; i++) {
             BlockPos junction = run[1 + i / 2];
-            Direction side = i % 2 == 0 ? uphill.rotateYCounterclockwise() : uphill.rotateYClockwise();
+            Direction side = i % 2 == 0 ? uphill.getCounterClockWise() : uphill.getClockWise();
             boolean present = (branches & (1 << i)) != 0;
-            check((world.getBlockState(junction).get(cardinal(side)) != WallShape.NONE) == present,
+            check((world.getBlockState(junction).getValue(cardinal(side)) != WallSide.NONE) == present,
                     "incorrect mid-flight branch at " + junction + " toward " + side);
-            if (present) check(!mode(world, junction.offset(side)).isSlope(), "mid-flight level arm tilts");
+            if (present) check(!mode(world, junction.relative(side)).isSlope(), "mid-flight level arm tilts");
         }
     }
 
-    private void sharedLanding(ServerWorld world, DiagonalWallBlock wall, BlockPos base, Direction uphill,
+    private void sharedLanding(ServerLevel world, DiagonalWallBlock wall, BlockPos base, Direction uphill,
                                boolean shallowIn, boolean shallowOut, int turn) {
         landings++;
-        Direction side = (turn & 1) == 0 ? uphill.rotateYCounterclockwise() : uphill.rotateYClockwise();
+        Direction side = (turn & 1) == 0 ? uphill.getCounterClockWise() : uphill.getClockWise();
         Direction outgoing = turn < 2 ? side : uphill.getOpposite();
         Map<BlockPos, BlockState> supports = new LinkedHashMap<>();
         BlockPos[] arrival = flight(supports, base, uphill, shallowIn, true);
         List<BlockPos> deck = new ArrayList<>();
-        BlockPos corner = arrival[3].offset(uphill);
+        BlockPos corner = arrival[3].relative(uphill);
         deck.add(corner);
         if (turn >= 2) {
-            deck.add(corner.offset(side));
-            corner = corner.offset(side, 2);
+            deck.add(corner.relative(side));
+            corner = corner.relative(side, 2);
             deck.add(corner);
         }
-        for (BlockPos landing : deck) supports.put(landing, Blocks.SMOOTH_STONE.getDefaultState());
-        BlockPos[] departure = flight(supports, corner.offset(outgoing), outgoing, shallowOut, false);
+        for (BlockPos landing : deck) supports.put(landing, Blocks.SMOOTH_STONE.defaultBlockState());
+        BlockPos[] departure = flight(supports, corner.relative(outgoing), outgoing, shallowOut, false);
         placeLayout(world, wall, supports, (turn & 1) != 0);
         verifyRun(world, arrival, uphill, shallowIn ? Profile.SHALLOW_27 : Profile.STEEP_45, 0, 1);
         verifyRun(world, departure, outgoing, shallowOut ? Profile.SHALLOW_27 : Profile.STEEP_45, 1, 0);
@@ -443,21 +443,21 @@ public final class GeorgianWallGallery implements ModInitializer {
 
     static void addBranches(Map<BlockPos, BlockState> supports, BlockPos origin, Direction uphill,
                             boolean low, int mask) {
-        List<Direction> arms = List.of(low ? uphill.getOpposite() : uphill, uphill.rotateYCounterclockwise(),
-                uphill.rotateYClockwise());
+        List<Direction> arms = List.of(low ? uphill.getOpposite() : uphill, uphill.getCounterClockWise(),
+                uphill.getClockWise());
         for (int bit = 0; bit < arms.size(); bit++) {
-            if ((mask & (1 << bit)) != 0) supports.put(origin.offset(arms.get(bit)), Blocks.SMOOTH_STONE.getDefaultState());
+            if ((mask & (1 << bit)) != 0) supports.put(origin.relative(arms.get(bit)), Blocks.SMOOTH_STONE.defaultBlockState());
         }
         for (int i = 0; i < 4; i++) {
             if ((mask & (8 << i)) != 0) {
                 Direction axial = i == 0 || i == 3 ? arms.get(0) : arms.get(0).getOpposite();
                 Direction lateral = arms.get(i < 2 ? 1 : 2);
-                supports.put(origin.offset(axial).offset(lateral), Blocks.SMOOTH_STONE.getDefaultState());
+                supports.put(origin.relative(axial).relative(lateral), Blocks.SMOOTH_STONE.defaultBlockState());
             }
         }
     }
 
-    private void verifyRun(ServerWorld world, BlockPos[] run, Direction uphill, Profile profile, int low, int high) {
+    private void verifyRun(ServerLevel world, BlockPos[] run, Direction uphill, Profile profile, int low, int high) {
         for (int i = 0; i < run.length; i++) {
             Part part = profile == Profile.SHALLOW_27 && (i & 1) == 1 ? Part.UPPER : Part.LOWER;
             Variant variant = Variant.REGULAR;
@@ -472,15 +472,15 @@ public final class GeorgianWallGallery implements ModInitializer {
             for (int bit = 0; bit < 3; bit++) {
                 Direction direction = switch (bit) {
                     case 0 -> end == 0 ? uphill.getOpposite() : uphill;
-                    case 1 -> uphill.rotateYCounterclockwise();
-                    default -> uphill.rotateYClockwise();
+                    case 1 -> uphill.getCounterClockWise();
+                    default -> uphill.getClockWise();
                 };
                 boolean present = (mask & (1 << bit)) != 0;
-                boolean connects = world.getBlockState(run[end]).get(cardinal(direction)) != WallShape.NONE;
+                boolean connects = world.getBlockState(run[end]).getValue(cardinal(direction)) != WallSide.NONE;
                 check(connects == present, "unexpected " + direction + " arm at section " + end);
                 if (present) {
-                    BlockState neighbour = world.getBlockState(run[end].offset(direction));
-                    check(neighbour.get(cardinal(direction.getOpposite())) != WallShape.NONE,
+                    BlockState neighbour = world.getBlockState(run[end].relative(direction));
+                    check(neighbour.getValue(cardinal(direction.getOpposite())) != WallSide.NONE,
                             "missing return arm from " + direction + " at section " + end);
                 }
             }
@@ -488,31 +488,31 @@ public final class GeorgianWallGallery implements ModInitializer {
             Direction outward = end == 0 ? uphill.getOpposite() : uphill;
             for (int i = 0; i < 4; i++) {
                 Direction axial = i == 0 || i == 3 ? outward : outward.getOpposite();
-                Direction lateral = i < 2 ? uphill.rotateYCounterclockwise() : uphill.rotateYClockwise();
-                Direction first = axial.rotateYClockwise() == lateral ? axial : lateral;
-                BlockPos neighbour = run[end].offset(axial).offset(lateral);
+                Direction lateral = i < 2 ? uphill.getCounterClockWise() : uphill.getClockWise();
+                Direction first = axial.getClockWise() == lateral ? axial : lateral;
+                BlockPos neighbour = run[end].relative(axial).relative(lateral);
                 boolean rail = world.getBlockState(neighbour).getBlock() instanceof DiagonalWallBlock;
-                boolean clear = !(world.getBlockState(run[end].offset(axial)).getBlock() instanceof DiagonalWallBlock)
-                        && !(world.getBlockState(run[end].offset(lateral)).getBlock() instanceof DiagonalWallBlock);
-                check(state.get(DIAGONALS.get(FACINGS.indexOf(first))) == (rail && clear),
+                boolean clear = !(world.getBlockState(run[end].relative(axial)).getBlock() instanceof DiagonalWallBlock)
+                        && !(world.getBlockState(run[end].relative(lateral)).getBlock() instanceof DiagonalWallBlock);
+                check(state.getValue(DIAGONALS.get(FACINGS.indexOf(first))) == (rail && clear),
                         "incorrect " + axial + "/" + lateral + " diagonal at section " + end);
             }
         }
     }
 
-    private void cornerSupport(ServerWorld world, DiagonalWallBlock wall, BlockPos pos, Direction facing,
-                               StairShape shape, boolean turned, boolean shallow) {
+    private void cornerSupport(ServerLevel world, DiagonalWallBlock wall, BlockPos pos, Direction facing,
+                               StairsShape shape, boolean turned, boolean shallow) {
         cornerSupports++;
-        boolean inner = shape == StairShape.INNER_LEFT || shape == StairShape.INNER_RIGHT;
-        Direction turn = shape == StairShape.INNER_LEFT || shape == StairShape.OUTER_LEFT
-                ? facing.rotateYCounterclockwise() : facing.rotateYClockwise();
+        boolean inner = shape == StairsShape.INNER_LEFT || shape == StairsShape.INNER_RIGHT;
+        Direction turn = shape == StairsShape.INNER_LEFT || shape == StairsShape.OUTER_LEFT
+                ? facing.getCounterClockWise() : facing.getClockWise();
         Direction uphill = turned ? turn : facing;
         Direction shapeSide = inner ? facing.getOpposite() : facing;
         // The perpendicular stair which forms the corner and the inclined wall must occupy distinct cells.
         boolean ascending = shapeSide == uphill.getOpposite();
-        BlockPos step = pos.offset(ascending ? uphill : uphill.getOpposite()).up(ascending ? 1 : -1);
-        BlockPos support = pos.down();
-        BlockPos shaper = support.offset(shapeSide);
+        BlockPos step = pos.relative(ascending ? uphill : uphill.getOpposite()).above(ascending ? 1 : -1);
+        BlockPos support = pos.below();
+        BlockPos shaper = support.relative(shapeSide);
         world.removeBlock(pos, false);
         world.removeBlock(step, false);
         world.removeBlock(shaper, false);
@@ -520,29 +520,29 @@ public final class GeorgianWallGallery implements ModInitializer {
                 : Blocks.STONE_STAIRS;
         Block other = shallow ? block(ascending ? "aganite_stairs_shallow_bottom" : "aganite_stairs_shallow_top")
                 : Blocks.STONE_STAIRS;
-        world.setBlockState(step.down(), other.getDefaultState().with(Properties.HORIZONTAL_FACING, uphill), Block.NOTIFY_ALL);
-        world.setBlockState(support, target.getDefaultState().with(Properties.HORIZONTAL_FACING, facing), Block.NOTIFY_ALL);
-        world.setBlockState(shaper, target.getDefaultState().with(Properties.HORIZONTAL_FACING, turn), Block.NOTIFY_ALL);
-        place(world, wall, pos);
-        check(world.getBlockState(support).get(Properties.STAIR_SHAPE) == shape, "stair did not form " + shape);
+        world.setBlock(step.below(), other.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, uphill), Block.UPDATE_ALL);
+        world.setBlock(support, target.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, facing), Block.UPDATE_ALL);
+        world.setBlock(shaper, target.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, turn), Block.UPDATE_ALL);
+        placeBlock(world, wall, pos);
+        check(world.getBlockState(support).getValue(BlockStateProperties.STAIRS_SHAPE) == shape, "stair did not form " + shape);
         check(!mode(world, pos).isSlope(), "lone corner falsely tilted");
-        place(world, wall, step);
+        placeBlock(world, wall, step);
         Mode mode = mode(world, pos);
         check(mode.profile() == (shallow ? Profile.SHALLOW_27 : Profile.STEEP_45) && mode.uphill() == uphill,
                 "graded wall on " + shape + " chose " + mode);
     }
 
-    private void flat(ServerWorld world, DiagonalWallBlock wall, BlockPos center, int mask) {
+    private void flat(ServerLevel world, DiagonalWallBlock wall, BlockPos center, int mask) {
         List<BlockPos> ring = new ArrayList<>(8);
         for (int i = 0; i < 4; i++) {
             Direction direction = FACINGS.get(i);
-            ring.add(center.offset(direction));
-            ring.add(center.offset(direction).offset(direction.rotateYClockwise()));
+            ring.add(center.relative(direction));
+            ring.add(center.relative(direction).relative(direction.getClockWise()));
         }
         world.removeBlock(center, false);
         for (BlockPos pos : ring) world.removeBlock(pos, false);
-        for (int i = 0; i < ring.size(); i++) if ((mask & (1 << i)) != 0) place(world, wall, ring.get(i));
-        place(world, wall, center);
+        for (int i = 0; i < ring.size(); i++) if ((mask & (1 << i)) != 0) placeBlock(world, wall, ring.get(i));
+        placeBlock(world, wall, center);
         BlockState state = world.getBlockState(center);
         check(!mode(world, center).isSlope(), "flat wall interpreted as an incline");
         for (int i = 0; i < 4; i++) {
@@ -550,16 +550,16 @@ public final class GeorgianWallGallery implements ModInitializer {
             boolean side = (mask & (1 << bit)) != 0;
             boolean nextSide = (mask & (1 << ((bit + 2) % 8))) != 0;
             boolean diagonal = (mask & (1 << (bit + 1))) != 0;
-            check((state.get(CARDINALS.get(i)) != WallShape.NONE) == side, "incorrect cardinal " + FACINGS.get(i));
-            check(state.get(DIAGONALS.get(i)) == (diagonal && !side && !nextSide), "incorrect diagonal " + i);
+            check((state.getValue(CARDINALS.get(i)) != WallSide.NONE) == side, "incorrect cardinal " + FACINGS.get(i));
+            check(state.getValue(DIAGONALS.get(i)) == (diagonal && !side && !nextSide), "incorrect diagonal " + i);
         }
     }
 
-    private static Mode mode(ServerWorld world, BlockPos pos) {
+    private static Mode mode(ServerLevel world, BlockPos pos) {
         return GeorgianWallSlopeResolver.resolve(world, world.getBlockState(pos), pos);
     }
 
-    static EnumProperty<WallShape> cardinal(Direction direction) {
+    static EnumProperty<WallSide> cardinal(Direction direction) {
         return CARDINALS.get(FACINGS.indexOf(direction));
     }
 
@@ -568,13 +568,13 @@ public final class GeorgianWallGallery implements ModInitializer {
     }
 
     private static Block block(String path) {
-        return Registries.BLOCK.getOrEmpty(Identifier.of("erydon", path)).orElseThrow();
+        return BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("erydon", path)).orElseThrow();
     }
 
-    static void place(ServerWorld world, DiagonalWallBlock wall, BlockPos pos) {
+    static void placeBlock(ServerLevel world, DiagonalWallBlock wall, BlockPos pos) {
         var stack = new ItemStack(wall);
-        var context = new AutomaticItemPlacementContext(world, pos, Direction.NORTH, stack, Direction.UP);
-        if (!((BlockItem) stack.getItem()).place(context).isAccepted() || !world.getBlockState(pos).isOf(wall)) {
+        var context = new DirectionalPlaceContext(world, pos, Direction.NORTH, stack, Direction.UP);
+        if (!((BlockItem) stack.getItem()).place(context).consumesAction() || !world.getBlockState(pos).is(wall)) {
             throw new AssertionError("Failed to place Georgian wall item at " + pos);
         }
     }

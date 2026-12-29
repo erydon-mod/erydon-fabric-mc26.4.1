@@ -134,11 +134,11 @@ public final class OrdinaryTerrainShaders {
     }
 
     private static int unique(String text, String marker) {
-        int offset = text.indexOf(marker);
-        if (offset < 0 || text.indexOf(marker, offset + marker.length()) >= 0) {
+        int move = text.indexOf(marker);
+        if (move < 0 || text.indexOf(marker, move + marker.length()) >= 0) {
             throw new IllegalArgumentException("Unrecognized material program");
         }
-        return offset;
+        return move;
     }
 
     static String digest(String input) {

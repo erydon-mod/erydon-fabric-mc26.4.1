@@ -1,26 +1,27 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.FixtureProperties;
 import com.mojang.authlib.GameProfile;
 import com.oliver.erydon.ModBlocks;
 import com.oliver.erydon.item.ErydonBlockItem;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 import java.util.Map;
@@ -38,17 +39,21 @@ final class LightItemInteractionLaunchChecks {
         var world = CorniceAssemblyLaunchChecks.world();
         ProbePlayer player = DoubleColumnRepairLaunchProbe.allocate(ProbePlayer.class);
         player.world = world;
-        wall(world, player);
+        var wall = registerFixture("first_light_wall", new WallLightBlock(properties()));
+        var otherWall = registerFixture("second_light_wall", new WallLightBlock(properties()));
+        var pendant = registerFixture("first_light_pendant", new LightPendantBlock(properties()));
+        FixtureProperties.bindComponents();
+        wall(world, player, wall, otherWall);
         world.states.clear();
         world.writes.clear();
         Block savedHalo = ModBlocks.LIGHT_PENDANT_HALO;
         if (savedHalo == null) {
             ModBlocks.LIGHT_PENDANT_HALO = registerBlock("light_pendant_halo",
-                    new LightPendantHaloBlock(Block.Settings.copy(Blocks.LIGHT).nonOpaque().noCollision()
-                            .dropsNothing().luminance(LightPendantHaloBlock::luminance)));
+                    new LightPendantHaloBlock(FixtureProperties.copy(Blocks.LIGHT).noOcclusion().noCollision()
+                            .noLootTable().lightLevel(LightPendantHaloBlock::luminance)));
         }
         try {
-            pendant(world, player);
+            pendant(world, player, pendant);
         } finally {
             ModBlocks.LIGHT_PENDANT_HALO = savedHalo;
         }
@@ -56,108 +61,105 @@ final class LightItemInteractionLaunchChecks {
                 + " preservation=state+stack controls=power+sneak+debug+offhandPrecedence clearance=bottom halos=litOnly");
     }
 
-    private static void wall(CorniceAssemblyLaunchChecks.MemoryWorld world, ProbePlayer player) {
-        var wall = registerFixture("first_light_wall", new WallLightBlock(settings()));
-        var otherWall = registerFixture("second_light_wall", new WallLightBlock(settings()));
-        var layer = registerBlock("layer_vertical", new LayerVerticalBlock(settings()));
+    private static void wall(CorniceAssemblyLaunchChecks.MemoryWorld world, ProbePlayer player, WallLightBlock wall, WallLightBlock otherWall) {
+        var layer = registerBlock("layer_vertical", new LayerVerticalBlock(properties()));
         var owner = new BlockPos(15, 6, 15);
-        var next = owner.up();
-        var initial = wall.getDefaultState().with(LightBlock.FRAME, LightBlock.Frame.SILVER)
-                .with(LightBlock.FACING, Direction.EAST).with(LightBlock.LIT, false);
+        var next = owner.above();
+        var initial = wall.defaultBlockState().setValue(LightBlock.FRAME, LightBlock.Frame.SILVER)
+                .setValue(LightBlock.FACING, Direction.EAST).setValue(LightBlock.LIT, false);
         world.states.put(owner, initial);
         world.states.put(next, initial);
-        world.states.put(owner.east(), layer.getDefaultState().with(LayerVerticalBlock.FACING, Direction.EAST)
-                .with(LayerVerticalBlock.LAYERS, 3));
-        world.states.put(next.east(), Blocks.STONE.getDefaultState());
-        var mount = WallLightSupport.offset(world, owner, initial);
-        require(mount != WallLightMount.NONE && initial.canPlaceAt(world, owner),
+        world.states.put(owner.east(), layer.defaultBlockState().setValue(LayerVerticalBlock.FACING, Direction.EAST)
+                .setValue(LayerVerticalBlock.LAYERS, 3));
+        world.states.put(next.east(), Blocks.STONE.defaultBlockState());
+        var mount = WallLightSupport.relative(world, owner, initial);
+        require(mount != WallLightMount.NONE && initial.canSurvive(world, owner),
                 "The wall fixture must be valid and visibly offset into the layer cell");
 
         var matching = new ItemStack(wall.asItem(), 4);
-        var rayStart = Vec3d.of(owner).add(.5, .625, .5);
+        var rayStart = Vec3.atLowerCornerOf(owner).add(.5, .625, .5);
         var rayEnd = rayStart.add(1.5, 0, 0);
-        var mountedHit = initial.getOutlineShape(world, owner).raycast(rayStart, rayEnd, owner);
-        require(mountedHit != null && mountedHit.getPos().x > owner.getX() + 1,
+        var mountedHit = initial.getShape(world, owner).clip(rayStart, rayEnd, owner);
+        require(mountedHit != null && mountedHit.getLocation().x > owner.getX() + 1,
                 "The interaction hit did not land on the shifted fixture in the neighbouring cell");
-        require(use(world, player, mountedHit, Hand.MAIN_HAND, matching, false).isAccepted(),
+        require(use(world, player, mountedHit, InteractionHand.MAIN_HAND, matching, false).consumesAction(),
                 "Matching Wall Light item did not change shade style");
-        var doubleShade = initial.with(LightBlock.STYLE, LightBlock.Style.DOUBLE);
+        var doubleShade = initial.setValue(LightBlock.STYLE, LightBlock.Style.DOUBLE);
         require(world.getBlockState(owner) == doubleShade && world.getBlockState(next) == initial
-                        && WallLightSupport.offset(world, owner, doubleShade) == mount
+                        && WallLightSupport.relative(world, owner, doubleShade) == mount
                         && world.writes.equals(Set.of(owner)) && matching.getCount() == 4,
                 "Wall style change altered power, neighbour, mounting, facing, frame or held stack");
         world.writes.clear();
-        require(use(world, player, owner, Direction.WEST, Hand.MAIN_HAND, matching, true) == ActionResult.PASS
-                        && use(world, player, owner, Direction.WEST, Hand.MAIN_HAND, Items.DEBUG_STICK.getDefaultStack(), false)
-                        == ActionResult.PASS && world.writes.isEmpty(),
+        require(use(world, player, owner, Direction.WEST, InteractionHand.MAIN_HAND, matching, true) == InteractionResult.TRY_WITH_EMPTY_HAND
+                        && use(world, player, owner, Direction.WEST, InteractionHand.MAIN_HAND, Items.DEBUG_STICK.getDefaultInstance(), false)
+                        == InteractionResult.TRY_WITH_EMPTY_HAND && world.writes.isEmpty(),
                 "Wall interaction swallowed ordinary sneak placement or the Debug Stick");
-        require(useOffHandAfterEmptyMain(world, player, owner, Direction.WEST, matching).isAccepted()
+        require(useOffHandAfterEmptyMain(world, player, owner, Direction.WEST, matching).consumesAction()
                         && world.getBlockState(owner) == initial && world.writes.equals(Set.of(owner))
                         && world.getBlockState(next) == initial && matching.getCount() == 4,
                 "Matching Wall Light did not wrap from Double back to Single on the clicked block");
 
-        require(use(world, player, owner, Direction.WEST, Hand.MAIN_HAND, ItemStack.EMPTY, false).isAccepted()
-                        && world.getBlockState(owner) == initial.with(LightBlock.LIT, true)
-                        && world.getBlockState(next) == initial.with(LightBlock.LIT, true),
+        require(use(world, player, owner, Direction.WEST, InteractionHand.MAIN_HAND, ItemStack.EMPTY, false).consumesAction()
+                        && world.getBlockState(owner) == initial.setValue(LightBlock.LIT, true)
+                        && world.getBlockState(next) == initial.setValue(LightBlock.LIT, true),
                 "Ordinary wall interaction stopped powering its existing fixture run");
         var mismatched = new ItemStack(otherWall.asItem(), 3);
-        require(use(world, player, owner, Direction.WEST, Hand.MAIN_HAND, mismatched, false).isAccepted()
+        require(use(world, player, owner, Direction.WEST, InteractionHand.MAIN_HAND, mismatched, false).consumesAction()
                         && world.getBlockState(owner) == initial && world.getBlockState(next) == initial
                         && mismatched.getCount() == 3,
                 "A different Wall Light material changed style instead of using the old power control");
     }
 
-    private static void pendant(CorniceAssemblyLaunchChecks.MemoryWorld world, ProbePlayer player) {
-        var pendant = registerFixture("first_light_pendant", new LightPendantBlock(settings()));
+    private static void pendant(CorniceAssemblyLaunchChecks.MemoryWorld world, ProbePlayer player, LightPendantBlock pendant) {
         var bottom = new BlockPos(22, 6, 22);
-        var middle = bottom.up();
-        var top = bottom.up(2);
-        var initial = pendant.getDefaultState().with(LightPendantBlock.FRAME, LightBlock.Frame.SILVER);
+        var middle = bottom.above();
+        var top = bottom.above(2);
+        var initial = pendant.defaultBlockState().setValue(LightPendantBlock.FRAME, LightBlock.Frame.SILVER);
         for (int i = 0; i < PENDANT_PARTS.size(); i++) {
-            world.states.put(bottom.up(i), initial.with(LightPendantBlock.PART, PENDANT_PARTS.get(i)));
+            world.states.put(bottom.above(i), initial.setValue(LightPendantBlock.PART, PENDANT_PARTS.get(i)));
         }
-        world.states.put(top.up(), Blocks.STONE.getDefaultState());
+        world.states.put(top.above(), Blocks.STONE.defaultBlockState());
         var matching = new ItemStack(pendant.asItem(), 4);
-        var large = initial.with(LightPendantBlock.BODY, LightPendantBlock.Body.LARGE);
+        var large = initial.setValue(LightPendantBlock.BODY, LightPendantBlock.Body.LARGE);
         for (Direction face : Direction.values()) {
-            require(use(world, player, middle, face, Hand.MAIN_HAND, matching, false).isAccepted(),
+            require(use(world, player, middle, face, InteractionHand.MAIN_HAND, matching, false).consumesAction(),
                     "Matching Pendant item did not enlarge on " + face);
             assertPendant(world, bottom, large, true);
-            require(use(world, player, top, face, Hand.OFF_HAND, matching, false).isAccepted(),
+            require(use(world, player, top, face, InteractionHand.OFF_HAND, matching, false).consumesAction(),
                     "Matching Pendant item did not shrink on " + face);
             assertPendant(world, bottom, initial, false);
             require(matching.getCount() == 4, "Pendant size changes consumed the matching item");
         }
 
-        var obstruction = bottom.add(1, 0, 1);
-        world.states.put(obstruction, Blocks.STONE.getDefaultState());
+        var obstruction = bottom.offset(1, 0, 1);
+        world.states.put(obstruction, Blocks.STONE.defaultBlockState());
         var beforeBlocked = Map.copyOf(world.states);
         world.writes.clear();
-        require(use(world, player, top, Direction.EAST, Hand.MAIN_HAND, matching, true) == ActionResult.PASS
-                        && use(world, player, top, Direction.EAST, Hand.MAIN_HAND, Items.DEBUG_STICK.getDefaultStack(), false)
-                        == ActionResult.PASS && world.writes.isEmpty(),
+        require(use(world, player, top, Direction.EAST, InteractionHand.MAIN_HAND, matching, true) == InteractionResult.TRY_WITH_EMPTY_HAND
+                        && use(world, player, top, Direction.EAST, InteractionHand.MAIN_HAND, Items.DEBUG_STICK.getDefaultInstance(), false)
+                        == InteractionResult.TRY_WITH_EMPTY_HAND && world.writes.isEmpty(),
                 "Pendant interaction swallowed ordinary sneak placement or the Debug Stick");
-        require(use(world, player, top, Direction.EAST, Hand.MAIN_HAND, matching, false).isAccepted()
+        require(use(world, player, top, Direction.EAST, InteractionHand.MAIN_HAND, matching, false).consumesAction()
                         && world.writes.isEmpty() && world.states.equals(beforeBlocked) && matching.getCount() == 4,
                 "Obstruction at the bottom of the lamp changed the body, power, world or item");
         world.states.remove(obstruction);
 
-        require(use(world, player, middle, Direction.EAST, Hand.MAIN_HAND, ItemStack.EMPTY, false).isAccepted(),
+        require(use(world, player, middle, Direction.EAST, InteractionHand.MAIN_HAND, ItemStack.EMPTY, false).consumesAction(),
                 "Empty-hand side click did not power down the pendant");
-        var unlit = initial.with(LightPendantBlock.LIT, false);
+        var unlit = initial.setValue(LightPendantBlock.LIT, false);
         assertPendant(world, bottom, unlit, false);
-        require(useOffHandAfterEmptyMain(world, player, top, Direction.EAST, matching).isAccepted(),
+        require(useOffHandAfterEmptyMain(world, player, top, Direction.EAST, matching).consumesAction(),
                 "Matching offhand item could not enlarge the switched-off pendant");
-        var unlitLarge = large.with(LightPendantBlock.LIT, false);
+        var unlitLarge = large.setValue(LightPendantBlock.LIT, false);
         assertPendant(world, bottom, unlitLarge, false);
 
         world.writes.clear();
         for (Direction vertical : List.of(Direction.UP, Direction.DOWN)) {
-            require(use(world, player, bottom, vertical, Hand.MAIN_HAND, ItemStack.EMPTY, false) == ActionResult.PASS
+            require(use(world, player, bottom, vertical, InteractionHand.MAIN_HAND, ItemStack.EMPTY, false) == InteractionResult.TRY_WITH_EMPTY_HAND
                             && world.writes.isEmpty(),
                     "Empty-hand vertical click intercepted placement or changed pendant state");
         }
-        require(use(world, player, top, Direction.NORTH, Hand.MAIN_HAND, ItemStack.EMPTY, false).isAccepted(),
+        require(use(world, player, top, Direction.NORTH, InteractionHand.MAIN_HAND, ItemStack.EMPTY, false).consumesAction(),
                 "Ordinary side click did not turn the enlarged pendant back on");
         assertPendant(world, bottom, large, true);
         require(matching.getCount() == 4, "Pendant control changed the held item count");
@@ -166,32 +168,32 @@ final class LightItemInteractionLaunchChecks {
     private static void assertPendant(CorniceAssemblyLaunchChecks.MemoryWorld world, BlockPos bottom,
                                       BlockState expected, boolean hasHalo) {
         for (int i = 0; i < PENDANT_PARTS.size(); i++) {
-            BlockPos center = bottom.up(i);
-            require(world.getBlockState(center) == expected.with(LightPendantBlock.PART, PENDANT_PARTS.get(i)),
+            BlockPos center = bottom.above(i);
+            require(world.getBlockState(center) == expected.setValue(LightPendantBlock.PART, PENDANT_PARTS.get(i)),
                     "Pendant size changed the frame, power or part at " + center);
             for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) continue;
-                var state = world.getBlockState(center.add(dx, 0, dz));
-                require((i == 0 && hasHalo) ? state.isOf(ModBlocks.LIGHT_PENDANT_HALO) && state.get(LightPendantHaloBlock.LIT)
+                var state = world.getBlockState(center.offset(dx, 0, dz));
+                require((i == 0 && hasHalo) ? state.is(ModBlocks.LIGHT_PENDANT_HALO) && state.getValue(LightPendantHaloBlock.LIT)
                                 : state.isAir(), "Incorrect halo around " + center);
             }
         }
     }
 
-    private static ActionResult use(CorniceAssemblyLaunchChecks.MemoryWorld world, ProbePlayer player,
-                                    BlockPos pos, Direction face, Hand hand, ItemStack held, boolean sneaking) {
+    private static InteractionResult use(CorniceAssemblyLaunchChecks.MemoryWorld world, ProbePlayer player,
+                                    BlockPos pos, Direction face, InteractionHand hand, ItemStack held, boolean sneaking) {
         return use(world, player, hit(pos, face), hand, held, sneaking);
     }
 
-    private static ActionResult use(CorniceAssemblyLaunchChecks.MemoryWorld world, ProbePlayer player,
-                                    BlockHitResult hit, Hand hand, ItemStack held, boolean sneaking) {
+    private static InteractionResult use(CorniceAssemblyLaunchChecks.MemoryWorld world, ProbePlayer player,
+                                    BlockHitResult hit, InteractionHand hand, ItemStack held, boolean sneaking) {
         player.sneaking = sneaking;
-        player.mainHand = hand == Hand.MAIN_HAND ? held : ItemStack.EMPTY;
-        player.offHand = hand == Hand.OFF_HAND ? held : ItemStack.EMPTY;
-        return world.getBlockState(hit.getBlockPos()).onUseWithItem(player.getStackInHand(hand), world, player, hand, hit).toActionResult();
+        player.mainHand = hand == InteractionHand.MAIN_HAND ? held : ItemStack.EMPTY;
+        player.offHand = hand == InteractionHand.OFF_HAND ? held : ItemStack.EMPTY;
+        return world.getBlockState(hit.getBlockPos()).useItemOn(player.getItemInHand(hand), world, player, hand, hit);
     }
 
-    private static ActionResult useOffHandAfterEmptyMain(CorniceAssemblyLaunchChecks.MemoryWorld world,
+    private static InteractionResult useOffHandAfterEmptyMain(CorniceAssemblyLaunchChecks.MemoryWorld world,
                                                         ProbePlayer player, BlockPos pos, Direction face, ItemStack matching) {
         player.sneaking = false;
         player.mainHand = ItemStack.EMPTY;
@@ -200,48 +202,52 @@ final class LightItemInteractionLaunchChecks {
         var before = Map.copyOf(world.states);
         int count = matching.getCount();
         world.writes.clear();
-        require(world.getBlockState(pos).onUseWithItem(player.getStackInHand(Hand.MAIN_HAND), world, player, Hand.MAIN_HAND, hit).toActionResult() == ActionResult.PASS
+        require(world.getBlockState(pos).useItemOn(player.getItemInHand(InteractionHand.MAIN_HAND), world, player, InteractionHand.MAIN_HAND, hit) == InteractionResult.TRY_WITH_EMPTY_HAND
                         && world.writes.isEmpty() && world.states.equals(before) && matching.getCount() == count,
                 "The empty main hand changed the fixture or blocked the matching offhand item");
-        return world.getBlockState(pos).onUseWithItem(player.getStackInHand(Hand.OFF_HAND), world, player, Hand.OFF_HAND, hit).toActionResult();
+        return world.getBlockState(pos).useItemOn(player.getItemInHand(InteractionHand.OFF_HAND), world, player, InteractionHand.OFF_HAND, hit);
     }
 
     private static BlockHitResult hit(BlockPos pos, Direction face) {
-        var point = Vec3d.ofCenter(pos).add(Vec3d.of(face.getVector()).multiply(.5));
+        var point = Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(face.getUnitVec3i()).scale(.5));
         return new BlockHitResult(point, face, pos, false);
     }
 
     private static <T extends Block> T registerFixture(String name, T block) {
         registerBlock(name, block);
-        Registry.register(Registries.ITEM, Identifier.of(NAMESPACE, name), new ErydonBlockItem(block, new Item.Settings()));
+        var id = Identifier.fromNamespaceAndPath(NAMESPACE, name);
+        Registry.register(BuiltInRegistries.ITEM, id, new ErydonBlockItem(block, FixtureProperties.item(id)));
         return block;
     }
 
     private static <T extends Block> T registerBlock(String name, T block) {
-        Registry.register(Registries.BLOCK, Identifier.of(NAMESPACE, name), block);
-        block.getStateManager().getStates().forEach(BlockState::initShapeCache);
+        Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath(NAMESPACE, name), block);
+        block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
         return block;
     }
 
-    private static Block.Settings settings() { return Block.Settings.copy(Blocks.STONE).nonOpaque(); }
+    private static Block.Properties properties() { return FixtureProperties.copy(Blocks.STONE).noOcclusion(); }
 
     private static void require(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static final class ProbePlayer extends PlayerEntity {
-        World world;
+    private static final class ProbePlayer extends Player {
+        Level world;
         ItemStack mainHand;
         ItemStack offHand;
         boolean sneaking;
 
-        private ProbePlayer() { super(null, BlockPos.ORIGIN, 0, new GameProfile(new java.util.UUID(0, 1), "light_probe")); }
-        @Override public World getWorld() { return world; }
-        @Override public ItemStack getStackInHand(Hand hand) { return hand == Hand.MAIN_HAND ? mainHand : offHand; }
+        private ProbePlayer() { super(null, new GameProfile(new java.util.UUID(0, 1), "light_probe")); }
+        @Override public net.minecraft.world.level.GameType gameMode() {
+            return isCreative() ? net.minecraft.world.level.GameType.CREATIVE : net.minecraft.world.level.GameType.SURVIVAL;
+        }
+        @Override public Level level() { return world; }
+        @Override public ItemStack getItemInHand(InteractionHand hand) { return hand == InteractionHand.MAIN_HAND ? mainHand : offHand; }
         @Override public boolean isCreative() { return false; }
         @Override public boolean isSpectator() { return false; }
-        @Override public boolean isSneaking() { return sneaking; }
-        @Override public boolean shouldCancelInteraction() { return sneaking; }
-        @Override public void sendMessage(Text message, boolean actionBar) { }
+        @Override public boolean isShiftKeyDown() { return sneaking; }
+        @Override public boolean isSecondaryUseActive() { return sneaking; }
+        @Override public void sendOverlayMessage(Component message) { }
     }
 }

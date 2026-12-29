@@ -2,32 +2,50 @@
 
 ![Animated ERYDON logo](docs/branding/erydon-logo.gif)
 
-ERYDON is a Fabric mod for Minecraft 1.21.1 focused on detailed architectural
+ERYDON is a Fabric mod for Minecraft 26.4.1 focused on detailed architectural
 building. It provides decorative stone and marble families, connected textures,
 custom slopes and structural pieces, lighting, and classical through modern
 design details.
 
 This repository contains the standard ERYDON mod source and the runtime assets
-required to build its JAR. It does not contain old Git history, development
-worlds, local runtime state, or the separately distributed ERYDON Collection
-32x/64x pack ZIPs.
+required to build its JAR. It preserves the history of the public 1.21.1 source. Development
+worlds, local runtime state and ERYDON Collection 32x/64x packs are separate.
 
-## Changes in 2.1.7
+## 2.1.9 development port
 
-- On Sodium 0.6.13, keep edits made while a chunk section is being built or
-  sorted. This lets both halves of an arch redraw even when the camera stays still.
-- Build slope and coping shapes with fewer intermediate steps. The block
-  states, saved properties and ordered collision boxes are unchanged.
-- Reuse model identifiers and prepare multipart conditions once per block
-  load for supported built-in definitions. Resource pack overrides keep
-  their usual loading path.
+This branch targets Minecraft 26.4.1. Keep a backup of existing worlds and use
+a disposable copy for validation. The 1.21.1 release remains available in
+[the source repository](https://github.com/erydon-mod/erydon-fabric-mc1.21.1).
+The development port uses Java 25, official names, typed payloads, Fabric
+block state models and separate client item definitions. Renderer hooks tied
+to older Sodium and Iris versions and the EMI integration are kept under
+`src/legacy121` for reference.
+
+### Optional renderers
+
+The renderer integration targets Sodium 0.9.4, Iris 1.12.5 and Continuity
+3.0.1+26.3 for Minecraft 26.4.1. These mods are optional. Fabric's renderer
+API is integrated into Sodium. Use the 26.4.1 builds of your mods together.
+
+Sodium now manages a GPU arena and segment-based staging buffers. This branch
+uses its native upload and rebuild handling. Iris 1.12 changed its terrain
+vertex format. ERYDON uses the renderer's native terrain path for column
+lighting and inlay substrates. The previous experimental OpenGL draw route,
+inlay vertex writes and custom column normal transport are disabled. Verify
+the appearance of these surfaces with your shader pack before upgrading a
+world. See [legacy renderer references](src/legacy121/README.md).
+
+Double-column shaft culling is off by default. The validation harness
+enables it with `-Derydon.perf.cull_shaft_ends=true` to compare joined
+shafts against the full mesh. Shader formats and unrecognized renderers
+keep the full geometry.
 
 ## Supported platform
 
-- Minecraft `1.21.1`
-- Fabric Loader `0.19.3` or newer compatible 1.21.1 release
-- Fabric API `0.116.12+1.21.1` or newer compatible 1.21.1 release
-- Java 21
+- Minecraft `26.4.1`
+- Fabric Loader `0.20.1` or newer compatible 26.4.1 release
+- Fabric API `0.170.1+26.4.1` or newer compatible 26.4.1 release
+- Java 25
 - Family compatibility generation `3` (`compat3`)
 
 ERYDON uses its built-in Synapheia engine for repeat and connected-overlay
@@ -41,26 +59,23 @@ See [migrating a pack](docs/synapheia/ARCHITECTURE.md#migrating-a-pack).
 ## Upgrading a world
 
 Back up the original world and the mods folder before upgrading. Test a copy with
-the 1.21.1 versions of every mod that supplied blocks or items. Keep the original
-save for 1.20.1. Minecraft upgrades its save format when it writes the copy.
-
-Use Sodium 0.6.13 for the optional Sodium rendering path. Fabric's renderer API
-is integrated into this Sodium version. Remove Indium when switching to this
-combination. The reference versions for Iris and Continuity are 1.8.8 and 3.0.0.
+the 26.4.1 versions of every mod that supplied blocks or items. Keep the original
+save for the earlier release. Minecraft upgrades its save format when it writes
+the copy.
 
 ## Installation
 
-1. Install Minecraft 1.21.1 and Fabric Loader.
+1. Install Minecraft 26.4.1 and Fabric Loader.
 2. Install Fabric API.
 3. Copy the ERYDON JAR into the instance's `mods` folder.
-4. Optional rendering, recipe-viewer, Mod Menu, EMI, and Axiom integrations are
+4. Optional rendering, REI, JEI, Mod Menu, and Axiom integrations are
    enabled when their compatible mods are installed.
 
 Official Collection resource packs are distributed separately so this source
 repository remains a practical size. Use only releases published by ERYDON's
 official project pages.
 
-IntelliJ's development client includes REI for testing Creative/recipe searches.
+The test classpath includes REI for Creative and recipe searches.
 Reload the Gradle project after dependency changes, then restart the client.
 
 ## Touring the block showcases
@@ -104,7 +119,7 @@ supported cluster. Use `/recalc cancel` to stop a queued or running scan.
 
 ## Build prerequisites
 
-- A 64-bit JDK 21
+- A 64-bit JDK 25
 - Python 3.13 or newer
 - Internet access for Gradle's declared build dependencies
 
@@ -115,7 +130,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-.\gradlew.bat build
+.\gradlew.bat check
 ```
 
 On Linux or macOS:
@@ -125,19 +140,13 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-./gradlew build
+./gradlew check
 ```
 
-Use `build` for everyday work. It reuses passing checks whose inputs still
-match. Use `clean build` for a from-scratch build, as CI does.
-
-The release-shaped output is written to:
-
-`build/libs/erydon-fabric-mc1.21.1-compat3-2.1.8.jar`
-
-The standard `build` task runs compilation, tests, source audits, texture-alias
-validation, restored-family fixture checks, and the final JAR audit. For the
-additional read-only model safety suite, run:
+The `check` task runs compilation, unit tests, source audits, texture alias
+validation and restored-family fixture checks. CI runs `clean check` followed by
+the read-only model safety suite. Run that suite separately with the command
+below.
 
 ```text
 ./gradlew auditErydonModelGeometrySafety
@@ -147,8 +156,8 @@ See `docs/VALIDATION.md` for the public and internal validation boundary.
 
 ## Project status and support
 
-This branch targets Fabric/Minecraft 1.21.1. Bugs and public source questions
-belong in <https://github.com/erydon-mod/erydon-fabric-mc1.21.1/issues>. Security reports should
+This branch targets Fabric/Minecraft 26.4.1. Bugs and public source questions
+belong in <https://github.com/erydon-mod/erydon-fabric-mc26.4.1/issues>. Security reports should
 follow `SECURITY.md`.
 
 ## Licences

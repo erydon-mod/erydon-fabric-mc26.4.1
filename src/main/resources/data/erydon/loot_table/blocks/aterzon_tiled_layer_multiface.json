@@ -7,203 +7,173 @@
         {
           "type": "minecraft:item",
           "name": "erydon:aterzon_tiled_layer_multiface",
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
               "count": 0,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "layers": "1"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "layers": "1"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 1,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "layers": "2"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "layers": "2"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 2,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "layers": "3"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "layers": "3"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 3,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "layers": "4"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "layers": "4"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 4,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "layers": "5"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "layers": "5"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 5,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "layers": "6"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "layers": "6"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 6,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "layers": "7"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "layers": "7"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 7,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "layers": "8"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "layers": "8"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 1,
               "add": true,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "north": "true"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "north": "true"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 1,
               "add": true,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "south": "true"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "south": "true"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 1,
               "add": true,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "west": "true"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "west": "true"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 1,
               "add": true,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "east": "true"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "east": "true"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 1,
               "add": true,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "up": "true"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "up": "true"
                 }
-              ]
+              }
             },
             {
-              "function": "minecraft:set_count",
               "count": 1,
               "add": true,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "erydon:aterzon_tiled_layer_multiface",
-                  "properties": {
-                    "down": "true"
-                  }
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "erydon:aterzon_tiled_layer_multiface",
+                "state": {
+                  "down": "true"
                 }
-              ]
+              }
             }
           ]
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ]
 }

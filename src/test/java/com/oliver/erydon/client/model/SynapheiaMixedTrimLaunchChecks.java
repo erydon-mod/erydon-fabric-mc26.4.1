@@ -6,28 +6,23 @@ import com.oliver.erydon.block.ShallowStairsBottomBlock;
 import com.oliver.erydon.block.ShallowStairsTopBlock;
 import com.oliver.erydon.block.ShallowSlopeBlock;
 import com.oliver.erydon.block.SlopeBlock;
-import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
-import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.resource.metadata.ResourceMetadata;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
-import net.minecraft.client.texture.SpriteDimensions;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.state.property.Property;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -70,12 +65,12 @@ final class SynapheiaMixedTrimLaunchChecks {
         List<BlockState> straight = new ArrayList<>();
         for (var fixture : fixtures) {
             var data = fixture.getAsJsonObject();
-            BlockState state = stair(data.get("form").getAsString()).getDefaultState();
+            BlockState state = stair(data.get("form").getAsString()).defaultBlockState();
             for (var property : data.getAsJsonObject("properties").entrySet())
                 state = with(state, property.getKey(), property.getValue().getAsString());
             String context = data.get("form").getAsString() + "/" + data.get("state").getAsString();
             cellPhase(state, context);
-            for (Direction face : Direction.Type.HORIZONTAL) {
+            for (Direction face : Direction.Plane.HORIZONTAL) {
                 List<Surface> rectangles = SynapheiaMultifaceConnections.surfaces(state).stream()
                         .filter(surface -> surface.face == face && surface.onBoundary(face)).toList();
                 for (int rampProfile = 0; rampProfile < 3; rampProfile++) for (boolean inverted : new boolean[]{false, true}) {
@@ -132,7 +127,7 @@ final class SynapheiaMixedTrimLaunchChecks {
         List<Surface> originals = SynapheiaMultifaceConnections.surfaces(state);
         List<Surface> cells = SynapheiaMultifaceConnections.cellSurfaces(state);
         require(cells == SynapheiaMultifaceConnections.cellSurfaces(state), "Cell patches are not stable: " + context);
-        require(cells == SynapheiaMultifaceConnections.cellSurfaces(state.with(StairsBlock.WATERLOGGED, true)),
+        require(cells == SynapheiaMultifaceConnections.cellSurfaces(state.setValue(StairBlock.WATERLOGGED, true)),
                 "Waterlogging duplicates cell geometry: " + context);
         EnumMap<Direction, Double> originalArea = new EnumMap<>(Direction.class), splitArea = new EnumMap<>(Direction.class);
         for (Surface original : originals) originalArea.merge(original.face, surfaceArea(original), Double::sum);
@@ -168,7 +163,7 @@ final class SynapheiaMixedTrimLaunchChecks {
                 require(SynapheiaMultifaceConnections.trimCellSurface(state, cell.face, source) == cell,
                         "A source subregion borrowed a different cached cell target: " + context + "/" + cell.face + "/" + cellT);
                 Surface inset = new Surface(Arrays.stream(source.points).map(p -> new Point(
-                        p.x()-cell.face.getOffsetX()*.00005F,p.y(),p.z()-cell.face.getOffsetZ()*.00005F)).toArray(Point[]::new));
+                        p.x()-cell.face.getStepX()*.00005F,p.y(),p.z()-cell.face.getStepZ()*.00005F)).toArray(Point[]::new));
                 require(SynapheiaMultifaceConnections.trimCellSurface(state, cell.face, inset) == null,
                         "A nearby inset/safety cap borrowed the cell boundary: " + context + "/" + cell.face);
                 canonicalCellChecks++;
@@ -199,7 +194,7 @@ final class SynapheiaMixedTrimLaunchChecks {
                         "Negative cell selection leaked into cell zero: "+context);
                 int s=(int)Math.floor((lo+hi)*.5);
                 var lowerPhase=new SynapheiaCellGeometry.Cell(s,-1);var upperPhase=new SynapheiaCellGeometry.Cell(s,0);
-                float plane=negative.face.getDirection()==Direction.AxisDirection.POSITIVE?1:0;
+                float plane=negative.face.getAxisDirection()==Direction.AxisDirection.POSITIVE?1:0;
                 Point boundary=negative.face.getAxis()==Direction.Axis.X?new Point(plane,0,(float)((lo+hi)*.5))
                         :new Point((float)((lo+hi)*.5),0,plane);
                 require(lowerPhase.offsetY(negative.face)==-1 && upperPhase.offsetY(negative.face)==0,
@@ -217,7 +212,7 @@ final class SynapheiaMixedTrimLaunchChecks {
         return (float)(Math.abs(world-nearest)<=.001 ? nearest : world);
     }
     private static boolean strictBoundary(Surface surface) {
-        float boundary=surface.face.getDirection()==Direction.AxisDirection.POSITIVE?1:0;
+        float boundary=surface.face.getAxisDirection()==Direction.AxisDirection.POSITIVE?1:0;
         for(Point p:surface.points)if(Math.abs(coordinate(p,surface.face.getAxis().ordinal())-boundary)>.000001)return false;
         return true;
     }
@@ -239,12 +234,11 @@ final class SynapheiaMixedTrimLaunchChecks {
 
     /** The real source emitter must clip every strip and preserve all six ordinary face paths. */
     private static void actualEmission() throws Exception {
-        if (RendererAccess.INSTANCE.getRenderer() == null)
-            RendererAccess.INSTANCE.registerRenderer(IndigoRenderer.INSTANCE);
-        BlockState stair = stair("stairs").getDefaultState().with(StairsBlock.FACING, Direction.EAST)
-                .with(StairsBlock.HALF, BlockHalf.BOTTOM);
+        SynapheiaLaunchFixtures.renderer();
+        BlockState stair = stair("stairs").defaultBlockState().setValue(StairBlock.FACING, Direction.EAST)
+                .setValue(StairBlock.HALF, Half.BOTTOM);
         Block ramp = ramp();
-        Identifier stairId = Registries.BLOCK.getId(stair.getBlock()), rampId = Registries.BLOCK.getId(ramp);
+        Identifier stairId = BuiltInRegistries.BLOCK.getKey(stair.getBlock()), rampId = BuiltInRegistries.BLOCK.getKey(ramp);
         var rule = rule(stairId, rampId);
         Field current = SynapheiaService.class.getDeclaredField("current"); current.setAccessible(true);
         Object previousSnapshot = current.get(null);
@@ -262,24 +256,24 @@ final class SynapheiaMixedTrimLaunchChecks {
         overlay.setAccessible(true);
         Method emit = SynapheiaRepeatBakedModel.class.getDeclaredMethod("emitSourceOverlay",QuadEmitter.class,
                 SynapheiaNeighbourCache.class,Map.class,BlockState.class,BlockPos.class,sourceType); emit.setAccessible(true);
-        try(var contents = new SpriteContents(Identifier.of("erydon","mixed_trim_emission_probe"),new SpriteDimensions(16,16),
-                new NativeImage(16,16,false),ResourceMetadata.NONE)) {
-            List<Sprite> sprites=IntStream.range(0,47).mapToObj(i -> (Sprite)new ProbeSprite(contents,i)).toList();
-            var handles=new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule,List<Sprite>>()
+        try(var contents = new SpriteContents(Identifier.fromNamespaceAndPath("erydon","mixed_trim_emission_probe"),new FrameSize(16,16),
+                new NativeImage(16,16,false))) {
+            List<TextureAtlasSprite> sprites=IntStream.range(0,47).mapToObj(i -> (TextureAtlasSprite)new ProbeSprite(contents,i)).toList();
+            var handles=new ReloadSpriteHandles.Builder<SynapheiaManifest.Rule,List<TextureAtlasSprite>>()
                     .bind(rule,rule.tiles(),()->sprites).build();
             var plan=SynapheiaBlockPlan.compile(stairId,List.of(rule));
             var snapshot=new SynapheiaService.Snapshot(SynapheiaService.current().generation(),Map.of(stairId,List.of(rule)),
                     Map.of(stairId,plan),0,1,"fixture",handles); current.set(null,snapshot);
-            BakedModel wrapped=(BakedModel)Proxy.newProxyInstance(BakedModel.class.getClassLoader(),new Class<?>[]{BakedModel.class},
-                    (proxy,method,args)->{if(method.getName().equals("getParticleSprite"))return sprites.get(0);throw new AssertionError("Unexpected model call "+method);});
-            var renderer=new SynapheiaRepeatBakedModel(wrapped,new ModelIdentifier(stairId,""),plan,snapshot);
+            ErydonModel wrapped=(ErydonModel)Proxy.newProxyInstance(ErydonModel.class.getClassLoader(),new Class<?>[]{ErydonModel.class},
+                    (proxy,method,args)->{if(method.getName().equals("getParticleIcon"))return sprites.get(0);throw new AssertionError("Unexpected model call "+method);});
+            var renderer=new SynapheiaRepeatBakedModel(wrapped,new BlockModelId(stairId,""),plan,snapshot);
             // Isolated half-block fronts/risers and fractional treads receive a physical perimeter.
             // Other isolated planes retain their ordinary physical-mask path.
             for(Surface surface:SynapheiaMultifaceConnections.surfaces(stair)) {
                 var vertices=vertices(surface,0,1);
-                var cache=new SynapheiaNeighbourCache(pos->pos.equals(BlockPos.ORIGIN)?stair:Blocks.AIR.getDefaultState(),BlockPos.ORIGIN);
+                var cache=new SynapheiaNeighbourCache(pos->pos.equals(BlockPos.ZERO)?stair:Blocks.AIR.defaultBlockState(),BlockPos.ZERO);
                 Object selected=select.invoke(renderer,cache,new LinkedHashMap<>(),stair,surface.face,rule,vertices);
-                boolean frontOrRiser=surface.face==stair.get(StairsBlock.FACING).getOpposite()
+                boolean frontOrRiser=surface.face==stair.getValue(StairBlock.FACING).getOpposite()
                         && Math.abs(Arrays.stream(surface.points).mapToDouble(Point::y).max().orElseThrow()
                         -Arrays.stream(surface.points).mapToDouble(Point::y).min().orElseThrow()-.5)<EPS;
                 boolean fractionalTread=surface.face==Direction.UP
@@ -299,30 +293,30 @@ final class SynapheiaMixedTrimLaunchChecks {
                 Object captured=capture.newInstance(surface.face,surface.face,surface.onBoundary(surface.face)?surface.face:null,
                         null,-1,713,vertices,null);
                 Object source=overlay.newInstance(captured,new SynapheiaCellGeometry.Cell(0,0),rule,-1);
-                var builder=RendererAccess.INSTANCE.getRenderer().meshBuilder();
+                var builder=Renderer.get().mutableMesh();
                 require(!SynapheiaMultifaceConnections.isInternalInlayRiser(stair, surface.face, vertices),
                         "A standard stair's half-block face was incorrectly suppressed as a quarter-step riser");
-                require((int)emit.invoke(renderer,builder.getEmitter(),cache,new LinkedHashMap<>(),stair,BlockPos.ORIGIN,source)>0,
+                require((int)emit.invoke(renderer,builder.emitter(),cache,new LinkedHashMap<>(),stair,BlockPos.ZERO,source)>0,
                         "Visible stair face emitted no overlay: "+surface.face);
-                final int[] count={0}; builder.build().forEach(quad->{count[0]++;require(quad.tag()==713,"Fallback face lost its source tag");});
+                final int[] count={0}; builder.forEach(quad->{count[0]++;require(quad.tag()==713,"Fallback face lost its source tag");});
                 require(count[0]>0,"Visible stair face emitted no mesh: "+surface.face);
                 fallbackFaces++;
             }
-            for(Direction face:Direction.Type.HORIZONTAL) {
+            for(Direction face:Direction.Plane.HORIZONTAL) {
                 Direction rampFacing=null; List<Surface> rampSurfaces=null;
-                for(Direction candidate:Direction.Type.HORIZONTAL) {
-                    var mesh=rampMesh(candidate,BlockHalf.BOTTOM);
+                for(Direction candidate:Direction.Plane.HORIZONTAL) {
+                    var mesh=rampMesh(candidate,Half.BOTTOM);
                     Surface side=mesh.stream().filter(s->s.face==face && s.onBoundary(face) && s.points.length==3).findFirst().orElse(null);
                     if(side!=null && Arrays.stream(side.points).anyMatch(p->Math.abs(project(face,p).s-1)<EPS && p.y()>.99)) {
                         rampFacing=candidate; rampSurfaces=mesh; break;
                     }
                 }
                 require(rampFacing!=null,"No real ramp orientation for "+face);
-                BlockState slope=ramp.getDefaultState().with(SlopeBlock.FACING,rampFacing).with(SlopeBlock.HALF,BlockHalf.BOTTOM);
+                BlockState slope=ramp.defaultBlockState().setValue(SlopeBlock.FACING,rampFacing).setValue(SlopeBlock.HALF,Half.BOTTOM);
                 int index=shapeIndex(slope);if(!savedShapes.containsKey(index))savedShapes.put(index,shapeCache.get(index));shapeCache.set(index,rampSurfaces);
                 BlockPos neighbour=face.getAxis()==Direction.Axis.Z?new BlockPos(-1,0,0):new BlockPos(0,0,-1);
-                var cache=new SynapheiaNeighbourCache(pos->pos.equals(BlockPos.ORIGIN)?stair
-                        :pos.equals(neighbour)?slope:Blocks.AIR.getDefaultState(),BlockPos.ORIGIN);
+                var cache=new SynapheiaNeighbourCache(pos->pos.equals(BlockPos.ZERO)?stair
+                        :pos.equals(neighbour)?slope:Blocks.AIR.defaultBlockState(),BlockPos.ZERO);
                 Map<Object,Object> selected=new LinkedHashMap<>();
                 for(Surface surface:SynapheiaMultifaceConnections.surfaces(stair)) {
                     if(surface.face!=face || !surface.onBoundary(face))continue;
@@ -333,15 +327,15 @@ final class SynapheiaMixedTrimLaunchChecks {
                         require((int)value(tile,"tileIndex")==26,"Physical Trim must retain the connected interior tile");
                         Object captured=capture.newInstance(face,face,face,null,-1,719,vertices,null);
                         Object source=overlay.newInstance(captured,new SynapheiaCellGeometry.Cell(0,0),rule,-1);
-                        var builder=RendererAccess.INSTANCE.getRenderer().meshBuilder();
-                        require((int)emit.invoke(renderer,builder.getEmitter(),cache,selected,stair,BlockPos.ORIGIN,source)>0,
+                        var builder=Renderer.get().mutableMesh();
+                        require((int)emit.invoke(renderer,builder.emitter(),cache,selected,stair,BlockPos.ZERO,source)>0,
                                 "Actual mixed source emitted no fragments");
                         double minS=vertices.stream().mapToDouble(v->project(face,v).s).min().orElseThrow();
                         double maxS=vertices.stream().mapToDouble(v->project(face,v).s).max().orElseThrow();
                         double minT=vertices.stream().mapToDouble(v->project(face,v).t).min().orElseThrow();
                         double maxT=vertices.stream().mapToDouble(v->project(face,v).t).max().orElseThrow();
                         final int[] ribbons={0},base={0};
-                        builder.build().forEach(quad->{
+                        builder.forEach(quad->{
                             float meanU=0;
                             for(int vertex=0;vertex<4;vertex++) {
                                 meanU+=quad.u(vertex)/4;
@@ -374,8 +368,8 @@ final class SynapheiaMixedTrimLaunchChecks {
     private static Point lerp(Point a,Point b,float t){return new Point(a.x()+(b.x()-a.x())*t,a.y()+(b.y()-a.y())*t,a.z()+(b.z()-a.z())*t);}
     private static P project(Direction face,SpiralStairCtmGeometry.Vertex p){return new P(face.getAxis()==Direction.Axis.X?p.z():p.x(),face.getAxis()==Direction.Axis.Y?p.z():p.y());}
     private static Object value(Object record,String name)throws Exception{Method method=record.getClass().getDeclaredMethod(name);method.setAccessible(true);return method.invoke(record);}
-    private static int shapeIndex(BlockState state){return ((((ErydonSlopeModelClassifier.Family.STANDARD.ordinal()*4+state.get(SlopeBlock.FACING).getHorizontal())*5+state.get(SlopeBlock.SHAPE).ordinal())*2+state.get(SlopeBlock.HALF).ordinal())*2);}
-    private static final class ProbeSprite extends Sprite{ProbeSprite(SpriteContents contents,int index){super(Identifier.of("erydon","mixed_trim_emission_atlas"),contents,16*47,16,index*16,0);}}
+    private static int shapeIndex(BlockState state){return ((((ErydonSlopeModelClassifier.Family.STANDARD.ordinal()*4+state.getValue(SlopeBlock.FACING).get2DDataValue())*5+state.getValue(SlopeBlock.SHAPE).ordinal())*2+state.getValue(SlopeBlock.HALF).ordinal())*2);}
+    private static final class ProbeSprite extends TextureAtlasSprite{ProbeSprite(SpriteContents contents,int index){super(Identifier.fromNamespaceAndPath("erydon","mixed_trim_emission_atlas"),contents,16*47,16,index*16, 0, 0);}}
 
     private static void composition(Direction face, Surface target,
                                     List<SynapheiaDiagonalTrim.PlacedSurface> placed,
@@ -402,7 +396,7 @@ final class SynapheiaMixedTrimLaunchChecks {
                         unique.get(fan+1).y()-unique.get(0).y(),unique.get(fan+1).z()-unique.get(0).z()));
                 if(normal.dot(normal)>1e-14F)break;
             }
-            require(normal.x() * face.getOffsetX() + normal.y() * face.getOffsetY() + normal.z() * face.getOffsetZ() > 0,
+            require(normal.x() * face.getStepX() + normal.y() * face.getStepY() + normal.z() * face.getStepZ() > 0,
                     "Mixed ribbon faces inward: " + context);
             for (P sample : stripeSamples(face, unique)) {
                 require(insideAny(shapes, sample, EPS * 8), "Opaque Trim escaped the visible union: " + context);
@@ -427,7 +421,7 @@ final class SynapheiaMixedTrimLaunchChecks {
     }
 
     private static void explicitJoinedAndGapControls() {
-        for (Direction face : Direction.Type.HORIZONTAL) for (boolean inverted : new boolean[]{false, true}) {
+        for (Direction face : Direction.Plane.HORIZONTAL) for (boolean inverted : new boolean[]{false, true}) {
             Surface lower = profile(face, mirrored(inverted, List.of(new P(0, 0), new P(1, 0), new P(1, .5), new P(0, .5))));
             Surface upper = profile(face, mirrored(inverted, List.of(new P(0, .5), new P(.5, .5), new P(.5, 1), new P(0, 1))));
             for (double height : new double[]{.5, 1}) {
@@ -453,40 +447,40 @@ final class SynapheiaMixedTrimLaunchChecks {
         for (int rampProfile=0;rampProfile<3;rampProfile++) {
         Block block = ramp(rampProfile);
         EnumMap<Direction,Integer> profileFaces=new EnumMap<>(Direction.class);
-        for (BlockState stair : stairs) for (Direction facing : Direction.Type.HORIZONTAL) for (BlockHalf half : BlockHalf.values()) {
-            BlockState slope = block.getDefaultState().with(SlopeBlock.FACING, facing).with(SlopeBlock.HALF, half);
+        for (BlockState stair : stairs) for (Direction facing : Direction.Plane.HORIZONTAL) for (Half half : Half.values()) {
+            BlockState slope = block.defaultBlockState().setValue(SlopeBlock.FACING, facing).setValue(SlopeBlock.HALF, half);
             List<Surface> ramp = rampMesh(facing, half, rampProfile);
-            var rule = rule(Registries.BLOCK.getId(stair.getBlock()), Registries.BLOCK.getId(block));
+            var rule = rule(BuiltInRegistries.BLOCK.getKey(stair.getBlock()), BuiltInRegistries.BLOCK.getKey(block));
             for (Surface source : SynapheiaMultifaceConnections.surfaces(stair)) for (int direction = 0; direction < 4; direction++) {
-                var offset = SynapheiaRepeatBakedModel.tangentOffset(source.face, direction);
-                var edge = independentEdge(source, offset);
+                var relative = SynapheiaRepeatBakedModel.tangentOffset(source.face, direction);
+                var edge = independentEdge(source, relative);
                 if (edge == null) continue;
                 int covered = 0;
                 for (int sample = 0; sample < 16; sample++) {
-                    Point p = edge[0].shifted(-offset.x(), -offset.y(), -offset.z());
+                    Point p = edge[0].shifted(-relative.x(), -relative.y(), -relative.z());
                     Point d = edge[1].minus(edge[0]);
                     p = new Point(p.x() + d.x() * (sample + .5F) / 16,
                             p.y() + d.y() * (sample + .5F) / 16, p.z() + d.z() * (sample + .5F) / 16);
                     if (joinedAt(source.face, p, ramp)) covered++;
                 }
                 if (covered != 0 && covered != 16) continue; // Partial contacts are pinned by the compositor's independent union oracle.
-                BlockPos neighbour = new BlockPos(offset.x(), offset.y(), offset.z());
-                var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ORIGIN) ? stair
-                        : pos.equals(neighbour) ? slope : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+                BlockPos neighbour = new BlockPos(relative.x(), relative.y(), relative.z());
+                var cache = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ZERO) ? stair
+                        : pos.equals(neighbour) ? slope : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
                 int actual = SynapheiaRepeatBakedModel.surfaceConnectionMask(cache, stair, source.face, rule, source,
                         (state, family) -> ramp);
                 boolean joined = (actual & 1 << (direction * 2)) != 0;
                 require(joined == (covered == 16), "Actual ramp/stair physical edge differs on " + source.face + "/" + facing + "/" + half
-                        + "/" + Registries.BLOCK.getId(stair.getBlock()) + "/" + offset + " covered=" + covered + " mask=" + actual);
+                        + "/" + BuiltInRegistries.BLOCK.getKey(stair.getBlock()) + "/" + relative + " covered=" + covered + " mask=" + actual);
                 if (joined) {
                     JOINED_FACES.merge(source.face, 1, Integer::sum);
                     profileFaces.merge(source.face,1,Integer::sum);
-                    var boundary = rule(Registries.BLOCK.getId(stair.getBlock()));
+                    var boundary = rule(BuiltInRegistries.BLOCK.getKey(stair.getBlock()));
                     int blocked = SynapheiaRepeatBakedModel.surfaceConnectionMask(cache, stair, source.face, boundary, source,
                             (state, family) -> ramp);
                     require((blocked & 1 << (direction * 2)) == 0, "Different material/rule bridged a mixed edge");
-                    var air = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ORIGIN) ? stair
-                            : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+                    var air = new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ZERO) ? stair
+                            : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
                     require(SynapheiaRepeatBakedModel.surfaceConnectionMask(air, stair, source.face, rule, source,
                             (state, family) -> ramp) == 0, "A gap bridged a mixed edge");
                     maskCases += 2;
@@ -500,7 +494,7 @@ final class SynapheiaMixedTrimLaunchChecks {
     }
 
     private static boolean joinedAt(Direction sourceFace, Point p, List<Surface> targets) {
-        Point n = new Point(sourceFace.getOffsetX(), sourceFace.getOffsetY(), sourceFace.getOffsetZ());
+        Point n = new Point(sourceFace.getStepX(), sourceFace.getStepY(), sourceFace.getStepZ());
         for (Surface target : targets) {
             Point normal = geometricNormal(target);
             float cross = normal.cross(n).dot(normal.cross(n));
@@ -517,7 +511,7 @@ final class SynapheiaMixedTrimLaunchChecks {
 
     private static Point geometricNormal(Surface surface) {
         Point normal = surface.points[1].minus(surface.points[0]).cross(surface.points[2].minus(surface.points[0]));
-        if (normal.x() * surface.face.getOffsetX() + normal.y() * surface.face.getOffsetY() + normal.z() * surface.face.getOffsetZ() < 0)
+        if (normal.x() * surface.face.getStepX() + normal.y() * surface.face.getStepY() + normal.z() * surface.face.getStepZ() < 0)
             normal = new Point(-normal.x(), -normal.y(), -normal.z());
         float length = (float)Math.sqrt(normal.dot(normal));
         return new Point(normal.x()/length, normal.y()/length, normal.z()/length);
@@ -541,12 +535,12 @@ final class SynapheiaMixedTrimLaunchChecks {
     }
     private static float coordinate(Point p, int axis) { return axis == 0 ? p.x() : axis == 1 ? p.y() : p.z(); }
 
-    private static List<Surface> rampMesh(Direction facing, BlockHalf half) {
+    private static List<Surface> rampMesh(Direction facing, Half half) {
         return rampMesh(facing,half,0);
     }
-    private static List<Surface> rampMesh(Direction facing, BlockHalf half, int profile) {
+    private static List<Surface> rampMesh(Direction facing, Half half, int profile) {
         int y = switch (facing) { case EAST -> 0; case SOUTH -> 90; case WEST -> 180; case NORTH -> 270; default -> throw new AssertionError(); };
-        FixedSlopeRotation rotation = FixedSlopeRotation.of(half == BlockHalf.TOP ? 180 : 0, y);
+        FixedSlopeRotation rotation = FixedSlopeRotation.of(half == Half.TOP ? 180 : 0, y);
         float high=profile==1?.5F:1,low=profile==2?.5F:0;
         List<Surface> result=new ArrayList<>(List.of(rotated(rotation, Direction.UP, new Point(0,high,0),new Point(0,high,1),new Point(1,low,1),new Point(1,low,0)),
                 rotated(rotation, Direction.DOWN, new Point(0,0,0),new Point(1,0,0),new Point(1,0,1),new Point(0,0,1)),
@@ -642,7 +636,7 @@ final class SynapheiaMixedTrimLaunchChecks {
     private static List<P> projected(Direction face,SynapheiaDiagonalTrim.PlacedSurface placed) { return Arrays.stream(placed.surface().points).map(p -> project(face,p.shifted(placed.x(),placed.y(),placed.z()))).toList(); }
     private static P project(Direction face,Point p) { return new P(face.getAxis()==Direction.Axis.X?p.z():p.x(),face.getAxis()==Direction.Axis.Y?p.z():p.y()); }
     private static P project(Direction face,SynapheiaDiagonalTrim.Vertex p) { return new P(face.getAxis()==Direction.Axis.X?p.z():p.x(),face.getAxis()==Direction.Axis.Y?p.z():p.y()); }
-    private static Surface profile(Direction face,List<P> polygon) { float plane=face.getDirection()==Direction.AxisDirection.POSITIVE?1:0;return new Surface(face,polygon.stream().map(p -> face.getAxis()==Direction.Axis.X?new Point(plane,(float)p.t,(float)p.s):new Point((float)p.s,(float)p.t,plane)).toArray(Point[]::new)); }
+    private static Surface profile(Direction face,List<P> polygon) { float plane=face.getAxisDirection()==Direction.AxisDirection.POSITIVE?1:0;return new Surface(face,polygon.stream().map(p -> face.getAxis()==Direction.Axis.X?new Point(plane,(float)p.t,(float)p.s):new Point((float)p.s,(float)p.t,plane)).toArray(Point[]::new)); }
     private static List<P> mirrored(boolean inverted,List<P> points) { return inverted?points.stream().map(p->new P(p.s,1-p.t)).toList():points; }
     private static SynapheiaDiagonalTrim.PlacedSurface placed(Surface surface) { return new SynapheiaDiagonalTrim.PlacedSurface(surface,0,0,0); }
     private static SynapheiaDiagonalTrim.PlacedSurface shifted(Direction face,Surface surface,int s) { return new SynapheiaDiagonalTrim.PlacedSurface(surface,face.getAxis()==Direction.Axis.Z?s:0,0,face.getAxis()==Direction.Axis.X?s:0); }
@@ -650,16 +644,16 @@ final class SynapheiaMixedTrimLaunchChecks {
     private record Segment(P a,P b) { }
 
     private static Block stair(String form) {
-        Identifier id=Identifier.of("erydon","glacium_trim_bronze_"+form);Block block=Registries.BLOCK.get(id);
+        Identifier id=Identifier.fromNamespaceAndPath("erydon","glacium_trim_bronze_"+form);Block block=BuiltInRegistries.BLOCK.getValue(id);
         if(block!=Blocks.AIR)return block;
-        block=form.equals("stairs")?new StairsBlock(Blocks.STONE.getDefaultState(),Block.Settings.copy(Blocks.STONE))
-                :form.endsWith("bottom")?new ShallowStairsBottomBlock(Blocks.STONE.getDefaultState(),Block.Settings.copy(Blocks.STONE))
-                :new ShallowStairsTopBlock(Blocks.STONE.getDefaultState(),Block.Settings.copy(Blocks.STONE));
-        Registry.register(Registries.BLOCK,id,block);block.getStateManager().getStates().forEach(BlockState::initShapeCache);return block;
+        block=form.equals("stairs")?new StairBlock(Blocks.STONE.defaultBlockState(),SynapheiaLaunchFixtures.stone(id))
+                :form.endsWith("bottom")?new ShallowStairsBottomBlock(Blocks.STONE.defaultBlockState(),SynapheiaLaunchFixtures.stone(id))
+                :new ShallowStairsTopBlock(Blocks.STONE.defaultBlockState(),SynapheiaLaunchFixtures.stone(id));
+        Registry.register(BuiltInRegistries.BLOCK,id,block);block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);return block;
     }
     private static Block ramp() { return ramp(0); }
-    private static Block ramp(int profile) { Identifier id=Identifier.of("erydon","glacium_trim_bronze_"+(profile==0?"slope":profile==1?"slope_shallow_lower":"slope_shallow_upper"));Block block=Registries.BLOCK.get(id);if(block!=Blocks.AIR)return block;block=Registry.register(Registries.BLOCK,id,profile==0?new SlopeBlock(Block.Settings.copy(Blocks.STONE)):new ShallowSlopeBlock(Block.Settings.copy(Blocks.STONE),profile==1?ShallowSlopeBlock.Variant.LOWER:ShallowSlopeBlock.Variant.UPPER));block.getStateManager().getStates().forEach(BlockState::initShapeCache);return block; }
-    @SuppressWarnings({"rawtypes","unchecked"}) private static BlockState with(BlockState state,String name,String value) {Property property=state.getBlock().getStateManager().getProperty(name);return state.with(property,(Comparable)property.parse(value).orElseThrow());}
-    private static SynapheiaManifest.Rule rule(Identifier... blocks) {return new SynapheiaManifest.Rule(Identifier.of("erydon","mixed_trim_probe"),"fixture",SynapheiaManifest.Method.OVERLAY_CTM,IntStream.range(0,47).mapToObj(i->Identifier.of("minecraft","optifine/ctm/overlay/trim/bronze/"+i)).toList(),Set.of(Direction.values()),Set.of(blocks),Set.of(),SynapheiaManifest.OverlayShape.SOURCE,SynapheiaManifest.OverlayConnection.RULE,false,20);}
+    private static Block ramp(int profile) { Identifier id=Identifier.fromNamespaceAndPath("erydon","glacium_trim_bronze_"+(profile==0?"slope":profile==1?"slope_shallow_lower":"slope_shallow_upper"));Block block=BuiltInRegistries.BLOCK.getValue(id);if(block!=Blocks.AIR)return block;block=Registry.register(BuiltInRegistries.BLOCK,id,profile==0?new SlopeBlock(SynapheiaLaunchFixtures.stone(id)):new ShallowSlopeBlock(SynapheiaLaunchFixtures.stone(id),profile==1?ShallowSlopeBlock.Variant.LOWER:ShallowSlopeBlock.Variant.UPPER));block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);return block; }
+    @SuppressWarnings({"rawtypes","unchecked"}) private static BlockState with(BlockState state,String name,String value) {Property property=state.getBlock().getStateDefinition().getProperty(name);return state.setValue(property,(Comparable)property.getValue(value).orElseThrow());}
+    private static SynapheiaManifest.Rule rule(Identifier... blocks) {return new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("erydon","mixed_trim_probe"),"fixture",SynapheiaManifest.Method.OVERLAY_CTM,IntStream.range(0,47).mapToObj(i->Identifier.fromNamespaceAndPath("minecraft","optifine/ctm/overlay/trim/bronze/"+i)).toList(),Set.of(Direction.values()),Set.of(blocks),Set.of(),SynapheiaManifest.OverlayShape.SOURCE,SynapheiaManifest.OverlayConnection.RULE,false,20);}
     private static void require(boolean condition,String message) {if(!condition)throw new AssertionError(message);}
 }

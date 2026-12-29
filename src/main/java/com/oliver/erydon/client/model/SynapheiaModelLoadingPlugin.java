@@ -4,9 +4,8 @@ import com.oliver.erydon.Erydon;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -15,10 +14,10 @@ import java.util.concurrent.Executor;
 
 public final class SynapheiaModelLoadingPlugin
         implements PreparableModelLoadingPlugin<SynapheiaManifest.Prepared> {
-    static final Identifier CTM_PHASE = Identifier.of(Erydon.MOD_ID, "synapheia_ctm");
+    static final Identifier CTM_PHASE = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "synapheia_ctm");
 
     public static void register() {
-        PreparableModelLoadingPlugin.register(SynapheiaModelLoadingPlugin::load,
+        PreparableModelLoadingPlugin.register((shared, executor) -> SynapheiaModelLoadingPlugin.load(shared.resourceManager(), executor),
                 new SynapheiaModelLoadingPlugin());
     }
 
@@ -53,41 +52,40 @@ public final class SynapheiaModelLoadingPlugin
     }
 
     /** Returns whether Synapheia will wrap this placed ERYDON block model. */
-    public static boolean ownsCtmModel(ModelIdentifier placedModel) {
+    public static boolean ownsCtmModel(BlockModelId placedModel) {
         if (placedModel == null
                 || !Erydon.MOD_ID.equals(placedModel.id().getNamespace())
                 || "inventory".equals(placedModel.variant())) {
             return false;
         }
-        Identifier blockId = Identifier.of(placedModel.id().getNamespace(), placedModel.id().getPath());
+        Identifier blockId = placedModel.id();
         return SynapheiaService.current().planFor(blockId) != null;
     }
 
     @Override
-    public void onInitializeModelLoader(SynapheiaManifest.Prepared prepared,
+    public void initialize(SynapheiaManifest.Prepared prepared,
                                         ModelLoadingPlugin.Context pluginContext) {
         SynapheiaService.Snapshot snapshot = SynapheiaService.publish(prepared);
+        DynamicInventoryModel.register(pluginContext, snapshot);
         DynamicBakedModelCache sharedStateModels = new DynamicBakedModelCache();
-        pluginContext.modifyModelAfterBake().addPhaseOrdering(
+        pluginContext.modifyBlockModelAfterBake().addPhaseOrdering(
                 ErydonSlopeModelLoadingPlugin.MINI_CTM_PHASE, CTM_PHASE);
-        pluginContext.modifyModelAfterBake().addPhaseOrdering(
+        pluginContext.modifyBlockModelAfterBake().addPhaseOrdering(
                 GothicArchCtmModelLoadingPlugin.REPEAT_CTM_PHASE, CTM_PHASE);
-        pluginContext.modifyModelAfterBake().addPhaseOrdering(
+        pluginContext.modifyBlockModelAfterBake().addPhaseOrdering(
                 ModernArchCtmModelLoadingPlugin.REPEAT_CTM_PHASE, CTM_PHASE);
-        pluginContext.modifyModelAfterBake().register(CTM_PHASE, (model, context) -> {
-            ModelIdentifier modelId = context.topLevelId();
+        pluginContext.modifyBlockModelAfterBake().register(CTM_PHASE, (nativeModel, context) -> {
+            if (!BlockModelId.owned(context.state())) return nativeModel;
+            ErydonModel model = ErydonModel.of(nativeModel);
+            BlockModelId modelId = BlockModelId.of(context.state());
             if (model == null || modelId == null
                     || !Erydon.MOD_ID.equals(modelId.id().getNamespace())) {
                 return model;
             }
-            Identifier blockId = Identifier.of(modelId.id().getNamespace(), modelId.id().getPath());
+            Identifier blockId = Identifier.fromNamespaceAndPath(modelId.id().getNamespace(), modelId.id().getPath());
             SynapheiaBlockPlan plan = snapshot.planFor(blockId);
             if (plan == null) {
                 return model;
-            }
-            if ("inventory".equals(modelId.variant())) {
-                SynapheiaManifest.Rule groutRule = plan.previewGroutRule();
-                return groutRule == null ? model : new SynapheiaGroutPreviewModel(model, groutRule);
             }
             if (ErydonSlopeModelClassifier.isVerticalLayerPath(blockId.getPath())
                     || model instanceof WindowGothicBakedModel || model instanceof WindowFrenchGeorgianBakedModel) {

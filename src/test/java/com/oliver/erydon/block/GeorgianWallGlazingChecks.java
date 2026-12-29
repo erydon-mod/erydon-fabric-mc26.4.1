@@ -1,15 +1,15 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,19 +20,19 @@ import java.util.function.BiConsumer;
 final class GeorgianWallGlazingChecks {
     private static final List<String> FINISHES = List.of("tinted", "bronze", "silver", "crystal");
 
-    static int verify(ServerWorld world, DiagonalWallBlock wall, BiConsumer<Boolean, String> check) {
+    static int verify(ServerLevel world, DiagonalWallBlock wall, BiConsumer<Boolean, String> check) {
         int layouts = 0;
-        for (Direction facing : Direction.Type.HORIZONTAL) {
-            for (StairShape shape : StairShape.values()) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            for (StairsShape shape : StairsShape.values()) {
                 Direction side = switch (shape) {
-                    case INNER_LEFT, OUTER_LEFT -> facing.rotateYCounterclockwise();
-                    case INNER_RIGHT, OUTER_RIGHT -> facing.rotateYClockwise();
+                    case INNER_LEFT, OUTER_LEFT -> facing.getCounterClockWise();
+                    case INNER_RIGHT, OUTER_RIGHT -> facing.getClockWise();
                     case STRAIGHT -> facing;
                 };
                 List<Direction> routes = side == facing ? List.of(facing) : List.of(facing, side);
                 for (Direction uphill : routes) {
                     for (boolean shallow : List.of(false, true)) {
-                        for (BlockHalf half : BlockHalf.values()) {
+                        for (Half half : Half.values()) {
                             BlockPos base = new BlockPos(8 + 12 * (layouts % 20), 12, 1100 + 10 * (layouts / 20));
                             verifyFlight(world, wall, base, facing, uphill, shape, half, shallow, layouts, check);
                             layouts++;
@@ -44,16 +44,16 @@ final class GeorgianWallGlazingChecks {
         return layouts;
     }
 
-    private static void verifyFlight(ServerWorld world, DiagonalWallBlock wall, BlockPos base, Direction facing,
-                                     Direction uphill, StairShape shape, BlockHalf half, boolean shallow,
+    private static void verifyFlight(ServerLevel world, DiagonalWallBlock wall, BlockPos base, Direction facing,
+                                     Direction uphill, StairsShape shape, Half half, boolean shallow,
                                      int index, BiConsumer<Boolean, String> check) {
         Map<BlockPos, BlockState> stairs = new LinkedHashMap<>();
         Map<BlockPos, BlockState> glass = new LinkedHashMap<>();
-        BlockPos[] expected = GeorgianWallGallery.flight(stairs, base.up(9), uphill, shallow, false);
+        BlockPos[] expected = GeorgianWallGallery.flight(stairs, base.above(9), uphill, shallow, false);
         BlockPos[] placed = GeorgianWallGallery.flight(glass, base, uphill, shallow, false);
         for (int i = 1; i < placed.length; i++) {
             glass.put(placed[i], pane(shallow, i, FINISHES.get((index + i) % FINISHES.size()),
-                    uphill, StairShape.STRAIGHT, half));
+                    uphill, StairsShape.STRAIGHT, half));
         }
         GeorgianWallGallery.addBranches(stairs, expected[0], uphill, true, 2);
         GeorgianWallGallery.addBranches(stairs, expected[3], uphill, false, 2);
@@ -67,7 +67,7 @@ final class GeorgianWallGlazingChecks {
         for (int i = 1; i <= 2; i++) {
             BlockState support = pane(shallow, i, FINISHES.get((index + i) % FINISHES.size()),
                     facing, shape, half);
-            world.setBlockState(placed[i].down(), support, Block.FORCE_STATE | Block.NOTIFY_LISTENERS);
+            world.setBlock(placed[i].below(), support, Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_CLIENTS);
         }
 
         for (int i = 0; i < placed.length; i++) {
@@ -85,11 +85,11 @@ final class GeorgianWallGlazingChecks {
         }
     }
 
-    static BlockState pane(boolean shallow, int i, String finish, Direction facing, StairShape shape, BlockHalf half) {
+    static BlockState pane(boolean shallow, int i, String finish, Direction facing, StairsShape shape, Half half) {
         String suffix = shallow ? "_shallow_slope_" + ((i & 1) == 1 ? "lower" : "upper") : "_slope";
-        Block block = Registries.BLOCK.getOrEmpty(Identifier.of("erydon", "glazing_framed_" + finish + suffix)).orElseThrow();
-        BlockState state = block.getDefaultState().with(Properties.HORIZONTAL_FACING, facing).with(Properties.BLOCK_HALF, half);
-        if (shallow) return state.with(GlazingShallowSlopeBlock.SHAPE, GlazingShallowSlopeBlock.SlopeShape.valueOf(shape.name()));
-        return state.with(GlazingSlopeBlock.SHAPE, GlazingSlopeBlock.SlopeShape.valueOf(shape.name()));
+        Block block = BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("erydon", "glazing_framed_" + finish + suffix)).orElseThrow();
+        BlockState state = block.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, facing).setValue(BlockStateProperties.HALF, half);
+        if (shallow) return state.setValue(GlazingShallowSlopeBlock.SHAPE, GlazingShallowSlopeBlock.SlopeShape.valueOf(shape.name()));
+        return state.setValue(GlazingSlopeBlock.SHAPE, GlazingSlopeBlock.SlopeShape.valueOf(shape.name()));
     }
 }

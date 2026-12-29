@@ -3,13 +3,13 @@ package com.oliver.erydon.mixin;
 import com.oliver.erydon.block.CorniceAssembly;
 import com.oliver.erydon.block.CorniceAssemblyBlock;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
-import net.minecraft.block.BlockState;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.network.ServerPlayerInteractionManager;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerPlayerGameMode;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -18,40 +18,40 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** Remove one aimed-at paid component only after vanilla and Fabric's cancellable BEFORE gates. */
-@Mixin(ServerPlayerInteractionManager.class)
+@Mixin(ServerPlayerGameMode.class)
 public abstract class CorniceAssemblyBreakMixin {
-    @Shadow protected ServerWorld world;
-    @Shadow @Final protected ServerPlayerEntity player;
+    @Shadow protected ServerLevel level;
+    @Shadow @Final protected ServerPlayer player;
 
-    @Inject(method = "tryBreakBlock", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "destroyBlock", at = @At("HEAD"), cancellable = true)
     private void erydon$checkAssemblyPermission(BlockPos pos, CallbackInfoReturnable<Boolean> callback) {
-        if (world.getBlockState(pos).getBlock() instanceof CorniceAssemblyBlock && !world.canPlayerModifyAt(player, pos)) {
+        if (level.getBlockState(pos).getBlock() instanceof CorniceAssemblyBlock && !level.mayInteract(player, pos)) {
             callback.setReturnValue(false);
         }
     }
 
-    @Inject(method = "tryBreakBlock", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/server/world/ServerWorld;removeBlock(Lnet/minecraft/util/math/BlockPos;Z)Z"), cancellable = true)
+    @Inject(method = "destroyBlock", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ServerLevel;removeBlock(Lnet/minecraft/core/BlockPos;Z)Z"), cancellable = true)
     private void erydon$breakAssemblyPart(BlockPos pos, CallbackInfoReturnable<Boolean> callback) {
-        if (!(world.getBlockState(pos).getBlock() instanceof CorniceAssemblyBlock)) return;
-        if (!world.canPlayerModifyAt(player, pos)) { callback.setReturnValue(false); return; }
-        Vec3d start = player.getEyePos();
-        Vec3d end = start.add(player.getRotationVec(1).multiply(6));
-        int index = CorniceAssembly.partIndexAt(world, pos, start, end);
+        if (!(level.getBlockState(pos).getBlock() instanceof CorniceAssemblyBlock)) return;
+        if (!level.mayInteract(player, pos)) { callback.setReturnValue(false); return; }
+        Vec3 start = player.getEyePosition();
+        Vec3 end = start.add(player.getViewVector(1).scale(6));
+        int index = CorniceAssembly.partIndexAt(level, pos, start, end);
         if (index < 0) { callback.setReturnValue(false); return; }
-        BlockState part = CorniceAssembly.contents(world, pos).parts().get(index);
-        ItemStack tool = player.getMainHandStack();
-        if (!tool.getItem().canMine(part, world, pos, player)) { callback.setReturnValue(false); return; }
+        BlockState part = CorniceAssembly.contents(level, pos).parts().get(index);
+        ItemStack tool = player.getMainHandItem();
+        if (!tool.canDestroyBlock(part, level, pos, player)) { callback.setReturnValue(false); return; }
         ItemStack originalTool = tool.copy();
-        boolean harvest = player.canHarvest(part);
-        if (CorniceAssembly.removePart(world, pos, index) == null) { callback.setReturnValue(false); return; }
+        boolean harvest = player.hasCorrectToolForDrops(part);
+        if (CorniceAssembly.removePart(level, pos, index) == null) { callback.setReturnValue(false); return; }
         // Pinned Fabric 0.6.2 invokes AFTER immediately before vanilla's
         // onBroken call. That original call is skipped by this partial removal.
-        PlayerBlockBreakEvents.AFTER.invoker().afterBlockBreak(world, player, pos, part, null);
-        part.getBlock().onBroken(world, pos, part);
+        PlayerBlockBreakEvents.AFTER.invoker().afterBlockBreak(level, player, pos, part, null);
+        part.getBlock().destroy(level, pos, part);
         if (!player.isCreative()) {
-            tool.postMine(world, part, pos, player);
-            if (harvest) part.getBlock().afterBreak(world, player, pos, part, null, originalTool);
+            tool.mineBlock(level, part, pos, player);
+            if (harvest) part.getBlock().playerDestroy(level, player, pos, part, null, originalTool);
         }
         callback.setReturnValue(true);
     }

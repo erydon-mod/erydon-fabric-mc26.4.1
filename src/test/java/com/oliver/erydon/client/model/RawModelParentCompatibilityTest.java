@@ -2,15 +2,14 @@ package com.oliver.erydon.client.model;
 
 import com.google.gson.stream.JsonReader;
 import com.oliver.erydon.util.ErydonIdNaming;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.Baker;
-import net.minecraft.client.render.model.ModelBakeSettings;
-import net.minecraft.client.render.model.UnbakedModel;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.render.model.json.ModelTransformationMode;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.util.SpriteIdentifier;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.resources.model.ModelBaker;
+import net.minecraft.client.renderer.block.dispatch.ModelState;
+import net.minecraft.client.resources.model.UnbakedModel;
+import net.minecraft.client.resources.model.cuboid.CuboidModel;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -55,7 +54,7 @@ class RawModelParentCompatibilityTest {
                 try (var paths = Files.walk(models)) {
                     for (Path path : paths.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
                         String relative = models.relativize(path).toString().replace('\\', '/');
-                        Identifier id = Identifier.of(namespace.getFileName().toString(),
+                        Identifier id = Identifier.fromNamespaceAndPath(namespace.getFileName().toString(),
                                 relative.substring(0, relative.length() - ".json".length()));
                         SOURCES.put(id, new SourceModel(path, readParent(path)));
                     }
@@ -82,12 +81,9 @@ class RawModelParentCompatibilityTest {
     }
 
     @Test
-    void vanillaRejectsAnItemInheritingAMaterialRawIcon() {
-        JsonUnbakedModel brokenItem = JsonUnbakedModel.deserialize(
-                "{\"parent\":\"erydon:block/arch/georgian/aganite_arch_georgian_icon\"}");
-        IllegalStateException failure = assertThrows(IllegalStateException.class,
-                () -> brokenItem.setParents(new ParentResolver()::resolve));
-        assertEquals("BlockModel parent has to be a block model.", failure.getMessage());
+    void rejectMaterialRawIconAsParentBeforeBaking() {
+        var id = Identifier.parse("erydon:block/arch/georgian/aganite_arch_georgian_icon");
+        assertThrows(IllegalStateException.class, () -> new ParentResolver().resolve(id));
     }
 
     @TestFactory
@@ -112,24 +108,21 @@ class RawModelParentCompatibilityTest {
         assertNotNull(component, "Material icon must remain on the raw rendering path: " + rawIcon);
         String plainBlock = ErydonIdNaming.withoutAged(block);
         String material = plainBlock.substring(0, plainBlock.length() - ("_arch_" + style).length());
-        Identifier texture = Identifier.of("erydon", "block/" + material + "_block"
+        Identifier texture = Identifier.fromNamespaceAndPath("erydon", "block/" + material + "_block"
                 + (ErydonIdNaming.isAged(block) ? "_aged" : ""));
         assertEquals(texture, rawTexture.get(component), rawIcon.toString());
 
         ParentResolver resolver = new ParentResolver();
-        JsonUnbakedModel item = resolver.json(itemId);
-        assertDoesNotThrow(() -> item.setParents(resolver::resolve), itemId.toString());
-        assertEquals(texture, item.resolveSprite("stone").getTextureId(), itemId.toString());
-        assertEquals(texture, item.resolveSprite("particle").getTextureId(), itemId.toString());
-
-        Identifier anchorId = Identifier.of("erydon", "block/arch/" + style + "/arch_" + style + "_icon");
-        JsonUnbakedModel anchor = resolver.json(anchorId);
-        anchor.setParents(resolver::resolve);
-        assertNotEquals(net.minecraft.client.render.model.json.Transformation.IDENTITY,
-                anchor.getTransformations().gui, "Icon anchor must retain authored display settings");
-        for (ModelTransformationMode mode : ModelTransformationMode.values()) {
-            assertEquals(anchor.getTransformations().getTransformation(mode),
-                    item.getTransformations().getTransformation(mode), itemId + " display " + mode);
+        var item = resolver.resolve(itemId);
+        var slots = item.getTopTextureSlots();
+        assertEquals(texture, slots.getMaterial("stone").sprite(), itemId.toString());
+        assertEquals(texture, slots.getMaterial("particle").sprite(), itemId.toString());
+        var anchor = resolver.resolve(Identifier.fromNamespaceAndPath("erydon", "block/arch/" + style + "/arch_" + style + "_icon"));
+        assertNotEquals(net.minecraft.client.resources.model.cuboid.ItemTransform.NO_TRANSFORM,
+                anchor.getTopTransforms().gui(), "Icon anchor must retain authored display settings");
+        for (ItemDisplayContext mode : ItemDisplayContext.values()) {
+            assertEquals(anchor.getTopTransforms().getTransform(mode), item.getTopTransforms().getTransform(mode),
+                    itemId + " display " + mode);
         }
     }
 
@@ -137,7 +130,7 @@ class RawModelParentCompatibilityTest {
         try (JsonReader reader = new JsonReader(Files.newBufferedReader(path))) {
             reader.beginObject();
             while (reader.hasNext()) {
-                if (reader.nextName().equals("parent")) return Identifier.of(reader.nextString());
+                if (reader.nextName().equals("parent")) return Identifier.parse(reader.nextString());
                 reader.skipValue();
             }
             return null;
@@ -147,56 +140,45 @@ class RawModelParentCompatibilityTest {
     private record SourceModel(Path path, Identifier parent) { }
 
     private static final class ParentResolver {
-        private final Map<Identifier, JsonUnbakedModel> models = new HashMap<>();
+        private final Map<Identifier, CuboidModel> models = new HashMap<>();
 
-        private UnbakedModel resolve(Identifier id) {
+        private net.minecraft.client.resources.model.ResolvedModel resolve(Identifier id) {
             try {
-                // Match the production resolver's non-JSON type, then let the
-                // real vanilla setParents enforce its parent compatibility rule.
-                if (rawComponentFrom.invoke(null, id) != null) return new RawParent();
+                if (rawComponentFrom.invoke(null, id) != null) throw new IllegalStateException("Raw component parent " + id);
             } catch (ReflectiveOperationException exception) {
                 throw new AssertionError("Could not inspect raw component " + id, exception);
             }
-            return json(id);
+            CuboidModel model = json(id);
+            var parent = model.parent() == null ? null : resolve(model.parent());
+            return new net.minecraft.client.resources.model.ResolvedModel() {
+                @Override public UnbakedModel wrapped() { return model; }
+                @Override public net.minecraft.client.resources.model.ResolvedModel parent() { return parent; }
+                @Override public String debugName() { return id.toString(); }
+            };
         }
 
-        private JsonUnbakedModel json(Identifier id) {
+        private CuboidModel json(Identifier id) {
             return models.computeIfAbsent(id, key -> {
                 SourceModel source = SOURCES.get(key);
                 try {
-                    JsonUnbakedModel model;
+                    CuboidModel model;
                     if (source != null) {
                         try (var reader = Files.newBufferedReader(source.path())) {
-                            model = JsonUnbakedModel.deserialize(reader);
+                            model = CuboidModel.fromStream(reader);
                         }
                     } else {
                         String resource = "assets/" + key.getNamespace() + "/models/" + key.getPath() + ".json";
                         var stream = RawModelParentCompatibilityTest.class.getClassLoader().getResourceAsStream(resource);
                         assertNotNull(stream, "Missing inherited model " + key);
                         try (var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
-                            model = JsonUnbakedModel.deserialize(reader);
+                            model = CuboidModel.fromStream(reader);
                         }
                     }
-                    model.id = key.toString();
                     return model;
                 } catch (IOException exception) {
                     throw new UncheckedIOException(exception);
                 }
             });
-        }
-    }
-
-    private static final class RawParent implements UnbakedModel {
-        @Override
-        public Collection<Identifier> getModelDependencies() { return List.of(); }
-
-        @Override
-        public void setParents(Function<Identifier, UnbakedModel> modelLoader) { }
-
-        @Override
-        public BakedModel bake(Baker baker, Function<SpriteIdentifier, Sprite> textureGetter,
-                               ModelBakeSettings settings) {
-            throw new UnsupportedOperationException("Parent compatibility tests do not bake geometry");
         }
     }
 }

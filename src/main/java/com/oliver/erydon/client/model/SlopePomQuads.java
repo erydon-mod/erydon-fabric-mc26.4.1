@@ -1,9 +1,9 @@
 package com.oliver.erydon.client.model;
 
-import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
-import net.minecraft.client.texture.Sprite;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,18 +13,18 @@ final class SlopePomQuads {
     private SlopePomQuads() {
     }
 
-    static void emit(QuadEmitter emitter, Sprite sprite) {
+    static void emit(QuadEmitter emitter, TextureAtlasSprite sprite) {
         // Ordinary rectangular faces and already-corrected slope tops allocate nothing.
         if (hasStableBounds(emitter)) {
-            emitter.spriteBake(sprite, MutableQuadView.BAKE_ROTATE_NONE);
+            emitter.materialBake(new net.minecraft.client.resources.model.sprite.Material.Baked(sprite, false), MutableQuadView.BAKE_ROTATE_NONE);
             emitter.emit();
             return;
         }
 
-        var material = emitter.material();
+        var material = RenderMaterial.read(emitter);
         var nominalFace = emitter.nominalFace();
         var cullFace = emitter.cullFace();
-        int colorIndex = emitter.colorIndex();
+        int colorIndex = emitter.tintIndex();
         int tag = emitter.tag();
         List<SpiralStairCtmGeometry.CellVertex> source = new ArrayList<>(4);
         for (int index = 0; index < 4; index++) {
@@ -42,11 +42,11 @@ final class SlopePomQuads {
             }
         }
         for (var primitive : ArchRepeatCtmRenderer.pomSafePrimitives(source)) {
-            emitter.material(material);
+            material.apply(emitter);
             emitter.cullFace(cullFace);
             // Setting the cull face also resets the nominal face, even for an unculled incline.
             emitter.nominalFace(nominalFace);
-            emitter.colorIndex(colorIndex);
+            emitter.tintIndex(colorIndex);
             emitter.tag(tag);
             for (int index = 0; index < 4; index++) {
                 var cell = index < primitive.size() ? primitive.get(index)
@@ -61,7 +61,7 @@ final class SlopePomQuads {
                     emitter.normal(index, vertex.normalX(), vertex.normalY(), vertex.normalZ());
                 }
             }
-            emitter.spriteBake(sprite, MutableQuadView.BAKE_ROTATE_NONE);
+            emitter.materialBake(new net.minecraft.client.resources.model.sprite.Material.Baked(sprite, false), MutableQuadView.BAKE_ROTATE_NONE);
             emitter.emit();
         }
     }

@@ -66,14 +66,14 @@ public final class ColumnMeshNormalFormat {
             var instruction = code.get(i);
             if (call(instruction, "org/lwjgl/system/MemoryUtil", "memPutInt", "(JI)V")) {
                 writes++;
-                if (i >= 6 && InlaySubstrateVertexFormat.offset(code, i - 4, "normalOffset")
+                if (i >= 6 && InlaySubstrateVertexFormat.move(code, i - 4, "normalOffset")
                         && variable(code.get(i - 1), Opcodes.ILOAD, 9)) normal++;
             }
             if (call(instruction, NORMALS, "octahedronEncode", "(Lorg/joml/Vector2f;FFF)V")) encode++;
             if (call(instruction, PACKING, "pack", "(FFFF)I") && i + 1 < code.size()
                     && variable(code.get(i + 1), Opcodes.ISTORE, 9)) pack++;
             if (variable(instruction, Opcodes.LSTORE, 1)
-                    && InlaySubstrateVertexFormat.offset(code, i - 3, "stride")) stride++;
+                    && InlaySubstrateVertexFormat.move(code, i - 3, "stride")) stride++;
             if (writes == 9 && instruction instanceof IincInsnNode step && step.var == 10 && step.incr == 1) increment++;
             if (instruction.getOpcode() == Opcodes.LRETURN) {
                 if (i == 0 || !variable(code.get(i - 1), Opcodes.LLOAD, 1)) return false;

@@ -5,7 +5,7 @@ tasks.register('verifyAlcoveTransforms', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotClient'
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     maxHeapSize = '1G'
     def fixture = layout.buildDirectory.dir('alcove-transform-probe')
     def outlineTimings = providers.gradleProperty('erydon.alcoveOutlineTimings').getOrElse('false')
@@ -29,7 +29,7 @@ tasks.register('verifyAlcoveTransforms', JavaExec) {
         systemProperty 'erydon.alcove_test.outline_timings', outlineTimings
         systemProperty 'erydon.perf.georgian_alcove_outline_cache', outlineCache
         def gameJar = classpath.files.find { candidate ->
-            if (!candidate.name.startsWith('minecraft-merged-') || !candidate.name.endsWith('.jar')) return false
+            if (!candidate.name.startsWith('minecraft-') || !candidate.name.endsWith('.jar')) return false
             new java.util.jar.JarFile(candidate).withCloseable { it.getEntry('net/minecraft/client/main/Main.class') != null }
         }
         if (gameJar == null) throw new GradleException('The named Minecraft client archive is missing from the alcove probe classpath')

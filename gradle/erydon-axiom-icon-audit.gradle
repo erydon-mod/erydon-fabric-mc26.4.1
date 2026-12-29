@@ -1,3 +1,20 @@
+// Multipart definitions contain deeply nested arrays and maps. A statically compiled
+// visitor avoids Groovy closure dispatch for each node in the blockstate inventory.
+@groovy.transform.CompileStatic
+class IconReferences {
+    static void collect(Object node, Set<String> output) {
+        if (node instanceof Map) {
+            for (Map.Entry entry : ((Map<?, ?>) node).entrySet()) {
+                Object value = entry.value
+                if (entry.key == 'model' && value instanceof CharSequence) output.add(value.toString())
+                if (value instanceof Map || value instanceof Iterable) collect(value, output)
+            }
+        } else if (node instanceof Iterable) {
+            for (Object child : (Iterable) node) collect(child, output)
+        }
+    }
+}
+
 tasks.register('auditErydonAxiomIconParity') {
     group = 'verification'
     description = 'Inventories every ERYDON block/item icon pair and verifies Axiom uses the Creative/REI item-rendering path.'
@@ -38,19 +55,6 @@ tasks.register('auditErydonAxiomIconParity') {
                 }
             }
             result
-        }
-        def collectModelReferences
-        collectModelReferences = { Object node, Set<String> output ->
-            if (node instanceof Map) {
-                node.each { key, value ->
-                    if (key.toString() == 'model' && value instanceof CharSequence) {
-                        output.add(value.toString())
-                    }
-                    collectModelReferences(value, output)
-                }
-            } else if (node instanceof Iterable) {
-                node.each { value -> collectModelReferences(value, output) }
-            }
         }
         def csv = { Object value ->
             '"' + (value == null ? '' : value.toString()).replace('"', '""') + '"'
@@ -100,7 +104,7 @@ tasks.register('auditErydonAxiomIconParity') {
             }
 
             def placedModels = new TreeSet<String>()
-            collectModelReferences(blockstate, placedModels)
+            IconReferences.collect(blockstate, placedModels)
             def itemParent = itemModel instanceof Map && itemModel.parent instanceof CharSequence
                     ? itemModel.parent.toString()
                     : ''
@@ -131,7 +135,7 @@ tasks.register('auditErydonAxiomIconParity') {
         def registrationsSource = registrationsFile.getText('UTF-8')
 
         boolean creativeUsesBlockItems = creativeSource.contains(
-                'ErydonItemOrdering.orderedBlockItems().forEach(entries::add);')
+                'ErydonItemOrdering.orderedBlockItems().forEach(entries::accept);')
         boolean reiUsesBlockItemStacks = reiSource.contains(
                 'ErydonItemOrdering.orderedBlockStacks()')
                 && reiSource.contains('EntryStacks::of')
@@ -144,11 +148,11 @@ tasks.register('auditErydonAxiomIconParity') {
         boolean axiomUsesItemRenderer = mixinSource.contains(
                 'targets = "com.moulberry.axiom.render.BlockRenderCache"')
                 && mixinSource.contains('method = "shouldRenderAsItem"')
-                && mixinSource.contains('Registries.ITEM.getId(stack.getItem())')
+                && mixinSource.contains('BuiltInRegistries.ITEM.getKey(stack.getItem())')
                 && mixinSource.contains('Erydon.MOD_ID.equals(itemId.getNamespace())')
                 && mixinSource.contains('callbackInfo.setReturnValue(true)')
         def forbiddenMixinWork = [
-                'getBakedModelManager',
+                'getModelManager',
                 'getQuads(',
                 'new ArrayList',
                 'new HashMap',

@@ -2,14 +2,13 @@ package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonObject;
 import com.oliver.erydon.client.pom.ColumnMeshNormalTransport;
-import net.fabricmc.fabric.api.renderer.v1.Renderer;
-import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MeshBuilder;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableMesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.util.TriState;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -106,9 +105,9 @@ final class DoubleColumnMeshGeometry {
             Cell[] result=new Cell[isShaft?4:8];
             for (int layer=0;layer<(isShaft?1:2);layer++) for (int x=0;x<2;x++) for(int z=0;z<2;z++) {
                 List<Face> faces=faces(isShaft,layer,x,z,projections);
-                MeshBuilder builder=renderer.meshBuilder();
-                QuadEmitter emitter=builder.getEmitter();
-                var material=renderer.materialFinder().ambientOcclusion(TriState.FALSE).find();
+                MutableMesh builder=renderer.mutableMesh();
+                QuadEmitter emitter=builder.emitter();
+                var material=new MaterialFinder().ambientOcclusion(TriState.FALSE).find();
                 for(Face face:faces) {
                     for(int i=0;i<4;i++) {
                         // A-B-C-A keeps the encoder's first triangle nonzero
@@ -120,10 +119,10 @@ final class DoubleColumnMeshGeometry {
                         emitter.color(i,-1);
                         emitter.lightmap(i,0);
                     }
-                    emitter.nominalFace(face.lightingHint).cullFace(null).material(material)
+                    material.apply(emitter.nominalFace(face.lightingHint).cullFace(null))
                             .tag(ColumnMeshNormalTransport.tag(face.direction)).emit();
                 }
-                result[layer*4+x*2+z]=new Cell(builder.build(),faces);
+                result[layer*4+x*2+z]=new Cell(builder.immutableCopy(),faces);
             }
             return result;
         }
@@ -144,8 +143,8 @@ final class DoubleColumnMeshGeometry {
     }
 
     record Cell(Mesh mesh, List<Face> faces) {
-        List<BakedQuad> baked(Sprite sprite) {
-            List<BakedQuad> result=new ArrayList<>(faces.size());
+        List<GeometryQuad> baked(TextureAtlasSprite sprite) {
+            List<GeometryQuad> result=new ArrayList<>(faces.size());
             for(Face face:faces) {
                 int[] data=new int[32];
                 for(int i=0;i<4;i++) {
@@ -155,13 +154,13 @@ final class DoubleColumnMeshGeometry {
                     data[at+1]=Float.floatToRawIntBits((float)vertex.y);
                     data[at+2]=Float.floatToRawIntBits((float)vertex.z);
                     data[at+3]=-1;
-                    data[at+4]=Float.floatToRawIntBits(sprite.getFrameU(u(face.direction,vertex)));
-                    data[at+5]=Float.floatToRawIntBits(sprite.getFrameV(v(face.direction,vertex)));
+                    data[at+4]=Float.floatToRawIntBits(sprite.getU(u(face.direction,vertex)));
+                    data[at+5]=Float.floatToRawIntBits(sprite.getV(v(face.direction,vertex)));
                     data[at+7]=(Math.round((float)vertex.nx*127)&255)
                             | (Math.round((float)vertex.ny*127)&255)<<8
                             | (Math.round((float)vertex.nz*127)&255)<<16;
                 }
-                result.add(new BakedQuad(data,-1,face.direction,sprite,true));
+                result.add(new GeometryQuad(data,-1,face.direction,sprite,true));
             }
             return List.copyOf(result);
         }
@@ -262,7 +261,7 @@ final class DoubleColumnMeshGeometry {
             float x=(float)((b.y-a.y)*(c.z-a.z)-(b.z-a.z)*(c.y-a.y));
             float y=(float)((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z));
             float z=(float)((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x));
-            if(x*x+y*y+z*z>AREA_EPSILON) return Direction.getFacing(x,y,z);
+            if(x*x+y*y+z*z>AREA_EPSILON) return Direction.getApproximateNearest(x,y,z);
         }
         throw new IllegalArgumentException("No geometric column face normal");
     }
@@ -283,7 +282,7 @@ final class DoubleColumnMeshGeometry {
         }
         if(maximum<=0||!Double.isFinite(maximum))throw new IllegalArgumentException("No finite source texture plane");
         double length=Math.sqrt(maximum);
-        return Direction.getFacing((float)(nx/length),(float)(ny/length),(float)(nz/length));
+        return Direction.getApproximateNearest((float)(nx/length),(float)(ny/length),(float)(nz/length));
     }
     static float u(Direction face,Vertex v) {
         return (float)switch(face) { case NORTH->1-v.x; case SOUTH,UP,DOWN->v.x;case WEST->v.z;case EAST->1-v.z; };

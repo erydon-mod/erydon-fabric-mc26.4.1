@@ -1,8 +1,7 @@
 package com.oliver.erydon.client.model;
 
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 
 import java.util.List;
 
@@ -34,21 +33,21 @@ public final class ModernArchCtmGeometryAudit {
                 service.modernArchCtmSetName("aganite_rock_arch_modern"));
         assertEquals("unrelated", null, service.modernArchCtmSetName("aganite_arch_gothic"));
 
-        Identifier blockId = Identifier.of("erydon", "aganite_arch_modern");
+        Identifier blockId = Identifier.fromNamespaceAndPath("erydon", "aganite_arch_modern");
         if (!ModernArchCtmModelLoadingPlugin.isWorldModernArchModel(
-                new ModelIdentifier(blockId, "arr=small_top,facing=north,width=1,waterlogged=false"))) {
+                new BlockModelId(blockId, "arr=small_top,facing=north,width=1,waterlogged=false"))) {
             throw new IllegalStateException("World Modern arch model was not classified.");
         }
         if (ModernArchCtmModelLoadingPlugin.isWorldModernArchModel(
-                new ModelIdentifier(blockId, "inventory"))) {
+                new BlockModelId(blockId, "inventory"))) {
             throw new IllegalStateException("Inventory Modern arch must retain its authored icon model.");
         }
         if (ModernArchCtmModelLoadingPlugin.isWorldModernArchModel(
-                new ModelIdentifier(Identifier.of("erydon", "aganite_arch_gothic"), "normal"))) {
+                new BlockModelId(Identifier.fromNamespaceAndPath("erydon", "aganite_arch_gothic"), "normal"))) {
             throw new IllegalStateException("Gothic arch was classified as Modern.");
         }
         if (ModernArchCtmModelLoadingPlugin.isWorldModernArchModel(
-                new ModelIdentifier(Identifier.of("minecraft", "stone"), "normal"))) {
+                new BlockModelId(Identifier.fromNamespaceAndPath("minecraft", "stone"), "normal"))) {
             throw new IllegalStateException("Foreign model was classified as an ERYDON Modern arch.");
         }
     }

@@ -13,16 +13,16 @@ public final class PolishedStoneMaterials {
 
     private PolishedStoneMaterials() { }
 
-    public static boolean enabled(HighPolishSettings settings, String namespace, String path) {
-        if (!settings.enabled() || !includes(namespace, path)) return false;
+    public static boolean enabled(HighPolishSettings properties, String namespace, String path) {
+        if (!properties.enabled() || !includes(namespace, path)) return false;
         if ("daedalon".equals(namespace)) path = materialPath(path);
         String material = path.substring(0, path.indexOf('_'));
-        return settings.enables(material, finish(path));
+        return properties.enables(material, finish(path));
     }
 
-    public static HighPolishSettings.Level level(HighPolishSettings settings, String path) {
+    public static HighPolishSettings.Level level(HighPolishSettings properties, String path) {
         path = materialPath(path);
-        return settings.level(path.substring(0, path.indexOf('_')), finish(path));
+        return properties.level(path.substring(0, path.indexOf('_')), finish(path));
     }
 
     static Finish finish(String path) {

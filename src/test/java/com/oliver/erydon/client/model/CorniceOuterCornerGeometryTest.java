@@ -2,8 +2,7 @@ package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.CorniceConnections;
 import com.oliver.erydon.block.CorniceRun;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -14,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class CorniceOuterCornerGeometryTest {
     @Test void reciprocalWedgesHaveOneSquareOfCoverageInsteadOfTwoOverlappingButtEnds() {
         float depth = .3125F;
-        BakedQuad source = top(depth);
-        int[] original = source.getVertexData().clone();
+        GeometryQuad source = top(depth);
+        int[] original = source.getVertices().clone();
         var first = CorniceOuterCornerGeometry.arm(List.of(source), false, Direction.NORTH);
         var second = CorniceOuterCornerGeometry.arm(List.of(source), true, Direction.NORTH);
         assertEquals(depth * depth / 2, area(first), 1e-9);
@@ -24,27 +23,27 @@ class CorniceOuterCornerGeometryTest {
         // An unmitred quarter-length copy on each arm covers the same square twice.
         double brokenButtArea = 2 * depth * depth;
         assertNotEquals(brokenButtArea, area(first) + area(second), 1e-9);
-        for (BakedQuad quad : first) for (int i = 0; i < 4; i++) assertTrue(value(quad, i, 0) <= value(quad, i, 2));
-        for (BakedQuad quad : second) for (int i = 0; i < 4; i++) assertTrue(value(quad, i, 2) <= value(quad, i, 0));
-        assertArrayEquals(original, source.getVertexData(), "Cached straight source was mutated");
+        for (GeometryQuad quad : first) for (int i = 0; i < 4; i++) assertTrue(value(quad, i, 0) <= value(quad, i, 2));
+        for (GeometryQuad quad : second) for (int i = 0; i < 4; i++) assertTrue(value(quad, i, 2) <= value(quad, i, 0));
+        assertArrayEquals(original, source.getVertices(), "Cached straight source was mutated");
     }
 
     @Test void allFacingsRetainAreaNormalsMetadataAndSafeInterpolatedUvs() {
-        BakedQuad source = top(.5F);
-        for (Direction facing : Direction.Type.HORIZONTAL) {
+        GeometryQuad source = top(.5F);
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
             var result = CorniceOuterCornerGeometry.outer(List.of(source), facing);
             assertEquals(.25, area(result), 1e-9);
-            for (BakedQuad quad : result) {
-                assertEquals(Direction.UP, quad.getFace());
-                assertEquals(source.getColorIndex(), quad.getColorIndex());
-                assertEquals(source.hasShade(), quad.hasShade());
+            for (GeometryQuad quad : result) {
+                assertEquals(Direction.UP, quad.direction());
+                assertEquals(source.getTintIndex(), quad.getTintIndex());
+                assertEquals(source.isShade(), quad.isShade());
                 for (int i = 0; i < 4; i++) {
-                    assertEquals(127, (byte) (quad.getVertexData()[i * 8 + 7] >> 8));
+                    assertEquals(127, (byte) (quad.getVertices()[i * 8 + 7] >> 8));
                     assertEquals(1, value(quad, i, 1));
                     assertTrue(value(quad, i, 4) >= 0 && value(quad, i, 4) <= 1);
                     assertTrue(value(quad, i, 5) >= 0 && value(quad, i, 5) <= 1);
-                    assertEquals(0xFF234567, quad.getVertexData()[i * 8 + 3]);
-                    assertEquals(0x01230045, quad.getVertexData()[i * 8 + 6]);
+                    assertEquals(0xFF234567, quad.getVertices()[i * 8 + 3]);
+                    assertEquals(0x01230045, quad.getVertices()[i * 8 + 6]);
                 }
             }
         }
@@ -65,7 +64,7 @@ class CorniceOuterCornerGeometryTest {
         assertEquals(1, CorniceAngledGeometry.fit(List.of(top(.5F)), b).size());
     }
 
-    private static BakedQuad top(float depth) {
+    private static GeometryQuad top(float depth) {
         int[] data = new int[32];
         float[][] points = {{0, 1, 0}, {0, 1, depth}, {1, 1, depth}, {1, 1, 0}};
         for (int i = 0; i < 4; i++) {
@@ -75,16 +74,16 @@ class CorniceOuterCornerGeometryTest {
             data[at + 4] = Float.floatToRawIntBits(points[i][0]);
             data[at + 5] = Float.floatToRawIntBits(points[i][2]);
         }
-        return new BakedQuad(data, 6, Direction.UP, null, false);
+        return new GeometryQuad(data, 6, Direction.UP, null, false);
     }
 
-    private static double area(List<BakedQuad> quads) {
+    private static double area(List<GeometryQuad> quads) {
         return quads.stream().mapToDouble(q -> triangle(q, 0, 1, 2) + triangle(q, 0, 2, 3)).sum();
     }
-    private static double triangle(BakedQuad q, int a, int b, int c) {
+    private static double triangle(GeometryQuad q, int a, int b, int c) {
         double x = value(q, b, 0) - value(q, a, 0), z = value(q, b, 2) - value(q, a, 2);
         double u = value(q, c, 0) - value(q, a, 0), w = value(q, c, 2) - value(q, a, 2);
         return Math.abs(x * w - z * u) / 2;
     }
-    private static float value(BakedQuad q, int vertex, int slot) { return Float.intBitsToFloat(q.getVertexData()[vertex * 8 + slot]); }
+    private static float value(GeometryQuad q, int vertex, int slot) { return Float.intBitsToFloat(q.getVertices()[vertex * 8 + slot]); }
 }

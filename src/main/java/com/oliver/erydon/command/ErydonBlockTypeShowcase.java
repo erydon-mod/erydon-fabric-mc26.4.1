@@ -4,15 +4,15 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.oliver.erydon.Erydon;
 import com.oliver.erydon.util.ClusterRecalcSupport;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.command.argument.BlockPosArgumentType;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.structure.StructurePlacementData;
-import net.minecraft.structure.StructureTemplate;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
 
 /** Keep the exact template used for the warning until that placement is confirmed. */
 record ErydonBlockTypeShowcase(StructureTemplate template, int displayCount) implements ShowcasePlacementPlan {
@@ -30,27 +30,27 @@ record ErydonBlockTypeShowcase(StructureTemplate template, int displayCount) imp
             this.height = height;
             this.depth = depth;
             this.displays = displays;
-            this.id = Identifier.of(Erydon.MOD_ID, "showcase/blocktypes/" + key);
+            this.id = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "showcase/blocktypes/" + key);
         }
 
-        Text title() {
-            return Text.translatable("showcase.erydon.blocktypes." + key + ".name");
+        Component title() {
+            return Component.translatable("showcase.erydon.blocktypes." + key + ".name");
         }
 
-        ErydonBlockTypeShowcase prepare(ServerWorld world, int floorY) throws CommandSyntaxException {
-            StructureTemplate structure = world.getStructureTemplateManager().getTemplate(id).orElse(null);
+        ErydonBlockTypeShowcase prepare(ServerLevel world, int floorY) throws CommandSyntaxException {
+            StructureTemplate structure = world.getStructureTemplateManager().get(id).orElse(null);
             // Missing registry entries decode as air. Reject a stale or incomplete template
             // before offering to clear any space, including after a data pack reload.
-            var placement = new StructurePlacementData();
+            var placement = new StructurePlaceSettings();
             if (structure == null || structure.getSize().getX() != width || structure.getSize().getY() != height
                     || structure.getSize().getZ() != depth
-                    || !structure.getInfosForBlock(BlockPos.ORIGIN, placement, Blocks.AIR).isEmpty()
-                    || structure.getInfosForBlock(BlockPos.ORIGIN, placement, Blocks.DARK_OAK_SIGN).size() != displays + 1) {
-                throw new SimpleCommandExceptionType(Text.translatable(
+                    || !structure.filterBlocks(BlockPos.ZERO, placement, Blocks.AIR).isEmpty()
+                    || structure.filterBlocks(BlockPos.ZERO, placement, Blocks.DARK_OAK_SIGN).size() != displays + 1) {
+                throw new SimpleCommandExceptionType(Component.translatable(
                         "showcase.erydon.blocktypes.unavailable", title())).create();
             }
-            if (floorY < world.getBottomY() || floorY + height > world.getTopY()) {
-                throw BlockPosArgumentType.OUT_OF_WORLD_EXCEPTION.create();
+            if (floorY < world.getMinY() || floorY + height > world.getMaxY() + 1) {
+                throw BlockPosArgument.ERROR_OUT_OF_WORLD.create();
             }
             return new ErydonBlockTypeShowcase(structure, displays);
         }
@@ -61,9 +61,9 @@ record ErydonBlockTypeShowcase(StructureTemplate template, int displayCount) imp
     @Override public int depth() { return template.getSize().getZ(); }
 
     @Override
-    public void place(ServerWorld world, BlockPos origin) {
-        var placement = new StructurePlacementData().setIgnoreEntities(true).setLiquidSettings(net.minecraft.structure.StructureLiquidSettings.APPLY_WATERLOGGING).setUpdateNeighbors(true);
-        if (!template.place(world, origin, origin, placement, world.getRandom(), Block.NOTIFY_ALL)) {
+    public void place(ServerLevel world, BlockPos origin) {
+        var placement = new StructurePlaceSettings().setIgnoreEntities(true).setLiquidSettings(net.minecraft.world.level.levelgen.structure.templatesystem.LiquidSettings.APPLY_WATERLOGGING).setKnownShape(true);
+        if (!template.placeInWorld(world, origin, origin, placement, world.getRandom(), Block.UPDATE_ALL)) {
             throw new IllegalStateException("Could not place block showcase at " + origin);
         }
         ClusterRecalcSupport.scanBox(world, new ClusterRecalcSupport.Box(

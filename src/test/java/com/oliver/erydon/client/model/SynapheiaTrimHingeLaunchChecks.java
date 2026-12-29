@@ -3,17 +3,17 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.ShallowStairsBottomBlock;
 import com.oliver.erydon.block.ShallowStairsTopBlock;
 import com.oliver.erydon.block.SlopeBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -43,17 +43,17 @@ final class SynapheiaTrimHingeLaunchChecks {
         var rule = rule(lower, upper, ramp);
         BiFunction<BlockState, ErydonSlopeModelClassifier.Family, List<Surface>> meshes = (state, family) -> {
             require(family == ErydonSlopeModelClassifier.Family.STANDARD, "Hinge requested a nonstandard mesh");
-            return rampMesh(state.get(SlopeBlock.FACING), state.get(SlopeBlock.HALF));
+            return rampMesh(state.getValue(SlopeBlock.FACING), state.getValue(SlopeBlock.HALF));
         };
-        for (Direction facing : Direction.Type.HORIZONTAL) {
-            BlockState stair = lower.getDefaultState().with(StairsBlock.FACING, facing).with(StairsBlock.SHAPE, StairShape.STRAIGHT);
-            BlockState slope = ramp.getDefaultState().with(SlopeBlock.FACING, facing)
-                    .with(SlopeBlock.SHAPE, SlopeBlock.SlopeShape.STRAIGHT).with(SlopeBlock.HALF, BlockHalf.BOTTOM);
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockState stair = lower.defaultBlockState().setValue(StairBlock.FACING, facing).setValue(StairBlock.SHAPE, StairsShape.STRAIGHT);
+            BlockState slope = ramp.defaultBlockState().setValue(SlopeBlock.FACING, facing)
+                    .setValue(SlopeBlock.SHAPE, SlopeBlock.SlopeShape.STRAIGHT).setValue(SlopeBlock.HALF, Half.BOTTOM);
             Direction back = facing.getOpposite();
-            int x = facing.getOffsetX(), z = facing.getOffsetZ();
+            int x = facing.getStepX(), z = facing.getStepZ();
             List<Surface> treads = SynapheiaMultifaceConnections.surfaces(stair).stream().filter(s -> s.face == Direction.UP).toList();
             Surface high = treads.stream().filter(s -> plane(s, Direction.Axis.Y, .5F)).findFirst().orElseThrow();
-            Surface wall = rampMesh(facing, BlockHalf.BOTTOM).stream().filter(s -> s.face == back).findFirst().orElseThrow();
+            Surface wall = rampMesh(facing, Half.BOTTOM).stream().filter(s -> s.face == back).findFirst().orElseThrow();
             List<SynapheiaDiagonalTrim.PlacedSurface> covers = SynapheiaMultifaceConnections.surfaces(stair).stream()
                     .filter(s -> s.face == facing && s.onBoundary(facing))
                     .map(s -> new SynapheiaDiagonalTrim.PlacedSurface(s, -x, 0, -z)).toList();
@@ -100,12 +100,12 @@ final class SynapheiaTrimHingeLaunchChecks {
             // or differently oriented/unsupported profiles can open this hinge.
             empty(cache(stair, slope, 2 * x, 0, 2 * z), stair, Direction.UP, rule, treads, meshes, "air gap");
             empty(cache(stair, slope, x, 1, z), stair, Direction.UP, rule, treads, meshes, "height gap");
-            empty(cache(slope, silver.getDefaultState().with(StairsBlock.FACING, facing), -x, 0, -z), slope, back, rule, List.of(wall), meshes, "alloy boundary");
-            empty(cache(slope, otherStone.getDefaultState().with(StairsBlock.FACING, facing), -x, 0, -z), slope, back, rule, List.of(wall), meshes, "stone boundary");
-            empty(cache(stair, slope.with(SlopeBlock.FACING, facing.rotateYClockwise()), x, 0, z), stair, Direction.UP, rule, treads, meshes, "different facing");
-            empty(cache(stair, slope.with(SlopeBlock.HALF, BlockHalf.TOP), x, 0, z), stair, Direction.UP, rule, treads, meshes, "inverted ramp");
-            empty(cache(stair.with(StairsBlock.SHAPE, StairShape.INNER_LEFT), slope, x, 0, z), stair.with(StairsBlock.SHAPE, StairShape.INNER_LEFT), Direction.UP, rule, treads, meshes, "corner stair");
-            BlockState upperState = upper.getDefaultState().with(StairsBlock.FACING, facing);
+            empty(cache(slope, silver.defaultBlockState().setValue(StairBlock.FACING, facing), -x, 0, -z), slope, back, rule, List.of(wall), meshes, "alloy boundary");
+            empty(cache(slope, otherStone.defaultBlockState().setValue(StairBlock.FACING, facing), -x, 0, -z), slope, back, rule, List.of(wall), meshes, "stone boundary");
+            empty(cache(stair, slope.setValue(SlopeBlock.FACING, facing.getClockWise()), x, 0, z), stair, Direction.UP, rule, treads, meshes, "different facing");
+            empty(cache(stair, slope.setValue(SlopeBlock.HALF, Half.TOP), x, 0, z), stair, Direction.UP, rule, treads, meshes, "inverted ramp");
+            empty(cache(stair.setValue(StairBlock.SHAPE, StairsShape.INNER_LEFT), slope, x, 0, z), stair.setValue(StairBlock.SHAPE, StairsShape.INNER_LEFT), Direction.UP, rule, treads, meshes, "corner stair");
+            BlockState upperState = upper.defaultBlockState().setValue(StairBlock.FACING, facing);
             empty(cache(upperState, slope, x, 0, z), upperState, Direction.UP, rule,
                     SynapheiaMultifaceConnections.surfaces(upperState), meshes, "upper profile");
         }
@@ -116,7 +116,7 @@ final class SynapheiaTrimHingeLaunchChecks {
     }
 
     private static void horizontalL(Block upper) {
-        BlockState state = upper.getDefaultState().with(StairsBlock.FACING, Direction.NORTH);
+        BlockState state = upper.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH);
         Surface tread = SynapheiaMultifaceConnections.surfaces(state).stream()
                 .filter(s -> s.face == Direction.UP && plane(s, Direction.Axis.Y, 1)).findFirst().orElseThrow();
         Surface cube = SynapheiaSlopeConnections.cubeFace(Direction.UP);
@@ -138,9 +138,9 @@ final class SynapheiaTrimHingeLaunchChecks {
     }
 
     /** Native straight ramp vertices and production scalar rotation, as used by MixedTrim. */
-    private static List<Surface> rampMesh(Direction facing, BlockHalf half) {
+    private static List<Surface> rampMesh(Direction facing, Half half) {
         int y = switch (facing) { case EAST -> 0; case SOUTH -> 90; case WEST -> 180; case NORTH -> 270; default -> throw new AssertionError(); };
-        FixedSlopeRotation rotation = FixedSlopeRotation.of(half == BlockHalf.TOP ? 180 : 0, y);
+        FixedSlopeRotation rotation = FixedSlopeRotation.of(half == Half.TOP ? 180 : 0, y);
         List<Surface> result = new ArrayList<>(List.of(
                 rotated(rotation, Direction.UP, new Point(0,1,0), new Point(0,1,1), new Point(1,0,1), new Point(1,0,0)),
                 rotated(rotation, Direction.DOWN, new Point(0,0,0), new Point(1,0,0), new Point(1,0,1), new Point(0,0,1)),
@@ -197,23 +197,23 @@ final class SynapheiaTrimHingeLaunchChecks {
     private static SynapheiaDiagonalTrim.PlacedSurface placed(Surface s) { return new SynapheiaDiagonalTrim.PlacedSurface(s,0,0,0); }
     private static SynapheiaNeighbourCache cache(BlockState source, BlockState neighbour, int x, int y, int z) {
         BlockPos target = new BlockPos(x,y,z);
-        return new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ORIGIN) ? source : pos.equals(target) ? neighbour : Blocks.AIR.getDefaultState(), BlockPos.ORIGIN);
+        return new SynapheiaNeighbourCache(pos -> pos.equals(BlockPos.ZERO) ? source : pos.equals(target) ? neighbour : Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
     }
     private static Block register(String path, int type) {
-        Identifier id = Identifier.of("erydon", path);
-        Block existing = Registries.BLOCK.get(id);
+        Identifier id = Identifier.fromNamespaceAndPath("erydon", path);
+        Block existing = BuiltInRegistries.BLOCK.getValue(id);
         if (existing != Blocks.AIR) return existing;
-        Block block = type == 0 ? new ShallowStairsBottomBlock(Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE))
-                : type == 1 ? new ShallowStairsTopBlock(Blocks.STONE.getDefaultState(), Block.Settings.copy(Blocks.STONE))
-                : new SlopeBlock(Block.Settings.copy(Blocks.STONE));
-        Registry.register(Registries.BLOCK,id,block);
-        block.getStateManager().getStates().forEach(BlockState::initShapeCache);
+        Block block = type == 0 ? new ShallowStairsBottomBlock(Blocks.STONE.defaultBlockState(), SynapheiaLaunchFixtures.stone(id))
+                : type == 1 ? new ShallowStairsTopBlock(Blocks.STONE.defaultBlockState(), SynapheiaLaunchFixtures.stone(id))
+                : new SlopeBlock(SynapheiaLaunchFixtures.stone(id));
+        Registry.register(BuiltInRegistries.BLOCK,id,block);
+        block.getStateDefinition().getPossibleStates().forEach(BlockState::initCache);
         return block;
     }
     private static SynapheiaManifest.Rule rule(Block... blocks) {
-        return new SynapheiaManifest.Rule(Identifier.of("erydon","trim_hinge_probe"),"fixture", SynapheiaManifest.Method.OVERLAY_CTM,
-                IntStream.range(0,47).mapToObj(i -> Identifier.of("minecraft","optifine/ctm/overlay/trim/bronze/"+i)).toList(),
-                Set.of(Direction.values()), Arrays.stream(blocks).map(Registries.BLOCK::getId).collect(java.util.stream.Collectors.toUnmodifiableSet()),
+        return new SynapheiaManifest.Rule(Identifier.fromNamespaceAndPath("erydon","trim_hinge_probe"),"fixture", SynapheiaManifest.Method.OVERLAY_CTM,
+                IntStream.range(0,47).mapToObj(i -> Identifier.fromNamespaceAndPath("minecraft","optifine/ctm/overlay/trim/bronze/"+i)).toList(),
+                Set.of(Direction.values()), Arrays.stream(blocks).map(BuiltInRegistries.BLOCK::getKey).collect(java.util.stream.Collectors.toUnmodifiableSet()),
                 Set.of(), SynapheiaManifest.OverlayShape.SOURCE, SynapheiaManifest.OverlayConnection.RULE, true,20);
     }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

@@ -2,33 +2,32 @@ package com.oliver.erydon.block;
 
 import com.oliver.erydon.ErydonConfig;
 import com.oliver.erydon.util.ClusterRecalcSafety;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.EnumProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.ItemActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.StringIdentifiable;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldAccess;
-import net.minecraft.world.WorldView;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.LinkedHashSet;
@@ -41,13 +40,13 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
      * Direction towards the supporting block (same convention as CoverBlock / LayerVertical...)
      * Property name is still "facing".
      */
-    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
 
-    public static final EnumProperty<Frame> FRAME = EnumProperty.of("frame", Frame.class);
-    public static final EnumProperty<Part> PART = EnumProperty.of("part", Part.class);
-    public static final EnumProperty<Bracket> BRACKET = EnumProperty.of("bracket", Bracket.class);
-    public static final EnumProperty<Style> STYLE = EnumProperty.of("style", Style.class);
-    public static final BooleanProperty LIT = Properties.LIT;
+    public static final EnumProperty<Frame> FRAME = EnumProperty.create("frame", Frame.class);
+    public static final EnumProperty<Part> PART = EnumProperty.create("part", Part.class);
+    public static final EnumProperty<Bracket> BRACKET = EnumProperty.create("bracket", Bracket.class);
+    public static final EnumProperty<Style> STYLE = EnumProperty.create("style", Style.class);
+    public static final BooleanProperty LIT = BlockStateProperties.LIT;
 
     private static final boolean SHARE_MODERN_SHAPES = Boolean.parseBoolean(System.getProperty("erydon.perf.share_light_layer_shapes", "true"));
     private static final ThreadLocal<Boolean> REFLOWING = ThreadLocal.withInitial(() -> false);
@@ -94,24 +93,24 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
     private static final VoxelShape WALL_BASE_SHAPE_SOUTH = rotateYByQuarter(WALL_BASE_SHAPE_NORTH, 2);
     private static final VoxelShape WALL_BASE_SHAPE_WEST = rotateYByQuarter(WALL_BASE_SHAPE_NORTH, 3);
 
-    private static final VoxelShape WALL_SINGLE_SHAPE_NORTH = VoxelShapes.union(
+    private static final VoxelShape WALL_SINGLE_SHAPE_NORTH = Shapes.or(
             WALL_BASE_SHAPE_NORTH,
-            VoxelShapes.cuboid(5.25 / 16.0, 10.5 / 16.0, 0.25 / 16.0, 10.75 / 16.0, 1.0, 5.75 / 16.0)
+            Shapes.create(5.25 / 16.0, 10.5 / 16.0, 0.25 / 16.0, 10.75 / 16.0, 1.0, 5.75 / 16.0)
     );
     private static final VoxelShape WALL_SINGLE_SHAPE_EAST = rotateYByQuarter(WALL_SINGLE_SHAPE_NORTH, 1);
     private static final VoxelShape WALL_SINGLE_SHAPE_SOUTH = rotateYByQuarter(WALL_SINGLE_SHAPE_NORTH, 2);
     private static final VoxelShape WALL_SINGLE_SHAPE_WEST = rotateYByQuarter(WALL_SINGLE_SHAPE_NORTH, 3);
 
-    private static final VoxelShape WALL_DOUBLE_SHAPE_NORTH = VoxelShapes.union(
+    private static final VoxelShape WALL_DOUBLE_SHAPE_NORTH = Shapes.or(
             WALL_BASE_SHAPE_NORTH,
-            VoxelShapes.cuboid(1.75 / 16.0, 10.5 / 16.0, 0.25 / 16.0, 14.25 / 16.0, 1.0, 5.75 / 16.0)
+            Shapes.create(1.75 / 16.0, 10.5 / 16.0, 0.25 / 16.0, 14.25 / 16.0, 1.0, 5.75 / 16.0)
     );
     private static final VoxelShape WALL_DOUBLE_SHAPE_EAST = rotateYByQuarter(WALL_DOUBLE_SHAPE_NORTH, 1);
     private static final VoxelShape WALL_DOUBLE_SHAPE_SOUTH = rotateYByQuarter(WALL_DOUBLE_SHAPE_NORTH, 2);
     private static final VoxelShape WALL_DOUBLE_SHAPE_WEST = rotateYByQuarter(WALL_DOUBLE_SHAPE_NORTH, 3);
 
     public static int luminance(BlockState state) {
-        if (!state.get(LIT)) {
+        if (!state.getValue(LIT)) {
             return 0;
         }
         return state.getBlock() instanceof WallLightBlock ? ErydonConfig.wallLightLevel() : ErydonConfig.modernLightLevel();
@@ -133,114 +132,114 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
 
     private static VoxelShape rotateY90(VoxelShape shape) {
         // Rotate 90 deg around Y: NORTH -> EAST -> SOUTH -> WEST
-        final VoxelShape[] out = new VoxelShape[]{VoxelShapes.empty()};
-        shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
+        final VoxelShape[] out = new VoxelShape[]{Shapes.empty()};
+        shape.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
             double newMinX = 1.0 - maxZ;
             double newMaxX = 1.0 - minZ;
             double newMinZ = minX;
             double newMaxZ = maxX;
-            out[0] = VoxelShapes.combine(out[0],
-                    VoxelShapes.cuboid(newMinX, minY, newMinZ, newMaxX, maxY, newMaxZ),
-                    BooleanBiFunction.OR);
+            out[0] = Shapes.joinUnoptimized(out[0],
+                    Shapes.create(newMinX, minY, newMinZ, newMaxX, maxY, newMaxZ),
+                    BooleanOp.OR);
         });
         return out[0];
     }
 
     private static VoxelShape rotateX180(VoxelShape shape) {
-        final VoxelShape[] out = new VoxelShape[]{VoxelShapes.empty()};
-        shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
+        final VoxelShape[] out = new VoxelShape[]{Shapes.empty()};
+        shape.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
             double newMinY = 1.0 - maxY;
             double newMaxY = 1.0 - minY;
             double newMinZ = 1.0 - maxZ;
             double newMaxZ = 1.0 - minZ;
-            out[0] = VoxelShapes.combine(out[0],
-                    VoxelShapes.cuboid(minX, newMinY, newMinZ, maxX, newMaxY, newMaxZ),
-                    BooleanBiFunction.OR);
+            out[0] = Shapes.joinUnoptimized(out[0],
+                    Shapes.create(minX, newMinY, newMinZ, maxX, newMaxY, newMaxZ),
+                    BooleanOp.OR);
         });
         return out[0];
     }
 
     private static VoxelShape makeSmallBodyShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.7110848040456362, 0.375, 0.018140683436089156, 0.7423348040456362, 0.625, 0.08064068343608916), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.6439413540764009, 0.1875, 0.11554322907640086, 0.7064413540764009, 0.8125, 0.14679322907640086), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.562651278091751, 0.0625, 0.16581165476026347, 0.625151278091751, 0.9375, 0.19706165476026347), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.46886875, 0, 0.179818125, 0.53136875, 1, 0.211068125), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.37484872190824897, 0.0625, 0.16581165476026347, 0.43734872190824897, 0.9375, 0.19706165476026347), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.29355864592359915, 0.1875, 0.11554322907640086, 0.35605864592359915, 0.8125, 0.14679322907640086), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.25766519595436377, 0.375, 0.018140683436089156, 0.28891519595436377, 0.625, 0.08064068343608916), BooleanBiFunction.OR);
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.7110848040456362, 0.375, 0.018140683436089156, 0.7423348040456362, 0.625, 0.08064068343608916), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.6439413540764009, 0.1875, 0.11554322907640086, 0.7064413540764009, 0.8125, 0.14679322907640086), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.562651278091751, 0.0625, 0.16581165476026347, 0.625151278091751, 0.9375, 0.19706165476026347), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.46886875, 0, 0.179818125, 0.53136875, 1, 0.211068125), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.37484872190824897, 0.0625, 0.16581165476026347, 0.43734872190824897, 0.9375, 0.19706165476026347), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.29355864592359915, 0.1875, 0.11554322907640086, 0.35605864592359915, 0.8125, 0.14679322907640086), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.25766519595436377, 0.375, 0.018140683436089156, 0.28891519595436377, 0.625, 0.08064068343608916), BooleanOp.OR);
         return shape;
     }
 
     private static VoxelShape makeBracketFullShape() {
-        return VoxelShapes.cuboid(0.377625, 0.37745875, 0, 0.621375, 0.62254125, 0.03125);
+        return Shapes.create(0.377625, 0.37745875, 0, 0.621375, 0.62254125, 0.03125);
     }
 
     private static VoxelShape makeLargeEndShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.711084886027292, 0, 0.0340756802170752, 0.742334886027292, 0.25, 0.0965756802170752), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.6439414502815644, 0, 0.1314778321546768, 0.7064414502815644, 0.625, 0.1627278321546768), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.5626520704792513, 0, 0.18174670108213728, 0.6251520704792513, 0.875, 0.21299670108213728), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.46886875, 0, 0.195753125, 0.53136875, 1, 0.227003125), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.37484792952074875, 0, 0.18174670108213728, 0.43734792952074875, 0.875, 0.21299670108213728), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.2935585497184357, 0, 0.1314778321546768, 0.3560585497184357, 0.625, 0.1627278321546768), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.257665113972708, 0, 0.03407568021707519, 0.288915113972708, 0.25, 0.09657568021707519), BooleanBiFunction.OR);
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.711084886027292, 0, 0.0340756802170752, 0.742334886027292, 0.25, 0.0965756802170752), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.6439414502815644, 0, 0.1314778321546768, 0.7064414502815644, 0.625, 0.1627278321546768), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.5626520704792513, 0, 0.18174670108213728, 0.6251520704792513, 0.875, 0.21299670108213728), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.46886875, 0, 0.195753125, 0.53136875, 1, 0.227003125), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.37484792952074875, 0, 0.18174670108213728, 0.43734792952074875, 0.875, 0.21299670108213728), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.2935585497184357, 0, 0.1314778321546768, 0.3560585497184357, 0.625, 0.1627278321546768), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.257665113972708, 0, 0.03407568021707519, 0.288915113972708, 0.25, 0.09657568021707519), BooleanOp.OR);
         return shape;
     }
 
     private static VoxelShape makeLargeMidShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.7110847797602634, 0, 0.034075653091751035, 0.7423347797602634, 1, 0.09657565309175103), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.6595667960181391, 0, 0.11585278713466263, 0.6908167960181391, 1, 0.17835278713466263), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.5626521422688963, 0, 0.18174660718497126, 0.6251521422688963, 1, 0.21299660718497126), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.46886875, 0, 0.195753125, 0.53136875, 1, 0.227003125), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.37484790530639595, 0, 0.18174636800782604, 0.43734790530639595, 1, 0.21299636800782604), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.30918338704012266, 0, 0.11585322907640089, 0.34043338704012266, 1, 0.1783532290764009), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(0.25766526781502874, 0, 0.03407589226889626, 0.28891526781502874, 1, 0.09657589226889626), BooleanBiFunction.OR);
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.7110847797602634, 0, 0.034075653091751035, 0.7423347797602634, 1, 0.09657565309175103), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.6595667960181391, 0, 0.11585278713466263, 0.6908167960181391, 1, 0.17835278713466263), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.5626521422688963, 0, 0.18174660718497126, 0.6251521422688963, 1, 0.21299660718497126), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.46886875, 0, 0.195753125, 0.53136875, 1, 0.227003125), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.37484790530639595, 0, 0.18174636800782604, 0.43734790530639595, 1, 0.21299636800782604), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.30918338704012266, 0, 0.11585322907640089, 0.34043338704012266, 1, 0.1783532290764009), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(0.25766526781502874, 0, 0.03407589226889626, 0.28891526781502874, 1, 0.09657589226889626), BooleanOp.OR);
         return shape;
     }
 
     private static VoxelShape makeBracketHalfShape() {
-        return VoxelShapes.cuboid(0.37745875, 0, 0, 0.62254125, 0.14850000000000002, 0.03125);
+        return Shapes.create(0.37745875, 0, 0, 0.62254125, 0.14850000000000002, 0.03125);
     }
 
     private static VoxelShape makeWallBaseShape() {
-        VoxelShape shape = VoxelShapes.empty();
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(6.75 / 16.0, 8.75 / 16.0, 0, 9.25 / 16.0, 11.25 / 16.0, 0.5 / 16.0), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(7.25 / 16.0, 9.5 / 16.0, 0, 8.75 / 16.0, 10.5 / 16.0, 3.0 / 16.0), BooleanBiFunction.OR);
-        shape = VoxelShapes.combine(shape, VoxelShapes.cuboid(7.25 / 16.0, 0.5 / 16.0, 2.75 / 16.0, 8.75 / 16.0, 11.0 / 16.0, 3.25 / 16.0), BooleanBiFunction.OR);
+        VoxelShape shape = Shapes.empty();
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(6.75 / 16.0, 8.75 / 16.0, 0, 9.25 / 16.0, 11.25 / 16.0, 0.5 / 16.0), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(7.25 / 16.0, 9.5 / 16.0, 0, 8.75 / 16.0, 10.5 / 16.0, 3.0 / 16.0), BooleanOp.OR);
+        shape = Shapes.joinUnoptimized(shape, Shapes.create(7.25 / 16.0, 0.5 / 16.0, 2.75 / 16.0, 8.75 / 16.0, 11.0 / 16.0, 3.25 / 16.0), BooleanOp.OR);
         return shape;
     }
 
-    public LightBlock(Settings settings) {
-        this(settings, Layout.MODERN);
+    public LightBlock(Properties properties) {
+        this(properties, Layout.MODERN);
     }
 
-    public LightBlock(Settings settings, Layout layout) {
-        super(settings.dynamicBounds());
+    public LightBlock(Properties properties, Layout layout) {
+        super(properties.dynamicShape());
         this.layout = layout;
-        BlockState defaultState = this.getStateManager().getDefaultState()
-                .with(FACING, Direction.NORTH)
-                .with(FRAME, Frame.BRONZE)
-                .with(STYLE, Style.SINGLE)
-                .with(LIT, true);
+        BlockState defaultBlockState = this.getStateDefinition().any()
+                .setValue(FACING, Direction.NORTH)
+                .setValue(FRAME, Frame.BRONZE)
+                .setValue(STYLE, Style.SINGLE)
+                .setValue(LIT, true);
         if (!usesCompactWallStateSchema()) {
-            defaultState = defaultState
-                    .with(PART, Part.SINGLE)
-                    .with(BRACKET, layout == Layout.MODERN ? Bracket.FULL : Bracket.NONE);
+            defaultBlockState = defaultBlockState
+                    .setValue(PART, Part.SINGLE)
+                    .setValue(BRACKET, layout == Layout.MODERN ? Bracket.FULL : Bracket.NONE);
         }
-        this.setDefaultState(defaultState);
+        this.registerDefaultState(defaultBlockState);
     }
 
     @Override
-    public @Nullable BlockState getPlacementState(ItemPlacementContext ctx) {
+    public @Nullable BlockState getStateForPlacement(BlockPlaceContext ctx) {
         if (layout == Layout.WALL) {
             return getWallPlacementState(ctx);
         }
 
-        Direction side = ctx.getSide();
-        BlockPos pos = ctx.getBlockPos();
-        World world = ctx.getWorld();
+        Direction side = ctx.getClickedFace();
+        BlockPos pos = ctx.getClickedPos();
+        Level world = ctx.getLevel();
 
         Direction facing;
         Frame frame = Frame.BRONZE;
@@ -252,8 +251,8 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
 
             BlockState source = findVerticalStyleSource(world, pos, facing);
             if (source != null) {
-                frame = source.get(FRAME);
-                lit = source.get(LIT);
+                frame = source.getValue(FRAME);
+                lit = source.getValue(LIT);
             }
         } else {
             // Top/bottom click convenience: inherit support direction from a neighbour.
@@ -261,25 +260,25 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
             if (source == null) {
                 return null;
             }
-            facing = source.get(FACING);
-            frame = source.get(FRAME);
-            lit = source.get(LIT);
+            facing = source.getValue(FACING);
+            frame = source.getValue(FRAME);
+            lit = source.getValue(LIT);
         }
 
-        BlockState placed = this.getDefaultState()
-                .with(FACING, facing)
-                .with(FRAME, frame)
-                .with(PART, Part.SINGLE)
-                .with(BRACKET, Bracket.FULL)
-                .with(LIT, lit);
+        BlockState placed = this.defaultBlockState()
+                .setValue(FACING, facing)
+                .setValue(FRAME, frame)
+                .setValue(PART, Part.SINGLE)
+                .setValue(BRACKET, Bracket.FULL)
+                .setValue(LIT, lit);
 
-        return placed.canPlaceAt(world, pos) ? placed : null;
+        return placed.canSurvive(world, pos) ? placed : null;
     }
 
-    private @Nullable BlockState getWallPlacementState(ItemPlacementContext ctx) {
-        Direction side = ctx.getSide();
-        BlockPos pos = ctx.getBlockPos();
-        World world = ctx.getWorld();
+    private @Nullable BlockState getWallPlacementState(BlockPlaceContext ctx) {
+        Direction side = ctx.getClickedFace();
+        BlockPos pos = ctx.getClickedPos();
+        Level world = ctx.getLevel();
 
         Direction facing;
         Frame frame = Frame.BRONZE;
@@ -291,124 +290,126 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
 
             BlockState source = findVerticalStyleSource(world, pos, facing);
             if (source != null) {
-                frame = source.get(FRAME);
-                style = source.get(STYLE);
-                lit = source.get(LIT);
+                frame = source.getValue(FRAME);
+                style = source.getValue(STYLE);
+                lit = source.getValue(LIT);
             }
         } else {
             BlockState source = findAnyVerticalSource(world, pos);
             if (source == null) {
                 return null;
             }
-            facing = source.get(FACING);
-            frame = source.get(FRAME);
-            style = source.get(STYLE);
-            lit = source.get(LIT);
+            facing = source.getValue(FACING);
+            frame = source.getValue(FRAME);
+            style = source.getValue(STYLE);
+            lit = source.getValue(LIT);
         }
 
-        BlockState placed = this.getDefaultState()
-                .with(FACING, facing)
-                .with(FRAME, frame)
-                .with(STYLE, style)
-                .with(LIT, lit);
+        BlockState placed = this.defaultBlockState()
+                .setValue(FACING, facing)
+                .setValue(FRAME, frame)
+                .setValue(STYLE, style)
+                .setValue(LIT, lit);
         if (!usesCompactWallStateSchema()) {
             placed = placed
-                    .with(PART, Part.SINGLE)
-                    .with(BRACKET, Bracket.NONE);
+                    .setValue(PART, Part.SINGLE)
+                    .setValue(BRACKET, Bracket.NONE);
         }
 
-        return placed.canPlaceAt(world, pos) ? placed : null;
+        return placed.canSurvive(world, pos) ? placed : null;
     }
 
     @Override
-    public void onPlaced(World world, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack itemStack) {
-        super.onPlaced(world, pos, state, placer, itemStack);
-        if (layout != Layout.MODERN || world.isClient || REFLOWING.get()) {
+    public void setPlacedBy(Level world, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack itemStack) {
+        super.setPlacedBy(world, pos, state, placer, itemStack);
+        if (layout != Layout.MODERN || world.isClientSide() || REFLOWING.get()) {
             return;
         }
         reflowCluster(world, pos);
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
+    public void affectNeighborsAfterRemoval(BlockState state, net.minecraft.server.level.ServerLevel world, BlockPos pos, boolean moved) {
+        BlockState newState = world.getBlockState(pos);
         if (layout != Layout.MODERN) {
-            super.onStateReplaced(state, world, pos, newState, moved);
+            super.affectNeighborsAfterRemoval(state, world, pos, moved);
             return;
         }
 
-        if (!world.isClient && !REFLOWING.get()) {
-            boolean changedClusterKey = state.isOf(this)
-                    && (!newState.isOf(this) || !hasSameClusterKey(state, newState));
-            boolean changedAutoState = newState.isOf(this)
-                    && (!state.isOf(this)
-                    || state.get(PART) != newState.get(PART)
-                    || state.get(BRACKET) != newState.get(BRACKET)
+        if (!world.isClientSide() && !REFLOWING.get()) {
+            boolean changedClusterKey = state.is(this)
+                    && (!newState.is(this) || !hasSameClusterKey(state, newState));
+            boolean changedAutoState = newState.is(this)
+                    && (!state.is(this)
+                    || state.getValue(PART) != newState.getValue(PART)
+                    || state.getValue(BRACKET) != newState.getValue(BRACKET)
                     || !hasSameClusterKey(state, newState));
 
             if (changedClusterKey) {
-                reflowCluster(world, pos.up());
-                reflowCluster(world, pos.down());
+                reflowCluster(world, pos.above());
+                reflowCluster(world, pos.below());
             }
             if (changedAutoState) {
                 reflowCluster(world, pos);
             }
         }
 
-        super.onStateReplaced(state, world, pos, newState, moved);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 
     @Override
-    public VoxelShape getRaycastShape(BlockState state, BlockView world, BlockPos pos) {
-        return getOutlineShape(state, world, pos, ShapeContext.absent());
+    public VoxelShape getInteractionShape(BlockState state, BlockGetter world, BlockPos pos) {
+        return getShape(state, world, pos, CollisionContext.empty());
     }
 
     @Override
-    public boolean canPlaceAt(BlockState state, WorldView world, BlockPos pos) {
-        Direction supportDir = state.get(FACING);
-        BlockPos supportPos = pos.offset(supportDir);
+    public boolean canSurvive(BlockState state, LevelReader world, BlockPos pos) {
+        Direction supportDir = state.getValue(FACING);
+        BlockPos supportPos = pos.relative(supportDir);
         BlockState support = world.getBlockState(supportPos);
         return StackableLayer.singleVerticalFace(support) != null
-                || support.isSideSolidFullSquare(world, supportPos, supportDir.getOpposite());
+                || support.isFaceSturdy(world, supportPos, supportDir.getOpposite());
     }
 
     @Override
-    public BlockState getStateForNeighborUpdate(BlockState state, Direction direction, BlockState neighborState,
-                                                WorldAccess world, BlockPos pos, BlockPos neighborPos) {
-        Direction supportDir = state.get(FACING);
-        if (direction == supportDir && !state.canPlaceAt(world, pos)) {
-            return net.minecraft.block.Blocks.AIR.getDefaultState();
+    public BlockState updateShape(BlockState state, net.minecraft.world.level.LevelReader world,
+                net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction direction,
+                BlockPos neighborPos, BlockState neighborState, net.minecraft.util.RandomSource random) {
+        Direction supportDir = state.getValue(FACING);
+        if (direction == supportDir && !state.canSurvive(world, pos)) {
+            return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
         }
 
         return state;
     }
 
     @Override
-    public void neighborUpdate(BlockState state, World world, BlockPos pos, Block sourceBlock,
-                               BlockPos sourcePos, boolean notify) {
-        if (layout != Layout.MODERN || world.isClient || !sourcePos.equals(pos.offset(state.get(FACING)))
-                || !(WallLightSupport.isLayer(sourceBlock) || WallLightSupport.isLayer(world.getBlockState(sourcePos).getBlock()))) return;
+    public void neighborChanged(BlockState state, Level world, BlockPos pos,
+                                Block sourceBlock, net.minecraft.world.level.redstone.Orientation orientation, boolean notify) {
+        if (layout != Layout.MODERN || world.isClientSide()
+                || !(WallLightSupport.isLayer(sourceBlock) || WallLightSupport.isLayer(world.getBlockState(pos.relative(state.getValue(FACING))).getBlock()))) return;
         // The support can move the middle of a run onto or off the mounting plane of either neighbour.
-        reflowCluster(world, pos.up());
+        reflowCluster(world, pos.above());
         reflowCluster(world, pos);
-        reflowCluster(world, pos.down());
+        reflowCluster(world, pos.below());
     }
 
     @Override
-    public ItemActionResult onUseWithItem(net.minecraft.item.ItemStack usedStack, BlockState state, World world, BlockPos pos, PlayerEntity player, Hand hand, BlockHitResult hit) {
-        if (player.getStackInHand(hand).isOf(Items.DEBUG_STICK)) {
-            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        if (player.getItemInHand(hand).is(Items.DEBUG_STICK)) {
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
 
-        if (world.isClient) {
-            return ItemActionResult.SUCCESS;
+        if (world.isClientSide()) {
+            return InteractionResult.SUCCESS;
         }
 
-        syncClusterLit(world, pos, state, !state.get(LIT));
-        return ItemActionResult.SUCCESS;
+        syncClusterLit(world, pos, state, !state.getValue(LIT));
+        return InteractionResult.SUCCESS;
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         if (usesCompactWallStateSchema()) {
             builder.add(FACING, FRAME, STYLE, LIT);
             return;
@@ -417,34 +418,34 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        WallLightMount mount = WallLightSupport.offset(world, pos, state);
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        WallLightMount mount = WallLightSupport.relative(world, pos, state);
         if (mount == WallLightMount.NONE) return ordinaryShape(state);
 
         boolean wall = layout == Layout.WALL;
-        int variant = wall ? state.get(STYLE).ordinal()
-                : state.get(PART).ordinal() * MountedShapes.BRACKET_COUNT + state.get(BRACKET).ordinal();
+        int variant = wall ? state.getValue(STYLE).ordinal()
+                : state.getValue(PART).ordinal() * MountedShapes.BRACKET_COUNT + state.getValue(BRACKET).ordinal();
         var cache = wall ? MountedShapes.WALL : MountedShapes.MODERN;
         int index = variant * WallLightMount.POSE_COUNT + mount.cacheIndex();
         VoxelShape cached = cache.get(index);
         if (cached != null) return cached;
-        VoxelShape shape = ordinaryShape(state).offset(mount.x(), 0, mount.z());
+        VoxelShape shape = ordinaryShape(state).move(mount.x(), 0, mount.z());
         return cache.compareAndSet(index, null, shape) ? shape : cache.get(index);
     }
 
     private VoxelShape ordinaryShape(BlockState state) {
         if (layout == Layout.WALL) {
-            Direction facing = state.get(FACING);
-            return switch (state.get(STYLE)) {
+            Direction facing = state.getValue(FACING);
+            return switch (state.getValue(STYLE)) {
                 case SINGLE -> shapeForFacing(facing, WALL_SINGLE_SHAPE_NORTH, WALL_SINGLE_SHAPE_EAST, WALL_SINGLE_SHAPE_SOUTH, WALL_SINGLE_SHAPE_WEST);
                 case DOUBLE -> shapeForFacing(facing, WALL_DOUBLE_SHAPE_NORTH, WALL_DOUBLE_SHAPE_EAST, WALL_DOUBLE_SHAPE_SOUTH, WALL_DOUBLE_SHAPE_WEST);
             };
         }
 
-        Direction facing = state.get(FACING);
-        Part part = state.get(PART);
-        Bracket bracket = state.get(BRACKET);
-        return SHARE_MODERN_SHAPES ? ModernShapes.SHAPES[facing.getHorizontal()][part.ordinal()][bracket.ordinal()]
+        Direction facing = state.getValue(FACING);
+        Part part = state.getValue(PART);
+        Bracket bracket = state.getValue(BRACKET);
+        return SHARE_MODERN_SHAPES ? ModernShapes.SHAPES[facing.get2DDataValue()][part.ordinal()][bracket.ordinal()]
                 : makeModernShape(facing, part, bracket);
     }
 
@@ -463,10 +464,10 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
             Part[] parts = Part.values();
             Bracket[] brackets = Bracket.values();
             VoxelShape[][][] shapes = new VoxelShape[4][parts.length][brackets.length];
-            for (Direction facing : Direction.Type.HORIZONTAL) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
                 for (Part part : parts) {
                     for (Bracket bracket : brackets) {
-                        shapes[facing.getHorizontal()][part.ordinal()][bracket.ordinal()] =
+                        shapes[facing.get2DDataValue()][part.ordinal()][bracket.ordinal()] =
                                 makeModernShape(facing, part, bracket);
                     }
                 }
@@ -483,12 +484,12 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
             case BOTTOM -> shapeForFacing(facing, LARGE_END_BOTTOM_SHAPE_NORTH, LARGE_END_BOTTOM_SHAPE_EAST, LARGE_END_BOTTOM_SHAPE_SOUTH, LARGE_END_BOTTOM_SHAPE_WEST);
         };
         VoxelShape bracket = switch (bracketType) {
-            case NONE -> VoxelShapes.empty();
+            case NONE -> Shapes.empty();
             case FULL -> shapeForFacing(facing, BRACKET_FULL_SHAPE_NORTH, BRACKET_FULL_SHAPE_EAST, BRACKET_FULL_SHAPE_SOUTH, BRACKET_FULL_SHAPE_WEST);
             case HALF_TOP -> shapeForFacing(facing, BRACKET_HALF_TOP_SHAPE_NORTH, BRACKET_HALF_TOP_SHAPE_EAST, BRACKET_HALF_TOP_SHAPE_SOUTH, BRACKET_HALF_TOP_SHAPE_WEST);
             case HALF_BOTTOM -> shapeForFacing(facing, BRACKET_HALF_BOTTOM_SHAPE_NORTH, BRACKET_HALF_BOTTOM_SHAPE_EAST, BRACKET_HALF_BOTTOM_SHAPE_SOUTH, BRACKET_HALF_BOTTOM_SHAPE_WEST);
         };
-        return VoxelShapes.union(body, bracket);
+        return Shapes.or(body, bracket);
     }
 
     private static VoxelShape shapeForFacing(Direction facing, VoxelShape north, VoxelShape east, VoxelShape south, VoxelShape west) {
@@ -502,60 +503,60 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return getOutlineShape(state, world, pos, context);
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return getShape(state, world, pos, context);
     }
 
     @Override
-    public int getOpacity(BlockState state, BlockView world, BlockPos pos) {
+    public int getLightDampening(BlockState state) {
         // Lighting workers do not need the shape of a non-opaque fixture.
         return 0;
     }
 
     @Override
-    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+    public boolean propagatesSkylightDown(BlockState state) {
         return true;
     }
 
     @Override
-    public BlockRenderType getRenderType(BlockState state) {
-        return BlockRenderType.MODEL;
+    public RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
     }
 
     @Override
-    public BlockState rotate(BlockState state, net.minecraft.util.BlockRotation rotation) {
-        return state.with(FACING, rotation.rotate(state.get(FACING)));
+    public BlockState rotate(BlockState state, net.minecraft.world.level.block.Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    public BlockState mirror(BlockState state, net.minecraft.util.BlockMirror mirror) {
-        return rotate(state, mirror.getRotation(state.get(FACING)));
+    public BlockState mirror(BlockState state, net.minecraft.world.level.block.Mirror mirror) {
+        return rotate(state, mirror.getRotation(state.getValue(FACING)));
     }
 
-    private boolean isClusterCompatible(BlockView world, BlockState anchor, WallLightMount mount,
+    private boolean isClusterCompatible(BlockGetter world, BlockState anchor, WallLightMount mount,
                                         BlockPos pos, BlockState candidate) {
         if (!hasSameClusterKey(anchor, candidate)) return false;
         if (layout == Layout.WALL) return true;
-        WallLightMount other = WallLightSupport.offset(world, pos, candidate);
+        WallLightMount other = WallLightSupport.relative(world, pos, candidate);
         return mount.x() == other.x() && mount.z() == other.z();
     }
 
     private boolean hasSameClusterKey(BlockState a, BlockState b) {
-        return a.isOf(this)
-                && b.isOf(this)
-                && a.get(FACING) == b.get(FACING)
-                && a.get(FRAME) == b.get(FRAME);
+        return a.is(this)
+                && b.is(this)
+                && a.getValue(FACING) == b.getValue(FACING)
+                && a.getValue(FRAME) == b.getValue(FRAME);
     }
 
     @Nullable
-    private BlockState findVerticalStyleSource(WorldAccess world, BlockPos pos, Direction facing) {
-        BlockState below = world.getBlockState(pos.down());
-        if (below.isOf(this) && below.get(FACING) == facing) {
+    private BlockState findVerticalStyleSource(LevelAccessor world, BlockPos pos, Direction facing) {
+        BlockState below = world.getBlockState(pos.below());
+        if (below.is(this) && below.getValue(FACING) == facing) {
             return below;
         }
 
-        BlockState above = world.getBlockState(pos.up());
-        if (above.isOf(this) && above.get(FACING) == facing) {
+        BlockState above = world.getBlockState(pos.above());
+        if (above.is(this) && above.getValue(FACING) == facing) {
             return above;
         }
 
@@ -563,51 +564,51 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
     }
 
     @Nullable
-    private BlockState findAnyVerticalSource(WorldAccess world, BlockPos pos) {
-        BlockState below = world.getBlockState(pos.down());
-        if (below.isOf(this)) {
+    private BlockState findAnyVerticalSource(LevelAccessor world, BlockPos pos) {
+        BlockState below = world.getBlockState(pos.below());
+        if (below.is(this)) {
             return below;
         }
 
-        BlockState above = world.getBlockState(pos.up());
-        if (above.isOf(this)) {
+        BlockState above = world.getBlockState(pos.above());
+        if (above.is(this)) {
             return above;
         }
 
         return null;
     }
 
-    private void syncClusterLit(World world, BlockPos seed, BlockState anchor, boolean lit) {
-        if (!anchor.isOf(this)) {
+    private void syncClusterLit(Level world, BlockPos seed, BlockState anchor, boolean lit) {
+        if (!anchor.is(this)) {
             return;
         }
 
-        WallLightMount mount = layout == Layout.MODERN ? WallLightSupport.offset(world, seed, anchor) : WallLightMount.NONE;
+        WallLightMount mount = layout == Layout.MODERN ? WallLightSupport.relative(world, seed, anchor) : WallLightMount.NONE;
         BlockPos bottom = findClusterEnd(world, seed, anchor, mount, Direction.DOWN);
         BlockPos top = findClusterEnd(world, seed, anchor, mount, Direction.UP);
 
         for (int y = bottom.getY(); y <= top.getY(); y++) {
             BlockPos currentPos = new BlockPos(seed.getX(), y, seed.getZ());
             BlockState currentState = world.getBlockState(currentPos);
-            if (!currentState.isOf(this) || currentState.get(LIT) == lit
+            if (!currentState.is(this) || currentState.getValue(LIT) == lit
                     || !isClusterCompatible(world, anchor, mount, currentPos, currentState)) {
                 continue;
             }
-            world.setBlockState(currentPos, currentState.with(LIT, lit), Block.NOTIFY_ALL);
+            world.setBlock(currentPos, currentState.setValue(LIT, lit), Block.UPDATE_ALL);
         }
     }
 
-    private void reflowCluster(World world, BlockPos seed) {
+    private void reflowCluster(Level world, BlockPos seed) {
         if (REFLOWING.get()) {
             return;
         }
 
         BlockState anchor = world.getBlockState(seed);
-        if (!anchor.isOf(this)) {
+        if (!anchor.is(this)) {
             return;
         }
 
-        WallLightMount mount = WallLightSupport.offset(world, seed, anchor);
+        WallLightMount mount = WallLightSupport.relative(world, seed, anchor);
         BlockPos bottom = findClusterEnd(world, seed, anchor, mount, Direction.DOWN);
         BlockPos top = findClusterEnd(world, seed, anchor, mount, Direction.UP);
         int height = top.getY() - bottom.getY() + 1;
@@ -624,10 +625,10 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
 
                 Part part = resolvePart(indexFromBottom, height);
                 Bracket bracket = resolveBracket(indexFromBottom, height);
-                BlockState updated = currentState.with(PART, part).with(BRACKET, bracket);
+                BlockState updated = currentState.setValue(PART, part).setValue(BRACKET, bracket);
                 if (updated != currentState) {
-                    world.setBlockState(currentPos, updated,
-                            ClusterRecalcSafety.updateFlags(Block.NOTIFY_ALL));
+                    world.setBlock(currentPos, updated,
+                            ClusterRecalcSafety.updateFlags(Block.UPDATE_ALL));
                 }
             }
         } finally {
@@ -636,17 +637,17 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
     }
 
     @Override
-    public ClusterRecalcResult recalcCluster(World world, BlockPos seed) {
+    public ClusterRecalcResult recalcCluster(Level world, BlockPos seed) {
         if (layout != Layout.MODERN) {
             return ClusterRecalcResult.none();
         }
 
         BlockState anchor = world.getBlockState(seed);
-        if (!anchor.isOf(this)) {
+        if (!anchor.is(this)) {
             return ClusterRecalcResult.none();
         }
 
-        WallLightMount mount = WallLightSupport.offset(world, seed, anchor);
+        WallLightMount mount = WallLightSupport.relative(world, seed, anchor);
         BlockPos bottom = findClusterEnd(world, seed, anchor, mount, Direction.DOWN);
         BlockPos top = findClusterEnd(world, seed, anchor, mount, Direction.UP);
         Set<BlockPos> positions = new LinkedHashSet<>();
@@ -668,13 +669,13 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
         return new ClusterRecalcResult(positions, true);
     }
 
-    private BlockPos findClusterEnd(WorldAccess world, BlockPos seed, BlockState anchor,
+    private BlockPos findClusterEnd(LevelAccessor world, BlockPos seed, BlockState anchor,
                                     WallLightMount mount, Direction direction) {
         BlockPos current = seed;
-        BlockPos next = current.offset(direction);
+        BlockPos next = current.relative(direction);
         while (isClusterCompatible(world, anchor, mount, next, world.getBlockState(next))) {
             current = next;
-            next = current.offset(direction);
+            next = current.relative(direction);
         }
         return current;
     }
@@ -714,7 +715,7 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
         return false;
     }
 
-    public enum Frame implements StringIdentifiable {
+    public enum Frame implements StringRepresentable {
         BRONZE("bronze"),
         SILVER("silver");
 
@@ -725,12 +726,12 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return id;
         }
     }
 
-    public enum Part implements StringIdentifiable {
+    public enum Part implements StringRepresentable {
         SINGLE("single"),
         TOP("top"),
         MIDDLE("middle"),
@@ -743,12 +744,12 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return id;
         }
     }
 
-    public enum Bracket implements StringIdentifiable {
+    public enum Bracket implements StringRepresentable {
         NONE("none"),
         FULL("full"),
         HALF_TOP("half_top"),
@@ -761,12 +762,12 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return id;
         }
     }
 
-    public enum Style implements StringIdentifiable {
+    public enum Style implements StringRepresentable {
         SINGLE("single"),
         DOUBLE("double");
 
@@ -777,7 +778,7 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
         }
 
         @Override
-        public String asString() {
+        public String getSerializedName() {
             return id;
         }
     }

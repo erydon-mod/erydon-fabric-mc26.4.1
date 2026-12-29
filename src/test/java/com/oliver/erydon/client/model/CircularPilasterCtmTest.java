@@ -3,10 +3,10 @@ package com.oliver.erydon.client.model;
 import static com.oliver.erydon.client.TestResourcePacks.info;
 
 import com.google.gson.JsonParser;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.resource.*;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
+import net.minecraft.server.packs.*;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -42,41 +42,41 @@ class CircularPilasterCtmTest {
     }
 
     private void check(Path overlay) throws Exception {
-        List<ResourcePack> stack = new ArrayList<>();
-        stack.add(new DirectoryResourcePack(info("native"), CORE));
-        if (overlay != null) stack.add(new DirectoryResourcePack(info("collection"), overlay));
-        try (var rm = new LifecycledResourceManagerImpl(ResourceType.CLIENT_RESOURCES, stack)) {
+        List<PackResources> stack = new ArrayList<>();
+        stack.add(new PathPackResources(info("native"), CORE));
+        if (overlay != null) stack.add(new PathPackResources(info("collection"), overlay));
+        try (var rm = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, stack)) {
             var snapshot = SynapheiaService.publish(SynapheiaManifest.load(rm));
             var ids = JsonParser.parseString(Files.readString(CORE.resolve(
                     "data/erydon/tags/block/column_circular_pilaster.json"))).getAsJsonObject().getAsJsonArray("values");
             assertEquals(54, ids.size());
             for (var value : ids) {
-                var id = Identifier.of(value.getAsString());
+                var id = Identifier.parse(value.getAsString());
                 String path = id.getPath(), finish = path.substring(0, path.length() - "_column_circular_pilaster".length());
                 String source = finish + "_column_circular";
                 var state = JsonParser.parseString(Files.readString(CORE.resolve("assets/erydon/blockstates/" + source + ".json")));
-                var model = Identifier.of(state.getAsJsonObject().getAsJsonArray("multipart").get(0)
+                var model = Identifier.parse(state.getAsJsonObject().getAsJsonArray("multipart").get(0)
                         .getAsJsonObject().getAsJsonObject("apply").get("model").getAsString());
                 Identifier stone;
-                try (var r = rm.getResourceOrThrow(model.withPath("models/" + model.getPath() + ".json")).getReader()) {
-                    stone = Identifier.of(JsonParser.parseReader(r).getAsJsonObject()
+                try (var r = rm.getResourceOrThrow(model.withPath("models/" + model.getPath() + ".json")).openAsReader()) {
+                    stone = Identifier.parse(JsonParser.parseReader(r).getAsJsonObject()
                             .getAsJsonObject("textures").get("particle").getAsString());
                 }
-                var baseId = Identifier.of("minecraft", "synapheia/erydon/" + finish + "/a_" + finish + "_base.properties");
+                var baseId = Identifier.fromNamespaceAndPath("minecraft", "synapheia/erydon/" + finish + "/a_" + finish + "_base.properties");
                 var props = new Properties();
-                try (var r = rm.getResourceOrThrow(baseId).getReader()) { props.load(r); }
+                try (var r = rm.getResourceOrThrow(baseId).openAsReader()) { props.load(r); }
                 var reference = SynapheiaManifest.parseRule(baseId, "material", props, Set.of(id));
                 var plan = snapshot.planFor(id);
                 assertNotNull(plan, path);
                 assertFalse(ErydonModelFamilyIndex.isColumnBlock(path), "Full column wrapper claimed " + path);
-                assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new ModelIdentifier(id, "")), path);
-                assertFalse(SynapheiaModelLoadingPlugin.ownsCtmModel(new ModelIdentifier(id, "inventory")), path);
+                assertTrue(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(id, "")), path);
+                assertFalse(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(id, "inventory")), path);
                 for (var face : Direction.values()) {
                     var rule = plan.repeatRule(face, stone);
                     assertNotNull(rule, path);
                     assertEquals(Set.of(stone), rule.matchTiles(), path);
                     assertEquals(reference.tiles(), rule.tiles(), path);
-                    assertNull(plan.repeatRule(face, Identifier.of("minecraft", "block/dirt")), path);
+                    assertNull(plan.repeatRule(face, Identifier.fromNamespaceAndPath("minecraft", "block/dirt")), path);
                 }
                 for (var tile : reference.tiles()) {
                     assertTrue(rm.getResource(tile.withPath("textures/" + tile.getPath() + ".png")).isPresent(), tile::toString);

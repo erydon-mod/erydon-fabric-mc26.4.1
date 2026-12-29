@@ -50,14 +50,14 @@ public final class InlaySubstrateVertexFormat {
         for (int i = 0; i < code.size(); i++) {
             if (code.get(i).getOpcode() == Opcodes.LRETURN) returns++;
             if (i >= 4 && variable(code.get(i), Opcodes.LSTORE, 1)
-                    && offset(code, i - 3, "stride")) stride++;
+                    && move(code, i - 3, "stride")) stride++;
             if (!(code.get(i) instanceof MethodInsnNode call) || !call.owner.equals("org/lwjgl/system/MemoryUtil")) continue;
             if (call.name.equals("memPutInt") && call.desc.equals("(JI)V") && i >= 9
-                    && offset(code, i - 7, "blockIdOffset")
+                    && move(code, i - 7, "blockIdOffset")
                     && code.get(i - 1) instanceof MethodInsnNode pack && pack.owner.equals(ENCODER)
                     && pack.name.equals("packBlockId") && pack.desc.equals("(L" + HOLDER + ";)I")) ids++;
             if (call.name.equals("memPutByte") && call.desc.equals("(JB)V") && i >= 10
-                    && offset(code, i - 8, "midBlockOffset")
+                    && move(code, i - 8, "midBlockOffset")
                     && code.get(i - 5) instanceof LdcInsnNode value && Long.valueOf(3).equals(value.cst)
                     && code.get(i - 4).getOpcode() == Opcodes.LADD
                     && code.get(i - 1) instanceof MethodInsnNode light && light.owner.equals(HOLDER)
@@ -66,7 +66,7 @@ public final class InlaySubstrateVertexFormat {
         return ids == 1 && emissions == 1 && stride == 1 && returns == 1;
     }
 
-    static boolean offset(List<AbstractInsnNode> code, int index, String field) {
+    static boolean move(List<AbstractInsnNode> code, int index, String field) {
         return index >= 2 && variable(code.get(index - 2), Opcodes.LLOAD, 1)
                 && variable(code.get(index - 1), Opcodes.ALOAD, 0)
                 && code.get(index) instanceof FieldInsnNode read && read.getOpcode() == Opcodes.GETFIELD

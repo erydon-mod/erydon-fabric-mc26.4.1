@@ -5,7 +5,7 @@ gradle.beforeProject { project ->
         def fixture = project.layout.projectDirectory.dir('.gradle/diaphanes-validation/build/diaphanes-join-probe')
         def mainClasses = fixture.dir('classes/main')
         def probeClasses = fixture.dir('classes/probe')
-        def compiler = project.javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
+        def compiler = project.javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(25) }
         // File-only dependency paths avoid inheriting compileJava/testClasses task dependencies.
         def externalClasspath = { source -> project.files(project.providers.provider {
             def ownOutputs = project.sourceSets.main.output.files + project.sourceSets.test.output.files
@@ -40,7 +40,7 @@ gradle.beforeProject { project ->
             classpath = externalClasspath(project.sourceSets.test.runtimeClasspath) +
                     project.files(mainClasses, probeClasses, fixture.dir('probe-mod'))
             mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotClient'
-            javaLauncher = project.javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+            javaLauncher = project.javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
             maxHeapSize = '2G'
             doFirst {
                 def root = fixture.asFile
@@ -53,9 +53,8 @@ gradle.beforeProject { project ->
                     environment: 'client', entrypoints: [preLaunch: ['com.oliver.erydon.block.DiaphanesJoinLaunchProbe']]
                 ])
                 systemProperty 'fabric.development', 'true'
-                systemProperty 'fabric.remapClasspathFile', project.file('.gradle/loom-cache/remapClasspath.txt').absolutePath
                 systemProperty 'erydon.diaphanes.sourceRoot', project.projectDir.absolutePath
-                args '--gameDir', root.absolutePath, '--version', '1.21.1', '--accessToken', '0'
+                args '--gameDir', root.absolutePath, '--version', '26.4.1', '--accessToken', '0'
             }
         }
     }

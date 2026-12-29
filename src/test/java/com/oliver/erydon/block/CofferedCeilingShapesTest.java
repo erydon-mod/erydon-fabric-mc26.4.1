@@ -1,6 +1,6 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -85,6 +85,6 @@ class CofferedCeilingShapesTest {
     }
 
     private static boolean contains(VoxelShape shape, double x, double y, double z) {
-        return shape.getBoundingBoxes().stream().anyMatch(box -> box.contains(x / 16, y / 16, z / 16));
+        return shape.toAabbs().stream().anyMatch(box -> box.contains(x / 16, y / 16, z / 16));
     }
 }

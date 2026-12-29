@@ -1,15 +1,12 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.AlcoveBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.resources.model.cuboid.ItemTransforms;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -25,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class AlcoveComponentCacheTest {
     @Test
     void georgianChildrenResolveOnceAndEveryStateReusesTheActualPackModels() {
-        Map<Identifier, BakedModel> models = new HashMap<>();
+        Map<Identifier, ErydonModel> models = new HashMap<>();
         AtomicInteger resolutions = new AtomicInteger();
         var cache = new AlcoveBakedModel.ComponentModels("aganite_alcove_georgian", id -> {
             resolutions.incrementAndGet();
@@ -35,7 +32,7 @@ class AlcoveComponentCacheTest {
         for (int pass = 0; pass < 10; pass++) {
             for (var part : AlcoveBlock.AlcovePart.values()) {
                 for (var span : AlcoveBlock.AlcoveSpan.values()) {
-                    List<BakedModel> selected = cache.forState(part, span);
+                    List<ErydonModel> selected = cache.forState(part, span);
                     assertSame(selected, cache.forState(part, span));
                     List<String> suffixes = AlcoveBakedModel.componentSuffixes(part, span, true);
                     assertEquals(suffixes.size(), selected.size());
@@ -51,8 +48,8 @@ class AlcoveComponentCacheTest {
 
     @Test
     void newReloadCacheUsesNewPackModelsWithoutRetainingThePreviousSelection() {
-        BakedModel previous = model(new AtomicInteger());
-        BakedModel replacement = model(new AtomicInteger());
+        ErydonModel previous = model(new AtomicInteger());
+        ErydonModel replacement = model(new AtomicInteger());
         var before = new AlcoveBakedModel.ComponentModels("aganite_alcove_georgian", id -> previous);
         var after = new AlcoveBakedModel.ComponentModels("aganite_alcove_georgian", id -> replacement);
         var part = AlcoveBlock.AlcovePart.TOP;
@@ -65,12 +62,12 @@ class AlcoveComponentCacheTest {
     @Test
     void modelCacheDoesNotEvaluateOrCacheRandomDrivenQuads() {
         AtomicInteger quadCalls = new AtomicInteger();
-        BakedModel child = model(quadCalls);
+        ErydonModel child = model(quadCalls);
         var cache = new AlcoveBakedModel.ComponentModels("aganite_alcove_georgian", id -> child);
         assertEquals(0, quadCalls.get());
-        BakedModel selected = cache.forState(AlcoveBlock.AlcovePart.TOP, AlcoveBlock.AlcoveSpan.SINGLE).get(0);
-        selected.getQuads(null, null, Random.create(1));
-        selected.getQuads(null, null, Random.create(2));
+        ErydonModel selected = cache.forState(AlcoveBlock.AlcovePart.TOP, AlcoveBlock.AlcoveSpan.SINGLE).get(0);
+        selected.getQuads(null, null, RandomSource.create(1));
+        selected.getQuads(null, null, RandomSource.create(2));
         assertEquals(2, quadCalls.get(), "Quad generation remains delegated on each call");
     }
 
@@ -78,7 +75,7 @@ class AlcoveComponentCacheTest {
     void modernAndGothicResolveOnlyTheirExistingChildren() {
         for (String style : List.of("modern", "gothic")) {
             AtomicInteger resolutions = new AtomicInteger();
-            BakedModel child = model(new AtomicInteger());
+            ErydonModel child = model(new AtomicInteger());
             var cache = new AlcoveBakedModel.ComponentModels("aganite_alcove_" + style, id -> {
                 resolutions.incrementAndGet();
                 return child;
@@ -92,7 +89,7 @@ class AlcoveComponentCacheTest {
 
     @Test
     void missingChildrenRemainSkippedAndResolvedSelectionsAreImmutable() {
-        BakedModel child = model(new AtomicInteger());
+        ErydonModel child = model(new AtomicInteger());
         var cache = new AlcoveBakedModel.ComponentModels("aganite_alcove_georgian", id ->
                 id.getPath().endsWith("_base_detail_left") ? null : child);
         var selected = cache.forState(AlcoveBlock.AlcovePart.BASE, AlcoveBlock.AlcoveSpan.SINGLE);
@@ -100,23 +97,23 @@ class AlcoveComponentCacheTest {
         assertThrows(UnsupportedOperationException.class, () -> selected.add(child));
     }
 
-    private static BakedModel model(AtomicInteger quadCalls) {
+    private static ErydonModel model(AtomicInteger quadCalls) {
         // Java Proxy initializes all method parameter classes, including
         // BlockState's live registries. A concrete stub keeps this a unit test.
-        return new BakedModel() {
+        return new ErydonModel() {
             @Override
-            public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
+            public List<GeometryQuad> getQuads(BlockState state, Direction face, RandomSource getRandom) {
                 quadCalls.incrementAndGet();
                 return List.of();
             }
 
             @Override public boolean useAmbientOcclusion() { return false; }
-            @Override public boolean hasDepth() { return false; }
-            @Override public boolean isSideLit() { return false; }
-            @Override public boolean isBuiltin() { return false; }
-            @Override public Sprite getParticleSprite() { return null; }
-            @Override public ModelTransformation getTransformation() { return null; }
-            @Override public ModelOverrideList getOverrides() { return null; }
+            @Override public boolean isGui3d() { return false; }
+            @Override public boolean usesBlockLight() { return false; }
+            @Override public boolean isCustomRenderer() { return false; }
+            @Override public TextureAtlasSprite getParticleIcon() { return null; }
+            @Override public ItemTransforms getTransform() { return null; }
+            @Override public ItemOverrides getOverrides() { return null; }
         };
     }
 }

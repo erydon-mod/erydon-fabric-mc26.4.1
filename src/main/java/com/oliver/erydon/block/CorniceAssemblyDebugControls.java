@@ -1,13 +1,13 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.state.property.Property;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -17,47 +17,47 @@ import java.util.List;
 public final class CorniceAssemblyDebugControls {
     private CorniceAssemblyDebugControls() { }
 
-    public static boolean use(PlayerEntity player, World world, BlockPos pos, boolean update, ItemStack stack) {
-        if (!player.isCreativeLevelTwoOp()) return false;
+    public static boolean use(Player player, Level world, BlockPos pos, boolean update, ItemStack stack) {
+        if (!player.canUseGameMasterBlocks()) return false;
         var contents = CorniceAssembly.contents(world, pos);
         if (contents.parts().isEmpty()) return false;
-        var start = player.getEyePos();
-        int index = CorniceAssembly.partIndexAt(world, pos, start, start.add(player.getRotationVec(1).multiply(8)));
+        var start = player.getEyePosition();
+        int index = CorniceAssembly.partIndexAt(world, pos, start, start.add(player.getViewVector(1).scale(8)));
         if (index < 0 || index >= contents.parts().size()) return false;
         BlockState part = contents.parts().get(index);
         List<Property<?>> properties = part.getProperties().stream()
                 .filter(property -> !(part.getBlock() instanceof CoverBlock) || property != CoverBlock.EXT)
                 .sorted(Comparator.comparing(Property::getName)).toList();
         if (properties.isEmpty()) return false;
-        String id = Registries.BLOCK.getId(part.getBlock()).toString();
+        String id = BuiltInRegistries.BLOCK.getKey(part.getBlock()).toString();
         String selectedName = com.oliver.erydon.util.BlockStateTagHelper.debugProperty(stack, part.getBlock());
         int selectedIndex = 0;
         for (int i = 0; i < properties.size(); i++) {
             if (properties.get(i).getName().equals(selectedName)) selectedIndex = i;
         }
-        if (!update) selectedIndex = Math.floorMod(selectedIndex + (player.shouldCancelInteraction() ? -1 : 1), properties.size());
+        if (!update) selectedIndex = Math.floorMod(selectedIndex + (player.isSecondaryUseActive() ? -1 : 1), properties.size());
         Property<?> selected = properties.get(selectedIndex);
         com.oliver.erydon.util.BlockStateTagHelper.selectProperty(stack, part.getBlock(), selected);
         BlockState displayed = part;
         if (update) {
-            BlockState next = cycle(part, selected, player.shouldCancelInteraction());
+            BlockState next = cycle(part, selected, player.isSecondaryUseActive());
             if (CorniceAssembly.replacePart(world, pos, index, next)) {
                 CoverBlock.refreshSharedCover(world, pos);
                 displayed = next;
             }
         }
-        player.sendMessage(Text.translatable(update ? "item.minecraft.debug_stick.update" : "item.minecraft.debug_stick.select",
-                selected.getName(), value(displayed, selected)), true);
+        player.sendOverlayMessage(Component.translatable(update ? "item.minecraft.debug_stick.update" : "item.minecraft.debug_stick.select",
+                selected.getName(), value(displayed, selected)));
         return true;
     }
 
     private static <T extends Comparable<T>> BlockState cycle(BlockState state, Property<T> property, boolean backwards) {
-        List<T> values = new ArrayList<>(property.getValues());
-        int index = values.indexOf(state.get(property));
-        return state.with(property, values.get(Math.floorMod(index + (backwards ? -1 : 1), values.size())));
+        List<T> values = new ArrayList<>(property.getPossibleValues());
+        int index = values.indexOf(state.getValue(property));
+        return state.setValue(property, values.get(Math.floorMod(index + (backwards ? -1 : 1), values.size())));
     }
 
     private static <T extends Comparable<T>> String value(BlockState state, Property<T> property) {
-        return property.name(state.get(property));
+        return property.getName(state.getValue(property));
     }
 }

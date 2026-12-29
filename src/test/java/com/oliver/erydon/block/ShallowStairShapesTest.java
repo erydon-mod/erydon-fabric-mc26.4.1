@@ -1,10 +1,10 @@
 package com.oliver.erydon.block;
 
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
@@ -18,7 +18,7 @@ class ShallowStairShapesTest {
         for (boolean upper : new boolean[]{false, true}) {
             double start = upper ? 0 : -8;
             double end = start + 8;
-            VoxelShape volume = ShallowStairShapes.get(upper, Direction.NORTH, StairShape.STRAIGHT);
+            VoxelShape volume = ShallowStairShapes.get(upper, Direction.NORTH, StairsShape.STRAIGHT);
             assertEquals(start, ShallowStairProfile.underside(upper, 0));
             assertEquals(end, ShallowStairProfile.underside(upper, 16));
             assertEquals(8, ShallowStairProfile.tread(upper, 16) - end);
@@ -35,13 +35,13 @@ class ShallowStairShapesTest {
         // Check 1,024 columns per orientation independently of the renderer's
         // north-facing profile and the voxel grid's inverse rotations.
         for (boolean upper : new boolean[]{false, true}) {
-            for (Direction facing : Direction.Type.HORIZONTAL) {
-                for (StairShape shape : StairShape.values()) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                for (StairsShape shape : StairsShape.values()) {
                     VoxelShape volume = ShallowStairShapes.get(upper, facing, shape);
                     for (double x = .25; x < 16; x += .5) {
                         for (double z = .25; z < 16; z += .5) {
                             double ahead = uphill(facing, x, z);
-                            double left = uphill(facing.rotateYCounterclockwise(), x, z);
+                            double left = uphill(facing.getCounterClockWise(), x, z);
                             double distance = switch (shape) {
                                 case STRAIGHT -> ahead;
                                 case INNER_LEFT -> Math.max(ahead, left);
@@ -64,11 +64,11 @@ class ShallowStairShapesTest {
     void equivalentCornersShareTheirVolumeAndCachedRaycastBoxes() {
         var volumes = Collections.newSetFromMap(new IdentityHashMap<VoxelShape, Boolean>());
         for (boolean upper : new boolean[]{false, true}) {
-            for (Direction facing : Direction.Type.HORIZONTAL) {
-                for (StairShape shape : StairShape.values()) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                for (StairsShape shape : StairsShape.values()) {
                     VoxelShape volume = ShallowStairShapes.get(upper, facing, shape);
                     assertSame(volume, ShallowStairShapes.get(upper, facing, shape));
-                    assertSame(volume.getBoundingBoxes(), volume.getBoundingBoxes());
+                    assertSame(volume.toAabbs(), volume.toAabbs());
                     volumes.add(volume);
                 }
             }
@@ -77,14 +77,14 @@ class ShallowStairShapesTest {
     }
 
     private static double uphill(Direction facing, double x, double z) {
-        return 8 + facing.getOffsetX() * (x - 8) + facing.getOffsetZ() * (z - 8);
+        return 8 + facing.getStepX() * (x - 8) + facing.getStepZ() * (z - 8);
     }
 
     private static double hit(VoxelShape volume, double x, double z, boolean fromAbove) {
-        var above = new Vec3d(x / 16, 2, z / 16);
-        var below = new Vec3d(x / 16, -1, z / 16);
-        var result = volume.raycast(fromAbove ? above : below, fromAbove ? below : above, BlockPos.ORIGIN);
+        var above = new Vec3(x / 16, 2, z / 16);
+        var below = new Vec3(x / 16, -1, z / 16);
+        var result = volume.clip(fromAbove ? above : below, fromAbove ? below : above, BlockPos.ZERO);
         assertNotNull(result);
-        return 16 * result.getPos().y;
+        return 16 * result.getLocation().y;
     }
 }

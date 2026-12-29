@@ -6,9 +6,8 @@ import com.oliver.erydon.block.CopingBlock;
 import com.oliver.erydon.block.CopingDesign;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
-import net.minecraft.client.util.ModelIdentifier;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
 
 import java.io.IOException;
 import java.util.EnumMap;
@@ -24,8 +23,8 @@ public final class CopingModelLoadingPlugin implements PreparableModelLoadingPlu
                 Map<CopingBlock.Surface,CopingGeometry> models = new EnumMap<>(CopingBlock.Surface.class);
                 for (CopingBlock.Surface surface : CopingBlock.Surface.values()) {
                     if(surface.authoringProfile()!=surface) continue;
-                    Identifier id = Identifier.of(Erydon.MOD_ID, "authoring_models/block/coping/"+design.authoringDirectory()+"/"+design.idSuffix()+"_"+surface.asString()+".json");
-                    try (var reader=resources.getResource(id).orElseThrow(() -> new IOException("Missing coping model: "+id)).getReader()) {
+                    Identifier id = Identifier.fromNamespaceAndPath(Erydon.MOD_ID, "authoring_models/block/coping/"+design.authoringDirectory()+"/"+design.idSuffix()+"_"+surface.getSerializedName()+".json");
+                    try (var reader=resources.getResource(id).orElseThrow(() -> new IOException("Missing coping model: "+id)).openAsReader()) {
                         models.put(surface,CopingGeometry.parse(JsonParser.parseReader(reader).getAsJsonObject(),id,surface));
                     } catch (IOException | RuntimeException exception) {
                         throw new IllegalStateException("Cannot load editable coping model "+id,exception);
@@ -43,10 +42,12 @@ public final class CopingModelLoadingPlugin implements PreparableModelLoadingPlu
             return Map.copyOf(designs);
         },executor);
     }
-    @Override public void onInitializeModelLoader(Map<CopingDesign,Map<CopingBlock.Surface,CopingGeometry>> models, ModelLoadingPlugin.Context context) {
+    @Override public void initialize(Map<CopingDesign,Map<CopingBlock.Surface,CopingGeometry>> models, ModelLoadingPlugin.Context context) {
         Map<String,CopingBakedModel> wrappers=new java.util.HashMap<>();
-        context.modifyModelAfterBake().register((model, modification) -> {
-            ModelIdentifier id = modification.topLevelId();
+        context.modifyBlockModelAfterBake().register((nativeModel, modification) -> {
+            if (!BlockModelId.owned(modification.state())) return nativeModel;
+            ErydonModel model = ErydonModel.of(nativeModel);
+            BlockModelId id = BlockModelId.of(modification.state());
             if (id == null || !Erydon.MOD_ID.equals(id.id().getNamespace())) return model;
             CopingDesign design=CopingDesign.fromBlockPath(id.id().getPath());
             if(design==null) return model;

@@ -93,13 +93,13 @@ public final class CopingHorizontalMitre {
                 double distance = -plane.distance(sx, sz) / dot(plane.x, plane.z, a.x, a.z);
                 return new Point(sx + distance * a.x, sz + distance * a.z);
             }
-            return intersection(left ? 1 : -1, perimeterOffset);
+            return intersect(left ? 1 : -1, perimeterOffset);
         }
 
         private Plane calculate(double extra) {
             if (straight) return new Plane(a.x, a.z,
                     a.x * (source.x + target.x) / 2 + a.z * (source.z + target.z) / 2);
-            Point left = intersection(1, extra), right = intersection(-1, extra);
+            Point left = intersect(1, extra), right = intersect(-1, extra);
             double nx = -(right.z - left.z), nz = right.x - left.x;
             double length = Math.hypot(nx, nz);
             nx /= length; nz /= length;
@@ -107,7 +107,7 @@ public final class CopingHorizontalMitre {
             return new Plane(nx, nz, nx * left.x + nz * left.z);
         }
 
-        private Point intersection(int side, double extra) {
+        private Point intersect(int side, double extra) {
             double aw = side * (source.width / 2 + extra), bw = side * (target.width / 2 + extra);
             double px = source.x - a.z * aw, pz = source.z + a.x * aw;
             // Opposite outward directions reverse the target's left/right edge.

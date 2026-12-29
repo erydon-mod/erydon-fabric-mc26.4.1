@@ -4,7 +4,7 @@ import com.oliver.erydon.client.model.SynapheiaCubeConnectionsLaunchChecks;
 import com.oliver.erydon.client.particle.BlockBreakParticlesLaunchChecks;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.Bootstrap;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
 
 /** Coordinated source-only family proof; no window, world save or packaged mod is needed. */
@@ -13,8 +13,8 @@ public final class BuildingControlsLaunchProbe implements PreLaunchEntrypoint {
         try {
             if (!FabricLoader.getInstance().isModLoaded("daedalon"))
                 throw new AssertionError("This combined probe must load the current companion source outputs");
-            SharedConstants.createGameVersion();
-            Bootstrap.initialize();
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             int failures = check("windows", WindowFrenchGeorgianLaunchProbe::run)
                     + check("overlays", SynapheiaCubeConnectionsLaunchChecks::run)
                     + check("erydonParticles", BlockBreakParticlesLaunchChecks::run)

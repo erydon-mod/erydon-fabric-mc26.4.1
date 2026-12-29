@@ -3,13 +3,13 @@ package com.oliver.erydon.client.model;
 import com.oliver.erydon.block.LayerMultifaceBlock;
 import com.oliver.erydon.block.ShallowStairsBottomBlock;
 import com.oliver.erydon.block.ShallowStairsTopBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.math.Direction;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Direction;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,12 +38,12 @@ final class SynapheiaMultifaceConnections {
     }
 
     static boolean supportsTrimStair(BlockState state) {
-        return supportsInlayStair(state) && Registries.BLOCK.getId(state.getBlock()).getPath().contains("_trim_");
+        return supportsInlayStair(state) && BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath().contains("_trim_");
     }
 
     static boolean supportsInlayStair(BlockState state) {
-        if (!(state.getBlock() instanceof StairsBlock)) return false;
-        var id = Registries.BLOCK.getId(state.getBlock());
+        if (!(state.getBlock() instanceof StairBlock)) return false;
+        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         String path = id.getPath();
         return "erydon".equals(id.getNamespace())
                 && (path.contains("_trim_") || path.contains("_guilloche_")
@@ -140,7 +140,7 @@ final class SynapheiaMultifaceConnections {
 
     static Surface trimCellSurface(BlockState state, Direction face, Surface source) {
         if (!supportsTrimStair(state) || !source.onBoundary(face)) return null;
-        float plane = face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+        float plane = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
         for (Point p : source.points)
             if (Math.abs(coordinate(p, face.getAxis()) - plane) > .000001F) return null;
         for (Surface candidate : cellSurfaces(state)) {
@@ -264,38 +264,38 @@ final class SynapheiaMultifaceConnections {
                 addSurfaceCuts(part, face, 0, 0, 0, cutsS, cutsT, minS, maxS, minT, maxT);
             }
         }
-        var sourceId = Registries.BLOCK.getId(state.getBlock());
+        var sourceId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         // These are the same cardinal/seam cells used by ordinary axis-face CTM.
         // Diagonal cells cannot introduce a breakpoint inside an axis rectangle edge.
         for (int i = 0; i < 4; i++) {
-            var offset = SynapheiaRepeatBakedModel.tangentOffset(face, i);
-            float bound = offset.x() + offset.y() + offset.z() > 0 ? 1 : 0;
-            boolean alongS = face.getAxis() == Direction.Axis.X ? offset.z() != 0 : offset.x() != 0;
+            var move = SynapheiaRepeatBakedModel.tangentOffset(face, i);
+            float bound = move.x() + move.y() + move.z() > 0 ? 1 : 0;
+            boolean alongS = face.getAxis() == Direction.Axis.X ? move.z() != 0 : move.x() != 0;
             if (!close(bound, alongS ? (bound == 0 ? minS : maxS) : (bound == 0 ? minT : maxT))) continue;
-            BlockState neighbour = cache.get(offset.x(), offset.y(), offset.z());
+            BlockState neighbour = cache.get(move.x(), move.y(), move.z());
             if (!SynapheiaRepeatBakedModel.overlayBlocksConnect(rule, sourceId,
-                    Registries.BLOCK.getId(neighbour.getBlock()))) continue;
-            int sx = offset.x() + face.getOffsetX(), sy = offset.y() + face.getOffsetY();
-            int sz = offset.z() + face.getOffsetZ();
+                    BuiltInRegistries.BLOCK.getKey(neighbour.getBlock()))) continue;
+            int sx = move.x() + face.getStepX(), sy = move.y() + face.getStepY();
+            int sz = move.z() + face.getStepZ();
             BlockState seam = rule.innerSeams() ? cache.get(sx, sy, sz) : null;
             boolean partialNeighbour = supports(neighbour);
             boolean partialSeam = seam != null && supports(seam)
                     && SynapheiaRepeatBakedModel.overlayBlocksConnect(rule, sourceId,
-                    Registries.BLOCK.getId(seam.getBlock()));
+                    BuiltInRegistries.BLOCK.getKey(seam.getBlock()));
             if (!partialNeighbour && !partialSeam) continue;
             if (!physical) {
                 physical = true; surface = SynapheiaSlopeConnections.surface(source);
                 cutsS = cuts(minS, maxS); cutsT = cuts(minT, maxT);
             }
-            Edge edge = surface.boundary(offset);
+            Edge edge = surface.boundary(move);
             if (edge == null) continue;
             if (partialNeighbour) {
-                Point a = edge.a().shifted(-offset.x(), -offset.y(), -offset.z());
-                Point b = edge.b().shifted(-offset.x(), -offset.y(), -offset.z());
+                Point a = edge.a().shifted(-move.x(), -move.y(), -move.z());
+                Point b = edge.b().shifted(-move.x(), -move.y(), -move.z());
                 for (Surface target : surfaces(neighbour)) {
                     if (!rule.faces().contains(target.face)) continue;
                     List<Interval> intervals = new ArrayList<>();
-                    connectionIntervals(face, surface, target, edge, offset.x(), offset.y(), offset.z(), a, b, intervals);
+                    connectionIntervals(face, surface, target, edge, move.x(), move.y(), move.z(), a, b, intervals);
                     addIntervalCuts(intervals, edge, face, cutsS, cutsT, minS, maxS, minT, maxT);
                 }
             }
@@ -328,13 +328,13 @@ final class SynapheiaMultifaceConnections {
     private static Geometry geometry(BlockState state) {
         // Callers already checked supports(); avoid another registry lookup per fragment.
         if (!(state.getBlock() instanceof LayerMultifaceBlock)) return stairGeometry(state);
-        int layers = state.get(LayerMultifaceBlock.LAYERS), mask = 0;
-        if (state.get(LayerMultifaceBlock.NORTH)) mask |= 1;
-        if (state.get(LayerMultifaceBlock.SOUTH)) mask |= 2;
-        if (state.get(LayerMultifaceBlock.EAST)) mask |= 4;
-        if (state.get(LayerMultifaceBlock.WEST)) mask |= 8;
-        if (state.get(LayerMultifaceBlock.UP)) mask |= 16;
-        if (state.get(LayerMultifaceBlock.DOWN)) mask |= 32;
+        int layers = state.getValue(LayerMultifaceBlock.LAYERS), mask = 0;
+        if (state.getValue(LayerMultifaceBlock.NORTH)) mask |= 1;
+        if (state.getValue(LayerMultifaceBlock.SOUTH)) mask |= 2;
+        if (state.getValue(LayerMultifaceBlock.EAST)) mask |= 4;
+        if (state.getValue(LayerMultifaceBlock.WEST)) mask |= 8;
+        if (state.getValue(LayerMultifaceBlock.UP)) mask |= 16;
+        if (state.getValue(LayerMultifaceBlock.DOWN)) mask |= 32;
         int index = (layers - 1) * 64 + mask;
         Geometry cached = GEOMETRY.get(index);
         if (cached != null) return cached;
@@ -344,28 +344,28 @@ final class SynapheiaMultifaceConnections {
     }
 
     private static Geometry stairGeometry(BlockState state) {
-        int orientation = state.get(StairsBlock.FACING).getHorizontal() * 5
-                + state.get(StairsBlock.SHAPE).ordinal();
+        int orientation = state.getValue(StairBlock.FACING).get2DDataValue() * 5
+                + state.getValue(StairBlock.SHAPE).ordinal();
         int index = state.getBlock() instanceof ShallowStairsBottomBlock ? 40 + orientation
                 : state.getBlock() instanceof ShallowStairsTopBlock ? 60 + orientation
-                : 2 * orientation + (state.get(StairsBlock.HALF) == BlockHalf.TOP ? 1 : 0);
+                : 2 * orientation + (state.getValue(StairBlock.HALF) == Half.TOP ? 1 : 0);
         Geometry cached = STAIR_GEOMETRY.get(index);
         if (cached != null) return cached;
         Geometry created;
-        StairShape shape = state.get(StairsBlock.SHAPE);
-        Direction facing = state.get(StairsBlock.FACING);
+        StairsShape shape = state.getValue(StairBlock.SHAPE);
+        Direction facing = state.getValue(StairBlock.FACING);
         if (state.getBlock() instanceof ShallowStairsBottomBlock || state.getBlock() instanceof ShallowStairsTopBlock) {
             boolean upper = state.getBlock() instanceof ShallowStairsTopBlock;
             created = shallowGeometry(upper, facing, shape);
         } else {
             List<Box> boxes = new ArrayList<>();
-            boolean upper = state.get(StairsBlock.HALF) == BlockHalf.TOP;
-            int turns = facing.getHorizontal() + 1;
-            if (!upper && (shape == StairShape.INNER_LEFT || shape == StairShape.OUTER_LEFT)) turns--;
-            else if (upper && (shape == StairShape.INNER_RIGHT || shape == StairShape.OUTER_RIGHT)) turns++;
+            boolean upper = state.getValue(StairBlock.HALF) == Half.TOP;
+            int turns = facing.get2DDataValue() + 1;
+            if (!upper && (shape == StairsShape.INNER_LEFT || shape == StairsShape.OUTER_LEFT)) turns--;
+            else if (upper && (shape == StairsShape.INNER_RIGHT || shape == StairsShape.OUTER_RIGHT)) turns++;
             // The authored east/top/inner-right variant has y=270, unlike the
             // vanilla collision profile. Connections follow its actual mesh.
-            if (upper && shape == StairShape.INNER_RIGHT && facing == Direction.EAST) turns = 3;
+            if (upper && shape == StairsShape.INNER_RIGHT && facing == Direction.EAST) turns = 3;
             for (Box box : regularBoxes(shape)) boxes.add(rotateY(upper ? rotateXHalfTurn(box) : box, turns & 3));
             created = build(boxes);
         }
@@ -374,7 +374,7 @@ final class SynapheiaMultifaceConnections {
     }
 
     /** Cuboids from Minecraft's stairs, inner_stairs and outer_stairs templates. */
-    private static List<Box> regularBoxes(StairShape shape) {
+    private static List<Box> regularBoxes(StairsShape shape) {
         Box base = pixels(0,0,0,16,8,16);
         return switch (shape) {
             case STRAIGHT -> List.of(base, pixels(8,8,0,16,16,16));
@@ -389,7 +389,7 @@ final class SynapheiaMultifaceConnections {
      * intersection of two half-spaces for inner bends, or their union for outer bends.
      * Keep the whole physical bands for Trim, but sample the renderer's split faces for UVs.
      */
-    private static Geometry shallowGeometry(boolean upper, Direction facing, StairShape shape) {
+    private static Geometry shallowGeometry(boolean upper, Direction facing, StairsShape shape) {
         var surfaces = ShallowStairGeometry.physicalSurfaces(upper, facing, shape);
         var cells = ShallowStairGeometry.surfaces(upper, facing, shape);
         var underside = surfaces.stream().filter(s -> s.face == Direction.DOWN).toArray(Surface[]::new);
@@ -412,7 +412,7 @@ final class SynapheiaMultifaceConnections {
         return new Geometry(List.copyOf(prisms), surfaces, cells,
                 surfaces.stream().filter(SynapheiaMultifaceConnections::hasPerimeterThickness).toList(),
                 fullBoundarySurfaces(surfaces), underside, outline,
-                shape == StairShape.OUTER_LEFT || shape == StairShape.OUTER_RIGHT);
+                shape == StairsShape.OUTER_LEFT || shape == StairsShape.OUTER_RIGHT);
     }
 
     private static Box pixels(float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -458,7 +458,7 @@ final class SynapheiaMultifaceConnections {
             float[] bs = face.getAxis() == Direction.Axis.Z ? ys : zs;
             int aCells = as.length - 1, bCells = bs.length - 1;
             for (int plane = 0; plane < planes.length; plane++) {
-                boolean positive = face.getDirection() == Direction.AxisDirection.POSITIVE;
+                boolean positive = face.getAxisDirection() == Direction.AxisDirection.POSITIVE;
                 int inside = positive ? plane - 1 : plane, outside = positive ? plane : plane - 1;
                 boolean[][] tiles = new boolean[aCells][bCells];
                 for (int a = 0; a < aCells; a++) for (int b = 0; b < bCells; b++) {
@@ -492,7 +492,7 @@ final class SynapheiaMultifaceConnections {
         for (Surface surface : surfaces) {
             Direction face = surface.face;
             if (face == null || surface.points.length != 4) continue;
-            float plane = face.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+            float plane = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
             int corners = 0;
             for (Point p : surface.points) {
                 if (Math.abs(coordinate(p, face.getAxis()) - plane) > .000001F) { corners = 0; break; }
@@ -603,7 +603,7 @@ final class SynapheiaMultifaceConnections {
 
     private static List<Interval> volumeIntervals(BlockState state, Edge edge,
                                                  int dx, int dy, int dz, Direction face) {
-        Point n = new Point(face.getOffsetX() * EPS * 4, face.getOffsetY() * EPS * 4, face.getOffsetZ() * EPS * 4);
+        Point n = new Point(face.getStepX() * EPS * 4, face.getStepY() * EPS * 4, face.getStepZ() * EPS * 4);
         Point originPoint = edge.a().shifted(-dx, -dy, -dz);
         Point a = new Point(originPoint.x() + n.x(), originPoint.y() + n.y(), originPoint.z() + n.z());
         Point d = edge.b().minus(edge.a());

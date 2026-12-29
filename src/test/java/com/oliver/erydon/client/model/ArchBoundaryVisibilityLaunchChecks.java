@@ -2,24 +2,19 @@ package com.oliver.erydon.client.model;
 
 import com.google.gson.JsonParser;
 import com.oliver.erydon.block.ArchRomanesqueBlock;
-import net.fabricmc.fabric.api.renderer.v1.mesh.MeshBuilder;
-import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
-import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
-import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableMesh;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BakedQuadFactory;
-import net.minecraft.client.render.model.ModelRotation;
-import net.minecraft.client.render.model.json.JsonUnbakedModel;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import net.minecraft.client.resources.model.cuboid.CuboidModel;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
@@ -40,7 +35,7 @@ import static com.oliver.erydon.block.ArchRomanesqueBlock.*;
 final class ArchBoundaryVisibilityLaunchChecks {
     private ArchBoundaryVisibilityLaunchChecks() {}
 
-    static void run(ArchRomanesqueBlock[] families, Sprite sprite) throws Exception {
+    static void run(ArchRomanesqueBlock[] families, TextureAtlasSprite sprite) throws Exception {
         boundaryProof(sprite);
         neighbourProof();
         int cases = 0, authoredFaces = 0;
@@ -50,12 +45,12 @@ final class ArchBoundaryVisibilityLaunchChecks {
         build.setAccessible(true);
         for (int family = 1; family <= 2; family++) {
             String style = family == 1 ? "modern" : "gothic";
-            Map<String, BakedModel> children = new HashMap<>();
+            Map<String, ErydonModel> children = new HashMap<>();
             String blockPath = "aganite_arch_" + style;
             for (String suffix : ArchRomanesqueBakedModel.modelSuffixes(blockPath)) {
                 children.put(suffix, component(style, suffix, sprite));
             }
-            BakedModel empty = model(Map.of(), List.of(), sprite);
+            ErydonModel empty = model(Map.of(), List.of(), sprite);
             ArchRomanesqueBakedModel assembled = new ArchRomanesqueBakedModel(empty);
             Field childrenField = ArchRomanesqueBakedModel.class.getDeclaredField("children");
             childrenField.setAccessible(true);
@@ -72,17 +67,17 @@ final class ArchBoundaryVisibilityLaunchChecks {
             require(!ArchQuadSources.canCullThroughSynapheia(renderer, true), "External transform was trusted");
             require(!ArchQuadSources.canCullThroughSynapheia(new Transparent(renderer), false), "Intermediate wrapper was trusted");
 
-            for (int width = 1; width <= 6; width++) for (Direction facing : Direction.Type.HORIZONTAL)
+            for (int width = 1; width <= 6; width++) for (Direction facing : Direction.Plane.HORIZONTAL)
                 for (boolean reflected : new boolean[]{false, true}) for (Arrangement arrangement : Arrangement.values()) {
                     if (arrangement.isWide() && width <= 3 || !arrangement.isWide() && width > 3) continue;
-                    BlockState state = families[family].getDefaultState().with(WIDTH, width).with(FACING, facing)
-                            .with(REFLECTED, reflected).with(ARRANGEMENT, arrangement);
+                    BlockState state = families[family].defaultBlockState().setValue(WIDTH, width).setValue(FACING, facing)
+                            .setValue(REFLECTED, reflected).setValue(ARRANGEMENT, arrangement);
                     if (arrangement.isWide()) {
-                        require(assembled.sourceQuads(state, Random.create(0)) == null, "Wide arch escaped conservative fallback");
+                        require(assembled.sourceQuads(state, RandomSource.create(0)) == null, "Wide arch escaped conservative fallback");
                         continue;
                     }
-                    List<BakedQuad> baseline = assembled.getQuads(state, null, Random.create(0));
-                    ArchQuadSources.Sources sources = assembled.sourceQuads(state, Random.create(0));
+                    List<GeometryQuad> baseline = assembled.getQuads(state, null, RandomSource.create(0));
+                    ArchQuadSources.Sources sources = assembled.sourceQuads(state, RandomSource.create(0));
                     require(sources.size() == baseline.size(), "Source metadata changed component count");
                     for (int i = 0; i < baseline.size(); i++) {
                         sameQuad(baseline.get(i), sources.get(i));
@@ -91,7 +86,7 @@ final class ArchBoundaryVisibilityLaunchChecks {
                     // Narrow widths share the same component stream. Exercise the costly CTM
                     // decomposition once per arrangement/facing/mirror, after checking all widths above.
                     if (width == 1) {
-                        BakedModel legacy = complete(assembled, sprite);
+                        ErydonModel legacy = complete(assembled, sprite);
                         List<?> before = build(build, new ArchRepeatCtmRenderer(legacy, "aganite", rendererFamily), state);
                         List<?> after = build(build, renderer, state);
                         require(signature(before, true).equals(signature(after, true)),
@@ -107,7 +102,7 @@ final class ArchBoundaryVisibilityLaunchChecks {
                                     float coordinate = switch (hiddenFace.getAxis()) {
                                         case X -> vertex.x(); case Y -> vertex.y(); case Z -> vertex.z();
                                     };
-                                    require(coordinate == (hiddenFace.getDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0),
+                                    require(coordinate == (hiddenFace.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0),
                                             "Clipping/POM interpolation moved a cull candidate off its exact boundary");
                                 }
                             }
@@ -129,31 +124,31 @@ final class ArchBoundaryVisibilityLaunchChecks {
         ArchRepeatCtmRenderer.clearGeometryCache();
     }
 
-    private static void emittedProof(ArchRepeatCtmRenderer renderer, ArchRomanesqueBlock block, Sprite sprite) throws Exception {
+    private static void emittedProof(ArchRepeatCtmRenderer renderer, ArchRomanesqueBlock block, TextureAtlasSprite sprite) throws Exception {
         Field spritesField = ErydonCtmService.class.getDeclaredField("repeatSpritesBySet");
         spritesField.setAccessible(true);
-        @SuppressWarnings("unchecked") Map<String, Sprite[]> cache = (Map<String, Sprite[]>) spritesField.get(ErydonCtmService.get(null));
-        Sprite[] sprites = new Sprite[36]; Arrays.fill(sprites, sprite);
-        Sprite[] previous = cache.put("aganite", sprites);
+        @SuppressWarnings("unchecked") Map<String, TextureAtlasSprite[]> cache = (Map<String, TextureAtlasSprite[]>) spritesField.get(ErydonCtmService.get(null));
+        TextureAtlasSprite[] sprites = new TextureAtlasSprite[36]; Arrays.fill(sprites, sprite);
+        TextureAtlasSprite[] previous = cache.put("aganite", sprites);
         try {
-            BlockState state = block.getDefaultState().with(WIDTH, 1).with(ARRANGEMENT, Arrangement.SMALL_BODY);
-            for (Direction facing : Direction.Type.HORIZONTAL) for (boolean reflected : new boolean[]{false, true}) {
-                BlockState oriented = state.with(FACING, facing).with(REFLECTED, reflected);
+            BlockState state = block.defaultBlockState().setValue(WIDTH, 1).setValue(ARRANGEMENT, Arrangement.SMALL_BODY);
+            for (Direction facing : Direction.Plane.HORIZONTAL) for (boolean reflected : new boolean[]{false, true}) {
+                BlockState oriented = state.setValue(FACING, facing).setValue(REFLECTED, reflected);
                 ArchRepeatCtmRenderer.clearGeometryCache();
-                List<Object> air = emit(renderer, oriented, Blocks.AIR.getDefaultState(), false, false);
-                List<Object> stone = emit(renderer, oriented, Blocks.STONE.getDefaultState(), false, false);
+                List<Object> air = emit(renderer, oriented, Blocks.AIR.defaultBlockState(), false, false);
+                List<Object> stone = emit(renderer, oriented, Blocks.STONE.defaultBlockState(), false, false);
                 require(!air.isEmpty() && stone.size() < air.size(), "Opaque neighbours failed to reject boundary surfaces");
-                List<Object> external = emit(renderer, oriented, Blocks.STONE.getDefaultState(), true, false);
+                List<Object> external = emit(renderer, oriented, Blocks.STONE.defaultBlockState(), true, false);
                 require(air.equals(external), "External transform changed original emission or queried neighbours");
-                List<Object> knownUv = emit(renderer, oriented, Blocks.STONE.getDefaultState(), true, true);
+                List<Object> knownUv = emit(renderer, oriented, Blocks.STONE.defaultBlockState(), true, true);
                 require(stone.equals(knownUv), "Known sole UV transform did not match ordinary safe culling");
                 int cursor = 0;
                 for (Object surviving : stone) {
                     while (cursor < air.size() && !air.get(cursor).equals(surviving)) cursor++;
                     require(cursor < air.size(), "Retained quad changed attributes or ordering"); cursor++;
                 }
-                for (BlockState nonOpaque : List.of(Blocks.GLASS.getDefaultState(), Blocks.OAK_LEAVES.getDefaultState(),
-                        Blocks.STONE_SLAB.getDefaultState(), Blocks.AIR.getDefaultState())) {
+                for (BlockState nonOpaque : List.of(Blocks.GLASS.defaultBlockState(), Blocks.OAK_LEAVES.defaultBlockState(),
+                        Blocks.STONE_SLAB.defaultBlockState(), Blocks.AIR.defaultBlockState())) {
                     require(air.equals(emit(renderer, oriented, nonOpaque, false, false)), "Partial or nonopaque neighbour removed a face");
                 }
             }
@@ -164,22 +159,22 @@ final class ArchBoundaryVisibilityLaunchChecks {
 
     private static List<Object> emit(ArchRepeatCtmRenderer renderer, BlockState state, BlockState neighbour,
                                      boolean externalTransform, boolean knownUvOnly) {
-        MeshBuilder mesh = IndigoRenderer.INSTANCE.meshBuilder();
+        MutableMesh mesh = IndigoRenderer.INSTANCE.mutableMesh();
         RenderContext context = (RenderContext) Proxy.newProxyInstance(ArchBoundaryVisibilityLaunchChecks.class.getClassLoader(),
                 new Class<?>[]{RenderContext.class}, (proxy, method, args) -> switch (method.getName()) {
-                    case "getEmitter" -> mesh.getEmitter();
+                    case "getEmitter" -> mesh.emitter();
                     case "hasTransform" -> externalTransform;
                     case "isFaceCulled" -> false;
                     default -> throw new AssertionError("Unexpected context call " + method);
                 });
-        BlockRenderView view = view(neighbour, externalTransform && !knownUvOnly);
-        if (knownUvOnly) renderer.emitBlockQuads(view, state, new BlockPos(-16, 73, 15), () -> Random.create(0), context, true);
-        else renderer.emitBlockQuads(view, state, new BlockPos(-16, 73, 15), () -> Random.create(0), context);
+        BlockAndTintGetter view = view(neighbour, externalTransform && !knownUvOnly);
+        if (knownUvOnly) renderer.emitBlockQuads(view, state, new BlockPos(-16, 73, 15), () -> RandomSource.create(0), context, true);
+        else renderer.emitBlockQuads(view, state, new BlockPos(-16, 73, 15), () -> RandomSource.create(0), context);
         List<Object> output = new ArrayList<>();
-        mesh.build().forEach(quad -> {
+        TestModelBaker.drain(mesh).forEach(quad -> {
             List<Object> words = new ArrayList<>();
             words.add(quad.cullFace()); words.add(quad.nominalFace()); words.add(quad.lightFace());
-            words.add(quad.material()); words.add(quad.colorIndex()); words.add(quad.tag());
+            words.add(quad.chunkLayer()); words.add(quad.shadeMode()); words.add(quad.emissive()); words.add(quad.ambientOcclusion()); words.add(quad.tintIndex()); words.add(quad.tag());
             for (int i = 0; i < 4; i++) {
                 words.add(Float.floatToRawIntBits(quad.x(i))); words.add(Float.floatToRawIntBits(quad.y(i)));
                 words.add(Float.floatToRawIntBits(quad.z(i))); words.add(Float.floatToRawIntBits(quad.u(i)));
@@ -193,26 +188,26 @@ final class ArchBoundaryVisibilityLaunchChecks {
         return output;
     }
 
-    private static void boundaryProof(Sprite sprite) {
-        QuadEmitter decoder = IndigoRenderer.INSTANCE.meshBuilder().getEmitter();
+    private static void boundaryProof(TextureAtlasSprite sprite) {
+        QuadEmitter decoder = IndigoRenderer.INSTANCE.mutableMesh().emitter();
         for (Direction face : Direction.values()) {
-            BakedQuad quad = boxFace(sprite, face);
-            decoder.fromVanilla(quad, IndigoRenderer.INSTANCE.materialFinder().find(), null);
+            GeometryQuad quad = boxFace(sprite, face);
+            decoder.fromBakedQuad(quad.baked()).cullFace(null);
             require(ArchBoundaryVisibility.eligibleFace(decoder, face) == face, "Exact outward boundary rejected");
             require(ArchBoundaryVisibility.eligibleFace(decoder, null) == null, "Inferred unauthored cull face");
             require(ArchBoundaryVisibility.eligibleFace(decoder, face.getOpposite()) == null, "Opposite boundary trusted");
             for (float displacement : new float[]{-.001F, .001F, -0.0000001F, 0.0000001F, Float.NaN}) {
-                decoder.fromVanilla(quad, IndigoRenderer.INSTANCE.materialFinder().find(), null);
+                decoder.fromBakedQuad(quad.baked()).cullFace(null);
                 for (int i = 0; i < 4; i++) decoder.pos(i,
-                        decoder.x(i) + face.getOffsetX() * displacement,
-                        decoder.y(i) + face.getOffsetY() * displacement,
-                        decoder.z(i) + face.getOffsetZ() * displacement);
+                        decoder.x(i) + face.getStepX() * displacement,
+                        decoder.y(i) + face.getStepY() * displacement,
+                        decoder.z(i) + face.getStepZ() * displacement);
                 require(ArchBoundaryVisibility.eligibleFace(decoder, face) == null, "Inset/outset/nonfinite boundary trusted");
             }
-            decoder.fromVanilla(quad, IndigoRenderer.INSTANCE.materialFinder().find(), null);
-            int[] reversed = quad.getVertexData().clone();
-            for (int i = 0; i < 4; i++) System.arraycopy(quad.getVertexData(), (3 - i) * 8, reversed, i * 8, 8);
-            decoder.fromVanilla(new BakedQuad(reversed, -1, face, sprite, true), IndigoRenderer.INSTANCE.materialFinder().find(), null);
+            decoder.fromBakedQuad(quad.baked()).cullFace(null);
+            int[] reversed = quad.getVertices().clone();
+            for (int i = 0; i < 4; i++) System.arraycopy(quad.getVertices(), (3 - i) * 8, reversed, i * 8, 8);
+            decoder.fromBakedQuad(new GeometryQuad(reversed, -1, face, sprite, true).baked()).cullFace(null);
             require(ArchBoundaryVisibility.eligibleFace(decoder, face) == null, "Inward surface trusted");
         }
     }
@@ -220,99 +215,100 @@ final class ArchBoundaryVisibilityLaunchChecks {
     private static void neighbourProof() {
         BlockPos pos = new BlockPos(16, 73, -16);
         for (int mask = 0; mask < 64; mask++) {
-            require(ArchBoundaryVisibility.opaqueNeighbourMask(view(Blocks.STONE.getDefaultState(), false), pos, mask) == mask,
+            require(ArchBoundaryVisibility.opaqueNeighbourMask(view(Blocks.STONE.defaultBlockState(), false), pos, mask) == mask,
                     "Opaque mask lost direction");
-            for (BlockState neighbour : List.of(Blocks.GLASS.getDefaultState(), Blocks.OAK_LEAVES.getDefaultState(),
-                    Blocks.STONE_SLAB.getDefaultState(), Blocks.AIR.getDefaultState())) {
+            for (BlockState neighbour : List.of(Blocks.GLASS.defaultBlockState(), Blocks.OAK_LEAVES.defaultBlockState(),
+                    Blocks.STONE_SLAB.defaultBlockState(), Blocks.AIR.defaultBlockState())) {
                 require(ArchBoundaryVisibility.opaqueNeighbourMask(view(neighbour, false), pos, mask) == 0,
                         "Nonopaque or partial neighbour was trusted");
             }
         }
-        require(ArchBoundaryVisibility.opaqueNeighbourMask(view(Blocks.STONE.getDefaultState(), true), pos, 0) == 0,
+        require(ArchBoundaryVisibility.opaqueNeighbourMask(view(Blocks.STONE.defaultBlockState(), true), pos, 0) == 0,
                 "Empty eligible mask queried world");
     }
 
-    private static BlockRenderView view(BlockState neighbour, boolean forbidReads) {
-        return (BlockRenderView) Proxy.newProxyInstance(ArchBoundaryVisibilityLaunchChecks.class.getClassLoader(),
-                new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> {
+    private static BlockAndTintGetter view(BlockState neighbour, boolean forbidReads) {
+        return (BlockAndTintGetter) Proxy.newProxyInstance(ArchBoundaryVisibilityLaunchChecks.class.getClassLoader(),
+                new Class<?>[]{BlockAndTintGetter.class}, (proxy, method, args) -> {
                     require(!forbidReads, "Unknown transform performed unsafe neighbour reads");
                     if (method.getName().equals("getBlockState")) return neighbour;
                     throw new AssertionError("Unexpected world query " + method);
                 });
     }
 
-    private static BakedModel component(String style, String suffix, Sprite sprite) throws Exception {
+    private static ErydonModel component(String style, String suffix, TextureAtlasSprite sprite) throws Exception {
         String path = "assets/erydon/" + (style.equals("gothic") ? "authoring_models/" : "models/")
                 + "block/arch/" + style + "/arch_" + style + "_" + suffix + ".json";
-        Map<Direction, List<BakedQuad>> culled = new EnumMap<>(Direction.class);
-        List<BakedQuad> unculled = new ArrayList<>();
+        Map<Direction, List<GeometryQuad>> culled = new EnumMap<>(Direction.class);
+        List<GeometryQuad> unculled = new ArrayList<>();
         try (var input = ArchBoundaryVisibilityLaunchChecks.class.getClassLoader().getResourceAsStream(path)) {
             require(input != null, "Missing component " + path);
             var root = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8));
             if (style.equals("gothic")) {
                 for (var surface : ErydonRawModelLoadingPlugin.surfaceSnapshots("arch/gothic/" + suffix,
-                        Identifier.of("erydon", "arch/gothic/" + suffix), root)) {
+                        Identifier.fromNamespaceAndPath("erydon", "arch/gothic/" + suffix), root)) {
                     Direction face = Direction.byName(surface.faceDirection());
                     int[] data = new int[32];
                     for (int i = 0; i < 4; i++) {
                         for (int a = 0; a < 3; a++) data[i * 8 + a] = Float.floatToRawIntBits(surface.vertexPositions()[i][a]);
                         data[i * 8 + 3] = -1;
-                        data[i * 8 + 4] = Float.floatToRawIntBits(sprite.getFrameU(surface.normalizedUvs()[i][0]));
-                        data[i * 8 + 5] = Float.floatToRawIntBits(sprite.getFrameV(surface.normalizedUvs()[i][1]));
+                        data[i * 8 + 4] = Float.floatToRawIntBits(sprite.getU(surface.normalizedUvs()[i][0]));
+                        data[i * 8 + 5] = Float.floatToRawIntBits(sprite.getV(surface.normalizedUvs()[i][1]));
                     }
                     addBucket(culled, unculled, surface.cullFace() == null ? null : Direction.byName(surface.cullFace()),
-                            new BakedQuad(data, -1, face, sprite, true));
+                            new GeometryQuad(data, -1, face, sprite, true));
                 }
             } else {
-                JsonUnbakedModel model = JsonUnbakedModel.deserialize(root.toString());
-                BakedQuadFactory factory = new BakedQuadFactory();
-                for (var element : model.getElements()) for (var entry : element.faces.entrySet()) {
-                    addBucket(culled, unculled, entry.getValue().cullFace(),
-                            factory.bake(element.from, element.to, entry.getValue(), sprite, entry.getKey(),
-                                    ModelRotation.X0_Y0, element.rotation, element.shade));
+                ArchitecturalModel model = TestModelBaker.read(root.toString());
+
+                for (var element : model.getElements()) for (var entry : element.faces().entrySet()) {
+                    addBucket(culled, unculled, entry.getValue().cullForDirection(),
+                            model.bake(element.from(), element.to(), entry.getValue(), sprite, entry.getKey(),
+                                    BlockModelRotation.IDENTITY, element.rotation(), element.shadeDirectionOverride()));
                 }
             }
         }
         return model(culled, unculled, sprite);
     }
 
-    private static BakedQuad boxFace(Sprite sprite, Direction face) {
+    private static GeometryQuad boxFace(TextureAtlasSprite sprite, Direction face) {
         String json = "{\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{\""
                 + face.getName() + "\":{\"texture\":\"#stone\"}}}]}";
-        var element = JsonUnbakedModel.deserialize(json).getElements().get(0);
-        return new BakedQuadFactory().bake(element.from, element.to, element.faces.get(face), sprite, face,
-                ModelRotation.X0_Y0, element.rotation, element.shade);
+        var model = TestModelBaker.read(json);
+        var element = model.getElements().get(0);
+        return model.bake(element.from(), element.to(), element.faces().get(face), sprite, face,
+                BlockModelRotation.IDENTITY, element.rotation(), element.shadeDirectionOverride());
     }
 
-    private static void addBucket(Map<Direction, List<BakedQuad>> culled, List<BakedQuad> unculled,
-                                   Direction face, BakedQuad quad) {
+    private static void addBucket(Map<Direction, List<GeometryQuad>> culled, List<GeometryQuad> unculled,
+                                   Direction face, GeometryQuad quad) {
         (face == null ? unculled : culled.computeIfAbsent(face, ignored -> new ArrayList<>())).add(quad);
     }
 
-    private static BakedModel model(Map<Direction, List<BakedQuad>> buckets, List<BakedQuad> unculled, Sprite sprite) {
-        return (BakedModel) Proxy.newProxyInstance(ArchBoundaryVisibilityLaunchChecks.class.getClassLoader(),
-                new Class<?>[]{BakedModel.class}, (proxy, method, args) -> {
+    private static ErydonModel model(Map<Direction, List<GeometryQuad>> buckets, List<GeometryQuad> unculled, TextureAtlasSprite sprite) {
+        return (ErydonModel) Proxy.newProxyInstance(ArchBoundaryVisibilityLaunchChecks.class.getClassLoader(),
+                new Class<?>[]{ErydonModel.class}, (proxy, method, args) -> {
                     if (args != null && args.length == 3 && method.getReturnType() == List.class)
                         return args[1] == null ? unculled : buckets.getOrDefault(args[1], List.of());
-                    if (method.getReturnType() == Sprite.class) return sprite;
+                    if (method.getReturnType() == TextureAtlasSprite.class) return sprite;
                     if (method.getReturnType() == boolean.class) return true;
                     throw new AssertionError("Unexpected model query " + method);
                 });
     }
 
-    private static BakedModel complete(BakedModel assembled, Sprite sprite) {
-        return (BakedModel) Proxy.newProxyInstance(ArchBoundaryVisibilityLaunchChecks.class.getClassLoader(),
-                new Class<?>[]{BakedModel.class, ArchQuadSources.Complete.class}, (proxy, method, args) -> {
+    private static ErydonModel complete(ErydonModel assembled, TextureAtlasSprite sprite) {
+        return (ErydonModel) Proxy.newProxyInstance(ArchBoundaryVisibilityLaunchChecks.class.getClassLoader(),
+                new Class<?>[]{ErydonModel.class, ArchQuadSources.Complete.class}, (proxy, method, args) -> {
                     if (args != null && args.length == 3 && method.getReturnType() == List.class)
-                        return assembled.getQuads((BlockState) args[0], (Direction) args[1], (Random) args[2]);
-                    if (method.getReturnType() == Sprite.class) return sprite;
+                        return assembled.getQuads((BlockState) args[0], (Direction) args[1], (RandomSource) args[2]);
+                    if (method.getReturnType() == TextureAtlasSprite.class) return sprite;
                     if (method.getReturnType() == boolean.class) return true;
                     throw new AssertionError("Unexpected complete-model query " + method);
                 });
     }
 
     private static List<?> build(Method build, ArchRepeatCtmRenderer renderer, BlockState state) throws Exception {
-        return (List<?>) build.invoke(renderer, state, (Supplier<Random>) () -> Random.create(0), IndigoRenderer.INSTANCE.meshBuilder().getEmitter());
+        return (List<?>) build.invoke(renderer, state, (Supplier<RandomSource>) () -> RandomSource.create(0), IndigoRenderer.INSTANCE.mutableMesh().emitter());
     }
 
     private static Object field(Object value, String name) {
@@ -338,14 +334,14 @@ final class ArchBoundaryVisibilityLaunchChecks {
         return value;
     }
 
-    private static void sameQuad(BakedQuad a, BakedQuad b) {
-        require(Arrays.equals(a.getVertexData(), b.getVertexData()) && a.getFace() == b.getFace()
-                && a.getSprite() == b.getSprite() && a.getColorIndex() == b.getColorIndex() && a.hasShade() == b.hasShade(),
+    private static void sameQuad(GeometryQuad a, GeometryQuad b) {
+        require(Arrays.equals(a.getVertices(), b.getVertices()) && a.direction() == b.direction()
+                && a.getSprite() == b.getSprite() && a.getTintIndex() == b.getTintIndex() && a.isShade() == b.isShade(),
                 "Metadata capture changed complete quad stream");
     }
 
-    private static final class Transparent extends ForwardingBakedModel {
-        Transparent(BakedModel model) { wrapped = model; }
+    private static final class Transparent extends ForwardingModel {
+        Transparent(ErydonModel model) { wrapped = model; }
     }
 
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
