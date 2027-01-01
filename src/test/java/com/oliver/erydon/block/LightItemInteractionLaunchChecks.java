@@ -133,6 +133,7 @@ final class LightItemInteractionLaunchChecks {
         var obstruction = bottom.offset(1, 0, 1);
         world.states.put(obstruction, Blocks.STONE.defaultBlockState());
         var beforeBlocked = Map.copyOf(world.states);
+        player.lastMessage = null;
         world.writes.clear();
         require(use(world, player, top, Direction.EAST, InteractionHand.MAIN_HAND, matching, true) == InteractionResult.TRY_WITH_EMPTY_HAND
                         && use(world, player, top, Direction.EAST, InteractionHand.MAIN_HAND, Items.DEBUG_STICK.getDefaultInstance(), false)
@@ -141,6 +142,8 @@ final class LightItemInteractionLaunchChecks {
         require(use(world, player, top, Direction.EAST, InteractionHand.MAIN_HAND, matching, false).consumesAction()
                         && world.writes.isEmpty() && world.states.equals(beforeBlocked) && matching.getCount() == 4,
                 "Obstruction at the bottom of the lamp changed the body, power, world or item");
+        require(player.lastMessage != null && player.lastMessage.getString().contains("empty space around the lamp body"),
+                "Blocked pendant enlargement did not explain the clearance requirement");
         world.states.remove(obstruction);
 
         require(use(world, player, middle, Direction.EAST, InteractionHand.MAIN_HAND, ItemStack.EMPTY, false).consumesAction(),
@@ -236,6 +239,7 @@ final class LightItemInteractionLaunchChecks {
         ItemStack mainHand;
         ItemStack offHand;
         boolean sneaking;
+        Component lastMessage;
 
         private ProbePlayer() { super(null, null, null, null); }
         @Override public net.minecraft.world.level.GameType gameMode() {
@@ -249,5 +253,6 @@ final class LightItemInteractionLaunchChecks {
         @Override public boolean isShiftKeyDown() { return sneaking; }
         @Override public boolean isSecondaryUseActive() { return sneaking; }
         @Override public void sendOverlayMessage(Component message) { }
+        @Override public void sendSystemMessage(Component message) { lastMessage = message; }
     }
 }
