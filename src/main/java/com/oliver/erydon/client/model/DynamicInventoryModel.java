@@ -38,9 +38,15 @@ final class DynamicInventoryModel {
             var vanilla = (CuboidItemModelAccessor) original;
             var plan = snapshot.planFor(id);
             var grout = plan == null ? null : plan.previewGroutRule();
-            boolean procedural = vanilla.erydon$quads().isEmpty() || GlazingSlopeModelLoadingPlugin.hasModel(id.getPath());
-            // Keep complete resource-pack models, including custom tints and transforms.
-            if (!procedural && grout == null) return original;
+            boolean procedural = vanilla.erydon$quads().isEmpty()
+                    || id.getPath().contains("_arch_layer_") && !id.getPath().endsWith("_arch_layer_modern")
+                    || GlazingSlopeModelLoadingPlugin.hasModel(id.getPath());
+            // Preserve custom tints and resource-pack poses. Avoid rebuilding unaffected models.
+            var transforms = vanilla.erydon$properties().transforms();
+            if (!procedural && grout == null && !id.getPath().endsWith("_arch_layer_modern")
+                    && InventoryIcon.fit(id.getPath(), transforms) == transforms) {
+                return original;
+            }
             var model = Suppliers.memoize(() -> bake(original, vanilla, blockItem, procedural, grout));
             return (state, stack, resolver, display, level, owner, seed) ->
                     model.get().update(state, stack, resolver, display, level, owner, seed);
@@ -63,13 +69,21 @@ final class DynamicInventoryModel {
             geometry = collect(preview, new ItemStack(item), Renderer.get(), ModelParts.spriteFinder());
         } else {
             var quads = vanilla.erydon$quads().all().stream().map(GeometryQuad::new).toList();
+            // Modern arches use the complete native item parent. The placed anchor is empty.
+            if (BuiltInRegistries.ITEM.getKey(item).getPath().endsWith("_arch_layer_modern")) {
+                quads = quads.stream().map(q -> ArchLayerBakedModel.fit(q, net.minecraft.core.Direction.SOUTH, 1, true)).toList();
+            }
             var builder = new QuadCollection.Builder();
-            for (var quad : SynapheiaGroutPreviewModel.withGrout(quads, grout)) {
+            for (var quad : grout == null ? quads : SynapheiaGroutPreviewModel.withGrout(quads, grout)) {
                 builder.addUnculledFace(quad.baked());
             }
             geometry = builder.build();
         }
         if (geometry.getAll().isEmpty()) return original;
+        var fitted = InventoryIcon.fit(BuiltInRegistries.ITEM.getKey(item).getPath(), properties.transforms());
+        if (fitted != properties.transforms()) {
+            properties = new ModelRenderProperties(properties.usesBlockLight(), properties.particleMaterial(), fitted);
+        }
         return CuboidItemModelAccessor.erydon$create(vanilla.erydon$tints(), geometry,
                 properties, vanilla.erydon$transformation());
     }

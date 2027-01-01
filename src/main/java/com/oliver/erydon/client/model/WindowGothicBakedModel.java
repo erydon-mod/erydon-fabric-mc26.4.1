@@ -238,7 +238,7 @@ public final class WindowGothicBakedModel extends ForwardingModel {
         return sprite;
     }
 
-    private static void emit(ErydonModel model, Direction facing, boolean inward, RenderContext context,
+    static void emit(ErydonModel model, Direction facing, boolean inward, RenderContext context,
                              List<GeometryQuad> output, RandomSource getRandom) {
         int rotation = switch (inward ? facing.getOpposite() : facing) {
             case EAST -> 90;

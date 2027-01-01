@@ -59,6 +59,11 @@ public class LayerBlock extends Block implements StackableLayer {
     }
 
     @Override
+    public boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+        return StoneFaceCulling.hidden(state, neighbor, side);
+    }
+
+    @Override
     public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         int layers = state.getValue(LAYERS);
         return state.getValue(TOP) ? TOP_SHAPES[layers - 1] : BOTTOM_SHAPES[layers - 1];
@@ -104,9 +109,7 @@ public class LayerBlock extends Block implements StackableLayer {
 
     @Override
     public boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
-        if (context.getPlayer() != null && context.getPlayer().isShiftKeyDown()) {
-            return StackableLayer.canThickenClickedLayer(state, context);
-        }
+        if (StackableLayer.placeSeparately(context)) return false;
         int layers = state.getValue(LAYERS);
         if (layers < 8 && context.getItemInHand().getItem() instanceof BlockItem blockItem && blockItem.getBlock() == this) {
             Direction side = context.getClickedFace();

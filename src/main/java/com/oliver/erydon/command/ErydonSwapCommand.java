@@ -18,6 +18,7 @@ import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.network.chat.Component;
@@ -105,7 +106,8 @@ public final class ErydonSwapCommand {
     private static LiteralArgumentBuilder<CommandSourceStack> addSwapArguments(
             LiteralArgumentBuilder<CommandSourceStack> root, String scope, boolean overlay) {
         var target = argument(TARGET_ARGUMENT, StringArgument.string())
-                .suggests((context, builder) -> suggestTargets(context, builder, overlay));
+                .suggests(SuggestionProviders.serverOnly((server, context, builder) ->
+                        suggestTargets(context, builder, overlay)));
         switch (scope) {
             case "chunk" -> target.executes(ctx -> executeChunk(ctx.getSource(), resolvePlan(ctx, overlay)));
             case "radius" -> target.then(argument("radius", IntegerArgument.integer(1, MAX_RADIUS))
@@ -119,7 +121,8 @@ public final class ErydonSwapCommand {
             default -> throw new IllegalArgumentException("Unknown swap area: " + scope);
         }
         return root.then(argument(SOURCE_ARGUMENT, StringArgument.string())
-                .suggests((context, builder) -> suggestSources(builder, overlay))
+                .suggests(SuggestionProviders.serverOnly((server, context, builder) ->
+                        suggestSources(builder, overlay)))
                 .then(target));
     }
 
@@ -160,7 +163,7 @@ public final class ErydonSwapCommand {
     }
 
     private static CompletableFuture<Suggestions> suggestTargets(
-            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder, boolean overlay)
+            CommandContext<?> context, SuggestionsBuilder builder, boolean overlay)
             throws CommandSyntaxException {
         return overlay ? suggestMetals(builder, ErydonSwapOverlay.parse(StringArgument.getString(context, SOURCE_ARGUMENT)))
                 : suggestTargetFamilies(context, builder);
@@ -302,7 +305,7 @@ public final class ErydonSwapCommand {
     }
 
     private static CompletableFuture<Suggestions> suggestTargetFamilies(
-            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) throws CommandSyntaxException {
+            CommandContext<?> context, SuggestionsBuilder builder) throws CommandSyntaxException {
         String sourceKey = normalizeFamilyKey(StringArgument.getString(context, SOURCE_ARGUMENT));
         return suggestFamilies(ErydonSwapFamilyDatabase.targetKeysForSource(sourceKey), builder);
     }

@@ -1,5 +1,6 @@
 package com.oliver.erydon.block;
 
+import com.oliver.erydon.options.OptionPolicy;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -8,9 +9,6 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
-
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /** Edit the actual part under the cursor, retaining the normal debug-stick controls. */
@@ -25,22 +23,21 @@ public final class CorniceAssemblyDebugControls {
         int index = CorniceAssembly.partIndexAt(world, pos, start, start.add(player.getViewVector(1).scale(8)));
         if (index < 0 || index >= contents.parts().size()) return false;
         BlockState part = contents.parts().get(index);
-        List<Property<?>> properties = part.getProperties().stream()
-                .filter(property -> !(part.getBlock() instanceof CoverBlock) || property != CoverBlock.EXT)
-                .sorted(Comparator.comparing(Property::getName)).toList();
+        List<Property<?>> properties = OptionPolicy.controls(world, pos, part);
         if (properties.isEmpty()) return false;
         String id = BuiltInRegistries.BLOCK.getKey(part.getBlock()).toString();
         String selectedName = com.oliver.erydon.util.BlockStateTagHelper.debugProperty(stack, part.getBlock());
-        int selectedIndex = 0;
+        int selectedIndex = -1;
         for (int i = 0; i < properties.size(); i++) {
             if (properties.get(i).getName().equals(selectedName)) selectedIndex = i;
         }
-        if (!update) selectedIndex = Math.floorMod(selectedIndex + (player.isSecondaryUseActive() ? -1 : 1), properties.size());
+        if (selectedIndex < 0) selectedIndex = !update && player.isSecondaryUseActive() ? properties.size() - 1 : 0;
+        else if (!update) selectedIndex = Math.floorMod(selectedIndex + (player.isSecondaryUseActive() ? -1 : 1), properties.size());
         Property<?> selected = properties.get(selectedIndex);
         com.oliver.erydon.util.BlockStateTagHelper.selectProperty(stack, part.getBlock(), selected);
         BlockState displayed = part;
         if (update) {
-            BlockState next = cycle(part, selected, player.isSecondaryUseActive());
+            BlockState next = OptionPolicy.cycle(world, pos, part, selected, player.isSecondaryUseActive());
             if (CorniceAssembly.replacePart(world, pos, index, next)) {
                 CoverBlock.refreshSharedCover(world, pos);
                 displayed = next;
@@ -49,12 +46,6 @@ public final class CorniceAssemblyDebugControls {
         player.sendOverlayMessage(Component.translatable(update ? "item.minecraft.debug_stick.update" : "item.minecraft.debug_stick.select",
                 selected.getName(), value(displayed, selected)));
         return true;
-    }
-
-    private static <T extends Comparable<T>> BlockState cycle(BlockState state, Property<T> property, boolean backwards) {
-        List<T> values = new ArrayList<>(property.getPossibleValues());
-        int index = values.indexOf(state.getValue(property));
-        return state.setValue(property, values.get(Math.floorMod(index + (backwards ? -1 : 1), values.size())));
     }
 
     private static <T extends Comparable<T>> String value(BlockState state, Property<T> property) {

@@ -60,12 +60,14 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
                             new ColumnBlock(FixtureProperties.copy(Blocks.STONE)));
                     for (Direction side : Direction.Plane.HORIZONTAL) for (Orientation orientation : Orientation.values()) {
                         TestWorld world = allocate(TestWorld.class);
+                        player.level = world;
                         world.states = new HashMap<>();
                         for (int y = 0; y < 3; y++) world.states.put(new BlockPos(0, y, 0), block.defaultBlockState()
                                 .setValue(PART, y == 0 ? ColumnPart.BASE : y == 2 ? ColumnPart.CAPITAL : ColumnPart.PILLAR)
                                 .setValue(CAPITAL_ORIENTATION, orientation));
                         CapitalStyle[] cycle = family.equals("circular")
                                 ? new CapitalStyle[]{CapitalStyle.GUILLOCHE, CapitalStyle.NARROW, CapitalStyle.NONE, CapitalStyle.GEORGIAN}
+                                : family.equals("gothic") ? new CapitalStyle[]{CapitalStyle.NONE, CapitalStyle.GEORGIAN}
                                 : new CapitalStyle[]{CapitalStyle.GUILLOCHE, CapitalStyle.NONE, CapitalStyle.GEORGIAN};
                         BlockPos top = new BlockPos(0, 2, 0);
                         for (CapitalStyle expected : cycle) {
@@ -113,7 +115,7 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
             }
             ArchitecturalInteractionChecks.run();
             System.out.println("ERYDON_GOTHIC_COLUMN_CONTROLS_OK cases=" + cases
-                    + " GothicFinishes=54 sideClicks=all4 cycle=georgian,guilloche,none savedStates=preserved recalc=preserved");
+                    + " GothicFinishes=54 sideClicks=all4 gothic=georgian,none savedStates=preserved recalc=preserved");
             System.exit(0);
         } catch (Throwable failure) {
             failure.printStackTrace();
@@ -184,6 +186,7 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
                 require(world.getBlockState(pos) == before, "Placement changed the column style");
             }
         }
+        player.sneak = false;
         player.holdingHand = InteractionHand.MAIN_HAND;
         player.held = ItemStack.EMPTY;
     }
@@ -260,6 +263,7 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
                 && w.getBlockState(p.below()).getValue(PART) == ColumnPart.BASE, "Recalc crossed edge or reset options");
 
         var player = emptyHandedPlayer();
+        player.level = w;
         var bare = w.getBlockState(p).setValue(CAPITAL, CapitalStyle.NONE);
         var shaft = bare.setValue(PART, ColumnPart.PILLAR);
         w.states.put(p, shaft);
@@ -362,6 +366,11 @@ public final class GothicColumnControlsLaunchProbe implements PreLaunchEntrypoin
     private static final class Player extends ServerPlayer {
         ItemStack held;
         InteractionHand holdingHand;
+        ServerLevel level;
+        @Override public ServerLevel level() { return level; }
+        @Override public net.minecraft.world.entity.player.Abilities getAbilities() {
+            return new net.minecraft.world.entity.player.Abilities();
+        }
         private Player() { super(null, null, null, null); }
         @Override public ItemStack getItemInHand(InteractionHand hand) {
             return hand == holdingHand ? held : ItemStack.EMPTY;

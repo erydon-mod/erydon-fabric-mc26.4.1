@@ -1,6 +1,7 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.Erydon;
+import com.oliver.erydon.block.HandedSurroundBlock;
 import com.oliver.erydon.block.SurroundBlock;
 import com.oliver.erydon.migration.ErydonIdMigration;
 import com.oliver.erydon.util.ErydonIdNaming;
@@ -103,14 +104,17 @@ public final class SurroundBakedModel implements ErydonModel {
         }
 
         int rotation = rotationForFacing(state.getValue(SurroundBlock.FACING));
-        emitPiece(state, context, style, section.outerPiece, rotation);
+        var outside = style == Style.ROMANESQUE ? HandedSurroundBlock.romanesqueOuter(section) : section.outerPiece;
+        emitPiece(state, context, style, outside, rotation);
         emitPiece(state, context, style, section.innerPiece, rotation);
     }
 
     @Override
     @SuppressWarnings("removal")
     public void emitItemQuads(ItemStack stack, Supplier<RandomSource> randomSupplier, RenderContext context) {
-        context.fallbackConsumer().accept(wrapped);
+        if (!CarvedStoneModels.emitIcon(stack, context, "_surround_romanesque")) {
+            context.fallbackConsumer().accept(wrapped);
+        }
     }
 
     private static void emitPiece(BlockState state,
@@ -192,6 +196,7 @@ public final class SurroundBakedModel implements ErydonModel {
 
     private static Style styleForBlockPath(String blockPath) {
         blockPath = ErydonIdMigration.legacyResourcePath(blockPath);
+        if (blockPath.contains("_surround_romanesque")) return Style.ROMANESQUE;
         if (blockPath.contains("_surround_georgian")) {
             return Style.GEORGIAN;
         }
@@ -217,6 +222,8 @@ public final class SurroundBakedModel implements ErydonModel {
     }
 
     private enum Style {
+        ROMANESQUE("romanesque", java.util.stream.Stream.concat(
+                java.util.Arrays.stream(HANDED_MODEL_SUFFIXES), java.util.stream.Stream.of("icon")).toArray(String[]::new)),
         GEORGIAN("georgian", GEORGIAN_MODEL_SUFFIXES),
         GUILLOCHE("guilloche", HANDED_MODEL_SUFFIXES),
         GOTHIC_ORNATE("gothic_ornate", HANDED_MODEL_SUFFIXES),
@@ -257,7 +264,8 @@ public final class SurroundBakedModel implements ErydonModel {
 
         int rotation = rotationForFacing(state.getValue(SurroundBlock.FACING));
         List<GeometryQuad> quads = new ArrayList<>();
-        addPieceQuads(quads, state, style, section.outerPiece, rotation, face, getRandom);
+        var outside = style == Style.ROMANESQUE ? HandedSurroundBlock.romanesqueOuter(section) : section.outerPiece;
+        addPieceQuads(quads, state, style, outside, rotation, face, getRandom);
         addPieceQuads(quads, state, style, section.innerPiece, rotation, face, getRandom);
         return quads;
     }

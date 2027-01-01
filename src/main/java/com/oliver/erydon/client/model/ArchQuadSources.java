@@ -8,6 +8,7 @@ import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 /** Distinguishes assembled arch lists from ordinary, disjoint vanilla face buckets. */
 final class ArchQuadSources {
@@ -61,25 +62,23 @@ final class ArchQuadSources {
 
     private ArchQuadSources() {}
 
-    /** Called once when the renderer is constructed, never for each emitted block. */
-    static boolean hasCompleteNullBucket(ErydonModel model) {
+    /** Inspect geometry only through wrappers which forward both the quad list and its source. */
+    static ErydonModel findSource(ErydonModel model, Predicate<ErydonModel> accepts) {
         for (int depth = 0; depth < 32 && model != null; depth++) {
-            if (model instanceof Complete) return true;
-            if (!(model instanceof ForwardingModel forwarding)
-                    || !TRANSPARENT.get(model.getClass())) return false;
-            model = forwarding.getWrappedModel();
-        }
-        return false;
-    }
-
-    static CullMetadata cullMetadata(ErydonModel model) {
-        for (int depth = 0; depth < 32 && model != null; depth++) {
-            if (model instanceof CullMetadata metadata) return metadata;
+            if (accepts.test(model)) return model;
             if (!(model instanceof ForwardingModel forwarding)
                     || !TRANSPARENT.get(model.getClass())) return null;
             model = forwarding.getWrappedModel();
         }
         return null;
+    }
+
+    static boolean hasCompleteNullBucket(ErydonModel model) {
+        return findSource(model, Complete.class::isInstance) != null;
+    }
+
+    static CullMetadata cullMetadata(ErydonModel model) {
+        return (CullMetadata) findSource(model, CullMetadata.class::isInstance);
     }
 
     /** No intermediate or external transform may move the proven boundary. */

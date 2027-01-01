@@ -1,5 +1,13 @@
 package com.oliver.erydon.block;
 
+import net.minecraft.server.level.ServerPlayer;
+import com.oliver.erydon.options.OptionPolicy;
+import com.oliver.erydon.item.CoverItem;
+import com.oliver.erydon.item.CorniceItem;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import com.oliver.erydon.util.ClusterRecalcSafety;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -39,6 +47,17 @@ public class CoverBlock extends Block implements SimpleWaterloggedBlock, Cluster
 
     public static boolean isLightEnabled(BlockState state) {
         return state.getValue(LIGHT) != CoverLight.OFF;
+    }
+
+    @Override
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
+                              Player player, InteractionHand hand, BlockHitResult hit) {
+        if (!OptionPolicy.primary(state, player, hand)) return InteractionResult.TRY_WITH_EMPTY_HAND;
+        var held = player.getItemInHand(hand).getItem();
+        if (held instanceof CorniceItem || held instanceof CoverItem) return InteractionResult.TRY_WITH_EMPTY_HAND;
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
+        return player instanceof ServerPlayer server && OptionPolicy.apply(server, pos, state, state.cycle(LIGHT))
+                ? InteractionResult.CONSUME : InteractionResult.FAIL;
     }
 
     @Override

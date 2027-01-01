@@ -6,6 +6,8 @@ import com.oliver.erydon.util.BlockStateTagHelper;
 import com.oliver.erydon.state.ArchShapeCaches;
 import com.oliver.erydon.item.EktabronBlockItem;
 import com.mojang.authlib.GameProfile;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.minecraft.server.Bootstrap;
@@ -472,6 +474,10 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         require(Boolean.FALSE.equals(use.invoke(Items.DEBUG_STICK, player, world.getBlockState(centre), world,
                         centre, true, stick)) && world.states.equals(before), "Debug resize bypassed Creative/operator access");
         player.op = true;
+        player.abilities.mayBuild = false;
+        require(Boolean.FALSE.equals(use.invoke(Items.DEBUG_STICK, player, world.getBlockState(centre), world,
+                        centre, true, stick)) && world.states.equals(before), "Debug resize bypassed world permissions");
+        player.abilities.mayBuild = true;
         var blockedWorld = CorniceAssemblyLaunchChecks.world();
         player.fixture = blockedWorld;
         blockedWorld.states.put(centre, block.defaultBlockState());
@@ -524,7 +530,7 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         require(world.states.equals(before) && player.held.getCount() == 32,
                 "An entity-blocked layer mutated the world or consumed paid pieces");
         world.placementAllowed = true;
-        cases += 21;
+        cases += 22;
     }
 
     private Fixture seed(BlockPos centre) {
@@ -640,5 +646,27 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         @Override public boolean isSpectator() { return false; }
         @Override public boolean canUseGameMasterBlocks() { return op; }
         @Override public void sendOverlayMessage(Component message) { messages.add(message); }
+    }
+
+    private static final class SurvivalPlayer extends Player {
+        Level fixture;
+        ItemStack held;
+        Abilities abilities;
+        Inventory inventory;
+        @Override public net.minecraft.world.level.GameType gameMode() {
+            return net.minecraft.world.level.GameType.SURVIVAL;
+        }
+        private SurvivalPlayer() {
+            super(null, new GameProfile(java.util.UUID.randomUUID(), "fixture"));
+        }
+        @Override public Level level() { return fixture; }
+        @Override public ItemStack getItemInHand(InteractionHand hand) { return held; }
+        @Override public ItemStack getMainHandItem() { return held; }
+        @Override public boolean isShiftKeyDown() { return false; }
+        @Override public Abilities getAbilities() { return abilities; }
+        @Override public Inventory getInventory() { return inventory; }
+        @Override public boolean isCreative() { return false; }
+        @Override public boolean isSpectator() { return false; }
+        @Override public void sendOverlayMessage(Component message) { }
     }
 }

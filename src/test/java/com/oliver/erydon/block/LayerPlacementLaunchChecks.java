@@ -79,17 +79,7 @@ public final class LayerPlacementLaunchChecks {
         }
         FixtureProperties.bindComponents();
         var world = CorniceAssemblyLaunchChecks.world();
-        TestPlayer player = DoubleColumnRepairLaunchProbe.allocate(TestPlayer.class);
-        player.fixture = world;
-        player.abilities = new Abilities();
-        // ItemStack.decrementUnlessCreative reads the underlying player abilities in 1.21.1.
-        Field abilities = Player.class.getDeclaredField("abilities");
-        abilities.setAccessible(true);
-        abilities.set(player, player.abilities);
-        player.offHand = ItemStack.EMPTY;
-        Field pos = Entity.class.getDeclaredField("position");
-        pos.setAccessible(true);
-        pos.set(player, new Vec3(4, 4, 4));
+        TestPlayer player = player(world);
         BlockPos owner = new BlockPos(15, 6, 15);
         int placements = 0, adjacent = 0, stacked = 0, facesAdded = 0, controls = 0;
         for (Block block : blocks) for (BlockState source : block.getStateDefinition().getPossibleStates()) {
@@ -104,7 +94,7 @@ public final class LayerPlacementLaunchChecks {
                 BlockHitResult hit = block instanceof HorizontalSliceBlock || block instanceof VerticalSliceBlock
                         || block instanceof PostBlock ? hitPieceSurface(source, owner, side) : hit(owner, side);
                 boolean increment = source.getValue(BlockStateProperties.LAYERS) < 8
-                        && (sneak || stacksOnOrdinaryClick(source, side));
+                        && (sneak ? block instanceof LayerMultifaceBlock : stacksOnOrdinaryClick(source, side));
                 boolean addFace = block instanceof LayerMultifaceBlock && !sneak && !hasFace(source, side);
                 InteractionResult result = interact(world, player, InteractionHand.MAIN_HAND, hit);
                 require(result.consumesAction(), "Layer placement failed: " + source + " " + side + " sneak=" + sneak);
@@ -157,7 +147,7 @@ public final class LayerPlacementLaunchChecks {
         }
         for (Block block : blocks) {
             reset(world);
-            player.sneaking = true;
+            player.sneaking = block instanceof LayerMultifaceBlock;
             player.held = new ItemStack(block.asItem(), 3);
             var copied = new java.util.HashMap<String, String>();
             copied.put("layers", "1");
@@ -189,8 +179,10 @@ public final class LayerPlacementLaunchChecks {
                 result = interact(world, player, InteractionHand.MAIN_HAND, hit);
                 require(result.consumesAction() && player.held.getCount() == 3,
                         "Creative placement consumed a piece");
-                if (sneak) require(world.getBlockState(owner) == original.setValue(BlockStateProperties.LAYERS, 4),
-                        "Creative sneak click did not thicken the target");
+                if (sneak && !(block instanceof LayerMultifaceBlock)) {
+                    require(world.getBlockState(owner) == original && world.getBlockState(owner.above()).is(block),
+                            "Creative sneak placement changed thickness");
+                }
                 controls++;
             }
             player.abilities.instabuild = false;
@@ -222,7 +214,7 @@ public final class LayerPlacementLaunchChecks {
             if (block instanceof LayerMultifaceBlock) target = target.setValue(LayerMultifaceBlock.DOWN, true);
             world.states.put(owner.above(), target);
             var existingHit = hit(owner.above(), Direction.UP);
-            player.sneaking = true;
+            player.sneaking = block instanceof LayerMultifaceBlock;
             InteractionResult added = interact(world, player, InteractionHand.MAIN_HAND, existingHit);
             require(added.consumesAction() && world.getBlockState(owner.above()) == target.setValue(BlockStateProperties.LAYERS, 4),
                     "Property pick replaced the destination settings while thickening an existing piece: " + target);
@@ -380,7 +372,22 @@ public final class LayerPlacementLaunchChecks {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static final class TestPlayer extends Player {
+    static TestPlayer player(Level world) throws Exception {
+        TestPlayer player = DoubleColumnRepairLaunchProbe.allocate(TestPlayer.class);
+        player.fixture = world;
+        player.abilities = new Abilities();
+        // ItemStack.decrementUnlessCreative reads the underlying player abilities in 1.21.1.
+        Field abilities = Player.class.getDeclaredField("abilities");
+        abilities.setAccessible(true);
+        abilities.set(player, player.abilities);
+        player.offHand = ItemStack.EMPTY;
+        Field pos = Entity.class.getDeclaredField("position");
+        pos.setAccessible(true);
+        pos.set(player, new Vec3(4, 4, 4));
+        return player;
+    }
+
+    static final class TestPlayer extends Player {
         Level fixture;
         ItemStack held;
         ItemStack offHand;

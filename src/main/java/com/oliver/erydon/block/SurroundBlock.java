@@ -17,19 +17,13 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.util.StringRepresentable;
-import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -87,8 +81,13 @@ public class SurroundBlock extends HorizontalDirectionalBlock implements Cluster
     private static final VoxelShape SHAPE_SHORT_MANTEL_STUB_RH  = makeGeorgianShortMantleStubRhShape();
 
     private static final int FACING_COUNT = 4;
-    private final VoxelShape[][] shapeCache =
-            new VoxelShape[Section.values().length][FACING_COUNT];
+    // The two built-in piece tables are immutable. Neither table varies by finish.
+    // Keep independent storage for subclasses that may define their own geometry.
+    private static final VoxelShape[][] CLASSIC_SHAPES = new VoxelShape[Section.values().length][FACING_COUNT];
+    private static final VoxelShape[][] MODERN_SHAPES = new VoxelShape[Section.values().length][FACING_COUNT];
+    private final VoxelShape[][] shapeCache = getClass() == ModernSurroundBlock.class ? MODERN_SHAPES
+            : getClass() == SurroundBlock.class || getClass() == HandedSurroundBlock.class ? CLASSIC_SHAPES
+            : new VoxelShape[Section.values().length][FACING_COUNT];
 
     private static int facingIndex(Direction f) {
         return switch (f) {
@@ -601,46 +600,6 @@ public class SurroundBlock extends HorizontalDirectionalBlock implements Cluster
 
         return super.skipRendering(state, neighborState, direction);
     }
-
-    // --- Use / debug-stick hook ----------------------------------------------
-
-    @Override
-    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
-                              Player player, InteractionHand hand, BlockHitResult hit) {
-        ItemStack held = player.getItemInHand(hand);
-
-        // Only care about debug stick
-        if (!isDebugStick(held)) {
-            return InteractionResult.TRY_WITH_EMPTY_HAND;
-        }
-
-        if (player.isShiftKeyDown()) {
-            if (world.isClientSide()) {
-                return InteractionResult.SUCCESS;
-            }
-
-            boolean locked = toggleManualLock(world, pos);
-            if (!locked) {
-                handleClusterChangeOnPlaced(world, pos, state);
-            }
-            player.sendOverlayMessage(Component.literal("Surround mode: " + (locked ? "manual" : "auto")));
-            return InteractionResult.SUCCESS;
-        }
-
-        // Let the debug stick handle the visible properties; section is internal.
-        return InteractionResult.TRY_WITH_EMPTY_HAND;
-    }
-
-    private boolean isDebugStick(ItemStack stack) {
-        if (stack.isEmpty()) {
-            return false;
-        }
-
-        // Vanilla debug stick (creative-only). Replace/extend this later
-        // if you make a custom surround-debug item.
-        return stack.getItem() == Items.DEBUG_STICK;
-    }
-
 
     // --- Collision / outline shapes ------------------------------------------
 

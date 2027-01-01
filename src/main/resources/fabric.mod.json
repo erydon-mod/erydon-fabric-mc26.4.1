@@ -27,9 +27,11 @@
 
   "entrypoints": {
     "main": [
+      "com.oliver.erydon.options.Options",
       "com.oliver.erydon.Erydon"
     ],
     "client": [
+      "com.oliver.erydon.options.OptionsClient",
       "com.oliver.erydon.ErydonClient"
     ],
     "modmenu": [

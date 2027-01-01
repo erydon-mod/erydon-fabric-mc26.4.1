@@ -86,7 +86,7 @@ final class GothicWideArchTopLaunchChecks {
                 (Map<Block, ArchRomanesqueBakedModel.ChildModels>) cache.get(solidOracle);
         oracleCache.put(gothic, new ArchRomanesqueBakedModel.ChildModels(blockPath, closed::get));
 
-        int crowns = 0, unchangedInternalCells = 0, retainedCaps = 0;
+        int crowns = 0, unchangedInternalCells = 0, retainedCaps = 0, exactCases = 0;
         for (int width = 4; width <= 6; width++) for (int height = 1; height <= 6; height++)
             for (Direction facing : Direction.Plane.HORIZONTAL) for (boolean reflected : new boolean[]{false, true}) {
                 Arrangement[] reference = height == 1
@@ -120,6 +120,10 @@ final class GothicWideArchTopLaunchChecks {
                             .setValue(REFLECTED, reflected).setValue(ARRANGEMENT, arrangement);
                     if (!arrangement.isWide()) continue;
                     List<GeometryQuad> actual = assembled.getQuads(state, null, RandomSource.create(0));
+                    if (width == 5 && height == 2 && arrangement == Arrangement.WIDE_H2_Y0_L0) {
+                        verifyExactArch(build, assembled, actual, state);
+                        exactCases++;
+                    }
                     for (GeometryQuad quad : actual) for (int vertex = 0; vertex < 4; vertex++) {
                         float ownedAxis = coordinate(quad, vertex, facing.getAxis() == Direction.Axis.X ? 2 : 0);
                         require(ownedAxis >= 0 && ownedAxis <= 1 && coordinate(quad, vertex, 1) >= 0,
@@ -201,6 +205,7 @@ final class GothicWideArchTopLaunchChecks {
                     }
                 crowns++;
             }
+        require(exactCases == 8, "Missing wide Gothic exact POM facings or reflections");
         System.out.println("ERYDON_GOTHIC_WIDE_TOP_OK crowns=" + crowns + " retainedCaps=" + retainedCaps
                 + " unchangedInternalCells=" + unchangedInternalCells + " negativeControl=strict-cell-clipping");
     }
@@ -255,6 +260,51 @@ final class GothicWideArchTopLaunchChecks {
                 available.put(key, count - 1);
             }
         }
+    }
+
+    private static void verifyExactArch(Method fallback, ErydonModel assembled,
+                                        List<GeometryQuad> source, BlockState state) throws Exception {
+        var renderer = new ArchRepeatCtmRenderer(assembled, "aganite", ArchRepeatCtmRenderer.Family.GOTHIC);
+        var exact = ArchRepeatCtmRenderer.class.getDeclaredMethod("buildGeometry",
+                BlockState.class, Supplier.class, QuadEmitter.class, float.class);
+        exact.setAccessible(true);
+        Supplier<RandomSource> random = () -> RandomSource.create(0);
+        List<?> original = (List<?>) fallback.invoke(renderer, state, random,
+                IndigoRenderer.INSTANCE.mutableMesh().emitter());
+        List<?> compact = (List<?>) exact.invoke(renderer, state, random,
+                IndigoRenderer.INSTANCE.mutableMesh().emitter(), 1.0F / 128.0F);
+        System.out.println("Gothic wide POM check source=" + source.size()
+                + " fallback=" + original.size() + " exact=" + compact.size());
+        require(!compact.isEmpty() && compact.size() * 10 < original.size(),
+                "Wide Gothic arch retained the fallback POM bands");
+        // Feed the same assembled source through the existing unbanded
+        // projection. Compare normals, colors, light, UVs, phases, culling,
+        // winding and all other metadata, including triangle ghost vertices.
+        var reference = new ArchRepeatCtmRenderer(assembled, "aganite", ArchRepeatCtmRenderer.Family.MODERN);
+        List<?> unbanded = (List<?>) fallback.invoke(reference, state, random,
+                IndigoRenderer.INSTANCE.mutableMesh().emitter());
+        require(unbanded.size() == compact.size(), "Exact wide arch changed the projected face count");
+        for (int i = 0; i < compact.size(); i++) {
+            for (var component : compact.get(i).getClass().getRecordComponents()) {
+                var accessor = component.getAccessor();
+                accessor.setAccessible(true);
+                require(java.util.Objects.deepEquals(accessor.invoke(compact.get(i)), accessor.invoke(unbanded.get(i))),
+                        "Exact wide arch changed " + component.getName() + " on face " + i);
+            }
+        }
+        double before = source.stream().mapToDouble(GothicWideArchTopLaunchChecks::area).sum(), after = 0;
+        for (Object template : compact) {
+            var vertices = (SpiralStairCtmGeometry.CellVertex[]) field(template, "vertices");
+            float[][] points = new float[4][3];
+            for (int i = 0; i < 4; i++) {
+                var cell = vertices[i]; var v = cell.vertex();
+                require(cell.localS() >= 0 && cell.localS() <= 1 && cell.localT() >= 0 && cell.localT() <= 1,
+                        "Exact wide Gothic projection left its CTM phase");
+                points[i] = new float[]{v.x(), v.y(), v.z()};
+            }
+            after += triangle(points[0], points[1], points[2]) + triangle(points[0], points[2], points[3]);
+        }
+        require(Math.abs(before - after) < 3e-5, "Exact wide arch changed surface area " + before + " != " + after);
     }
 
     private static void downstream(Method build, List<GeometryQuad> caps, BlockState state, TextureAtlasSprite sprite) throws Exception {

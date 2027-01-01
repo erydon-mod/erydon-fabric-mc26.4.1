@@ -1,5 +1,12 @@
 package com.oliver.erydon.block;
 
+import net.minecraft.server.level.ServerPlayer;
+import com.oliver.erydon.options.OptionPolicy;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import com.oliver.erydon.ErydonConfig;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
@@ -43,6 +50,15 @@ public final class OilBurnerBlock extends Block implements ConfigurableLuminance
 
     public static int luminance(BlockState state) {
         return ErydonConfig.oilBurnerLightLevel();
+    }
+
+    @Override
+    public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
+                              Player player, InteractionHand hand, BlockHitResult hit) {
+        if (!OptionPolicy.primary(state, player, hand)) return InteractionResult.TRY_WITH_EMPTY_HAND;
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
+        return player instanceof ServerPlayer server && OptionPolicy.apply(server, pos, state, state.cycle(OFFSET))
+                ? InteractionResult.CONSUME : InteractionResult.FAIL;
     }
 
     @Override

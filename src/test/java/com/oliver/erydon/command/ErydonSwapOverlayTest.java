@@ -2,8 +2,16 @@ package com.oliver.erydon.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.tree.ArgumentCommandNode;
+import com.mojang.brigadier.tree.CommandNode;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.SuggestionBox;
+import net.minecraft.commands.suggestions.CustomSuggestion;
+import net.minecraft.commands.suggestions.ServerOnlyCustomSuggestion;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.resources.Identifier;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -15,6 +23,51 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ErydonSwapOverlayTest {
+    private static SuggestionContext operator;
+
+    @BeforeAll
+    static void prepareSuggestionContext() throws Exception {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        // Server-only callbacks require a non-null server. None of these completions
+        // reads a world, so use an unstarted fixture with no files or network.
+        var field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        var server = ((sun.misc.Unsafe) field.get(null))
+                .allocateInstance(net.minecraft.server.dedicated.DedicatedServer.class);
+        operator = (SuggestionContext) java.lang.reflect.Proxy.newProxyInstance(
+                SuggestionContext.class.getClassLoader(), new Class<?>[]{SuggestionContext.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "server" -> server;
+                    case "permissions" -> PermissionSet.ALL_PERMISSIONS;
+                    case "enabledFeatures" -> net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS;
+                    default -> throw new AssertionError("Unexpected suggestion dependency: " + method);
+                });
+    }
+
+    @Test
+    void everySwapAndShowcaseCompletionCanBeConvertedForTheClient() throws Exception {
+        var dispatcher = dispatcher();
+        dispatcher.register(ErydonShowcaseCommand.createCommand());
+        var root = dispatcher.getRoot();
+        assertEquals(18, countServerSuggestions(root.getChild("swap")));
+        assertEquals(1 + ErydonBlockTypeShowcase.Style.values().length,
+                countServerSuggestions(root.getChild("showcase")));
+        assertTrue(suggestions(dispatcher, "showcase texture ").isEmpty());
+    }
+
+    private static int countServerSuggestions(CommandNode<CommandSourceStack> node) {
+        int count = 0;
+        if (node instanceof ArgumentCommandNode<?, ?> argument && argument.getCustomSuggestions() != null) {
+            var suggestion = CustomSuggestion.unwrapOrThrow(argument.getCustomSuggestions());
+            assertInstanceOf(ServerOnlyCustomSuggestion.class, suggestion);
+            assertNotNull(suggestion.serializable());
+            count++;
+        }
+        for (var child : node.getChildren()) count += countServerSuggestions(child);
+        return count;
+    }
+
     @Test
     void everyOverlayInTheSourceInventorySwapsBothWaysWithoutChangingMaterialMotifOrShape() throws Exception {
         Set<Identifier> ids = inventory();
@@ -133,7 +186,7 @@ class ErydonSwapOverlayTest {
 
     private static Set<String> suggestions(CommandDispatcher<CommandSourceStack> dispatcher, String input) throws Exception {
         Set<String> values = new HashSet<>();
-        for (var suggestion : dispatcher.getCompletionSuggestions(dispatcher.parse(input, null)).get().getList()) {
+        for (var suggestion : SuggestionBox.fromFullTree(dispatcher).parse(input, operator).computeSuggestions().get().getList()) {
             values.add(suggestion.getText());
         }
         return values;

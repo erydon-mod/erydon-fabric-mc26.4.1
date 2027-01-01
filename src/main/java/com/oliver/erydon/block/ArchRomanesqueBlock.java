@@ -1,7 +1,10 @@
 package com.oliver.erydon.block;
 
+import net.minecraft.server.level.ServerPlayer;
+import com.oliver.erydon.options.OptionPolicy;
 import com.oliver.erydon.state.ClusterManualLockState;
 import com.oliver.erydon.util.ClusterRecalcSafety;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
@@ -14,7 +17,6 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
@@ -768,53 +770,28 @@ public class ArchRomanesqueBlock extends HorizontalDirectionalBlock implements S
 
     @Override
     public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        ItemStack held = player.getItemInHand(hand);
-
-        // Let the vanilla debug stick expose width and waterlogged as normal properties.
-        if (isDebugStick(held)) {
+        if (!OptionPolicy.primary(state, player, hand) || hit.getDirection().getAxis() != state.getValue(FACING).getAxis())
             return InteractionResult.TRY_WITH_EMPTY_HAND;
-        }
-
-        // Sneak right click should stay free for placing blocks against the arch.
-        if (player.isShiftKeyDown()) {
-            return InteractionResult.TRY_WITH_EMPTY_HAND;
-        }
-
-        // Keep the outer sides and horizontal faces available for block placement.
-        if (hit.getDirection().getAxis() != state.getValue(FACING).getAxis()) {
-            return InteractionResult.TRY_WITH_EMPTY_HAND;
-        }
-
-        // Normal right click: toggle the circular column set on the whole connected component.
-        if (hand == InteractionHand.MAIN_HAND) {
-            if (world.isClientSide()) {
-                return InteractionResult.SUCCESS;
-            }
-            toggleStyleForComponent(world, pos);
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
+        if (!(player instanceof ServerPlayer server)) return InteractionResult.TRY_WITH_EMPTY_HAND;
+        return ClusterRecalcSafety.run(server.level(), () -> {
+            var cluster = discoverCluster(world, pos);
+            if (cluster == null || !OptionPolicy.editable(server, cluster.blocks)) return InteractionResult.FAIL;
+            reflowCluster(world, cluster, inferComponentStyle(world, cluster).toggle());
             return InteractionResult.SUCCESS;
-        }
-
-        return InteractionResult.TRY_WITH_EMPTY_HAND;
+        });
     }
 
-    private boolean isDebugStick(ItemStack stack) {
-        if (stack.isEmpty()) {
-            return false;
-        }
-        // Vanilla debug stick (creative-only).
-        return stack.is(Items.DEBUG_STICK);
-    }
-
-    private void toggleStyleForComponent(Level world, BlockPos pos) {
-        ClusterInfo cluster = discoverCluster(world, pos);
-        if (cluster == null || cluster.blocks.isEmpty()) {
-            return;
-        }
-
-        StyleSet newStyle = inferComponentStyle(world, cluster).toggle();
-
-        // Reflow with an explicit style so every segment changes consistently.
-        reflowCluster(world, cluster, newStyle);
+    public boolean debugWidth(ServerPlayer player, BlockPos pos, boolean update, boolean reverse) {
+        var world = player.level();
+        return ClusterRecalcSafety.run(world, () -> {
+            var cluster = discoverCluster(world, pos);
+            if (cluster == null || !OptionPolicy.editable(player, cluster.blocks)) return false;
+            int width = update ? cycleDebugWidth(world, pos, reverse) : inferClusterWidth(world, cluster);
+            player.sendOverlayMessage(Component.translatable(update ? "item.minecraft.debug_stick.update"
+                    : "item.minecraft.debug_stick.select", "width", Integer.toString(width)));
+            return true;
+        });
     }
 
     private void applyWidthToCluster(Level world, BlockPos pos, int width) {

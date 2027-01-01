@@ -143,6 +143,8 @@ public final class WideArchLaunchProbe implements PreLaunchEntrypoint {
             System.out.println("ERYDON_ARCH_STYLE_INTERACTION_OK cases=" + styleInteractionCases
                     + " toggles=" + styleToggleCases);
             com.oliver.erydon.client.model.WideArchMeshLaunchChecks.run(java.util.Arrays.copyOf(families, 3));
+            ArchLayerLaunchChecks.run(families);
+            com.oliver.erydon.client.model.ArchLayerGeometryLaunchChecks.verifyDepthProjection();
             com.oliver.erydon.client.model.ArchContinuityLaunchChecks.run();
             WindowFrenchGeorgianLaunchProbe.run();
             alcoveAndCeilingCaches();
@@ -442,6 +444,7 @@ public final class WideArchLaunchProbe implements PreLaunchEntrypoint {
                     .setValue(WATERLOGGED, true));
         }
         require(arches == 648, "Full startup omitted registered arches: " + arches);
+        ArchLayerLaunchChecks.fullStartup();
         require(states == 9_984_384, "Unexpected registered arch state count: " + states);
         require(modelIds.size() == arches, "Arch model registrations grew with state count");
         com.oliver.erydon.client.model.ArchContinuityLaunchChecks.run();
@@ -469,6 +472,7 @@ public final class WideArchLaunchProbe implements PreLaunchEntrypoint {
                     }
                     block.recalcCluster(world, BlockPos.ZERO);
                     Map<BlockPos, BlockState> before = Map.copyOf(world.states);
+                    player.level = world;
                     player.held = held;
                     player.sneaking = sneaking;
                     BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(BlockPos.ZERO), face, BlockPos.ZERO, false);
@@ -500,6 +504,11 @@ public final class WideArchLaunchProbe implements PreLaunchEntrypoint {
     private static final class TestPlayer extends ServerPlayer {
         private ItemStack held;
         private boolean sneaking;
+        ServerLevel level;
+        @Override public ServerLevel level() { return level; }
+        @Override public net.minecraft.world.entity.player.Abilities getAbilities() {
+            return new net.minecraft.world.entity.player.Abilities();
+        }
         private TestPlayer() { super(null, null, null, null); }
         @Override public ItemStack getItemInHand(InteractionHand hand) { return held; }
         @Override public boolean isShiftKeyDown() { return sneaking; }
@@ -530,10 +539,13 @@ public final class WideArchLaunchProbe implements PreLaunchEntrypoint {
                         "Width change lost waterlogging");
             }
             if (block.getClass() == ArchRomanesqueBlock.class) {
-                Method toggle = ArchRomanesqueBlock.class.getDeclaredMethod("toggleStyleForComponent",
-                        net.minecraft.world.level.Level.class, BlockPos.class);
-                toggle.setAccessible(true);
-                toggle.invoke(block, world, BlockPos.ZERO);
+                var player = DoubleColumnRepairLaunchProbe.allocate(TestPlayer.class);
+                player.level = world;
+                player.held = ItemStack.EMPTY;
+                var hit = new BlockHitResult(Vec3.atCenterOf(BlockPos.ZERO), facing, BlockPos.ZERO, false);
+                require(world.getBlockState(BlockPos.ZERO).useItemOn(player.held, world, player,
+                        InteractionHand.MAIN_HAND, hit) == InteractionResult.SUCCESS,
+                        "Romanesque style control rejected the front face");
                 if (width >= 2) require(world.states.values().stream().anyMatch(state -> state.getValue(ARRANGEMENT).columnL()),
                         "Romanesque column option did not propagate");
             }
@@ -739,6 +751,10 @@ public final class WideArchLaunchProbe implements PreLaunchEntrypoint {
         @Override public net.minecraft.world.level.storage.SavedDataStorage getDataStorage() { return persistentStates; }
         @Override public boolean isLoaded(BlockPos pos) { return true; }
         @Override public boolean hasChunk(int chunkX, int chunkZ) { return true; }
+        @Override public net.minecraft.world.level.border.WorldBorder getWorldBorder() {
+            return new net.minecraft.world.level.border.WorldBorder();
+        }
+        @Override public boolean mayInteract(net.minecraft.world.entity.Entity player, BlockPos pos) { return true; }
         @Override public int getMinY() { return -64; }
         @Override public int getHeight() { return 512; }
         @Override public boolean setBlock(BlockPos pos, BlockState state, int flags) {

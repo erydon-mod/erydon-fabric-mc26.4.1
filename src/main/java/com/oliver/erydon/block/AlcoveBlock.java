@@ -1,5 +1,7 @@
 package com.oliver.erydon.block;
 
+import net.minecraft.server.level.ServerPlayer;
+import com.oliver.erydon.options.OptionPolicy;
 import com.oliver.erydon.state.ClusterManualLockState;
 import com.oliver.erydon.util.ClusterRecalcSafety;
 import net.minecraft.world.level.block.Block;
@@ -12,8 +14,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
@@ -160,26 +160,28 @@ public class AlcoveBlock extends HorizontalDirectionalBlock implements SimpleWat
     @Override
     public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
                               Player player, InteractionHand hand, BlockHitResult hit) {
-        ItemStack held = player.getItemInHand(hand);
-        if (!held.is(Items.DEBUG_STICK)) {
+        if (!OptionPolicy.primary(state, player, hand) || hit.getDirection().getAxis() != state.getValue(FACING).getAxis())
             return InteractionResult.TRY_WITH_EMPTY_HAND;
-        }
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
+        return player instanceof ServerPlayer server && changeWidth(server, pos, true, false)
+                ? InteractionResult.CONSUME : InteractionResult.FAIL;
+    }
 
-        if (world.isClientSide()) {
-            return InteractionResult.SUCCESS;
-        }
-
-        Set<BlockPos> component = collectComponent(world, pos, state.getValue(FACING));
-        if (component.isEmpty()) {
-            return InteractionResult.TRY_WITH_EMPTY_HAND;
-        }
-
-        AlcoveClusterWidth current = inferWidthOverride(world, component);
-        AlcoveClusterWidth next = current.next(player.isShiftKeyDown(), maxClusterWidth);
-        applyWidthOverride(world, component, next);
-        updateClusterAround(world, pos);
-        player.sendOverlayMessage(Component.literal("Alcove cluster width: " + next.debugLabel()));
-        return InteractionResult.CONSUME;
+    public boolean changeWidth(ServerPlayer player, BlockPos pos, boolean update, boolean reverse) {
+        var world = player.level();
+        return ClusterRecalcSafety.run(world, () -> {
+            var component = collectComponent(world, pos, world.getBlockState(pos).getValue(FACING));
+            if (!OptionPolicy.editable(player, component)) return false;
+            var width = inferWidthOverride(world, component);
+            if (update) {
+                width = width.next(reverse, maxClusterWidth);
+                applyWidthOverride(world, component, width);
+                recalcCluster(world, pos);
+            }
+            player.sendOverlayMessage(Component.translatable(update ? "item.minecraft.debug_stick.update"
+                    : "item.minecraft.debug_stick.select", "width", width.debugLabel()));
+            return true;
+        });
     }
 
     @Override
@@ -470,7 +472,7 @@ public class AlcoveBlock extends HorizontalDirectionalBlock implements SimpleWat
     }
 
     boolean mayProjectDiagonally() {
-        return geometryProfile == GeometryProfile.GEORGIAN || geometryProfile == GeometryProfile.GOTHIC;
+        return geometryProfile != GeometryProfile.MODERN;
     }
 
     boolean hasGeorgianCrest(BlockState state) {
@@ -480,6 +482,9 @@ public class AlcoveBlock extends HorizontalDirectionalBlock implements SimpleWat
 
     @Override
     public VoxelShape getOcclusionShape(BlockState state) {
+        if (geometryProfile == GeometryProfile.ROMANESQUE || geometryProfile == GeometryProfile.BYZANTINE) {
+            return getShape(state);
+        }
         // Preserve the established rendering occlusion separately from player interaction.
         AlcovePart part = state.getValue(PART);
         AlcoveSpan span = state.getValue(SPAN);
@@ -577,7 +582,9 @@ public class AlcoveBlock extends HorizontalDirectionalBlock implements SimpleWat
     public enum GeometryProfile {
         MODERN,
         GOTHIC,
-        GEORGIAN
+        GEORGIAN,
+        ROMANESQUE,
+        BYZANTINE
     }
 
     public enum AlcovePart implements StringRepresentable {

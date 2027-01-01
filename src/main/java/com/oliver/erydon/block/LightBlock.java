@@ -1,5 +1,7 @@
 package com.oliver.erydon.block;
 
+import net.minecraft.server.level.ServerPlayer;
+import com.oliver.erydon.options.OptionPolicy;
 import com.oliver.erydon.ErydonConfig;
 import com.oliver.erydon.util.ClusterRecalcSafety;
 import net.minecraft.world.level.block.Block;
@@ -10,7 +12,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
@@ -396,16 +397,10 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
 
     @Override
     public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (player.getItemInHand(hand).is(Items.DEBUG_STICK)) {
-            return InteractionResult.TRY_WITH_EMPTY_HAND;
-        }
-
-        if (world.isClientSide()) {
-            return InteractionResult.SUCCESS;
-        }
-
-        syncClusterLit(world, pos, state, !state.getValue(LIT));
-        return InteractionResult.SUCCESS;
+        if (!OptionPolicy.primary(state, player, hand)) return InteractionResult.TRY_WITH_EMPTY_HAND;
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
+        return player instanceof ServerPlayer server && OptionPolicy.apply(server, pos, state, state.cycle(LIT))
+                ? InteractionResult.CONSUME : InteractionResult.FAIL;
     }
 
     @Override
@@ -578,24 +573,34 @@ public class LightBlock extends Block implements ClusterRebuildableBlock, Config
         return null;
     }
 
-    private void syncClusterLit(Level world, BlockPos seed, BlockState anchor, boolean lit) {
-        if (!anchor.is(this)) {
-            return;
-        }
+    public boolean applyOptions(ServerPlayer player, BlockPos seed, BlockState before, BlockState desired) {
+        var world = player.level();
+        if (REFLOWING.get() || ClusterRecalcSafety.unsafeResult(Set.of(seed)) != null) return false;
+        boolean modern = layout == Layout.MODERN;
+        var mount = modern ? WallLightSupport.relative(world, seed, before) : WallLightMount.NONE;
+        var bottom = findClusterEnd(world, seed, before, mount, Direction.DOWN);
+        var top = findClusterEnd(world, seed, before, mount, Direction.UP);
+        boolean frame = before.getValue(FRAME) != desired.getValue(FRAME);
+        // A new frame may join another compatible strip at either end.
+        var first = modern && frame ? findClusterEnd(world, bottom, desired, mount, Direction.DOWN) : bottom;
+        var last = modern && frame ? findClusterEnd(world, top, desired, mount, Direction.UP) : top;
+        for (var cell : BlockPos.betweenClosed(first, last)) if (!OptionPolicy.editable(player, cell)) return false;
 
-        WallLightMount mount = layout == Layout.MODERN ? WallLightSupport.relative(world, seed, anchor) : WallLightMount.NONE;
-        BlockPos bottom = findClusterEnd(world, seed, anchor, mount, Direction.DOWN);
-        BlockPos top = findClusterEnd(world, seed, anchor, mount, Direction.UP);
-
-        for (int y = bottom.getY(); y <= top.getY(); y++) {
-            BlockPos currentPos = new BlockPos(seed.getX(), y, seed.getZ());
-            BlockState currentState = world.getBlockState(currentPos);
-            if (!currentState.is(this) || currentState.getValue(LIT) == lit
-                    || !isClusterCompatible(world, anchor, mount, currentPos, currentState)) {
-                continue;
+        REFLOWING.set(true);
+        try {
+            for (var cell : BlockPos.betweenClosed(bottom, top)) {
+                var current = world.getBlockState(cell);
+                var next = current;
+                if (frame) next = next.setValue(FRAME, desired.getValue(FRAME));
+                if (before.getValue(LIT) != desired.getValue(LIT)) next = next.setValue(LIT, desired.getValue(LIT));
+                if (!modern && cell.equals(seed)) next = next.setValue(STYLE, desired.getValue(STYLE));
+                if (current != next) world.setBlock(cell.immutable(), next, Block.UPDATE_ALL);
             }
-            world.setBlock(currentPos, currentState.setValue(LIT, lit), Block.UPDATE_ALL);
+        } finally {
+            REFLOWING.set(false);
         }
+        if (modern && frame) reflowCluster(world, seed);
+        return true;
     }
 
     private void reflowCluster(Level world, BlockPos seed) {

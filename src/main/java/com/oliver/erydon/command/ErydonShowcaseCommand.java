@@ -14,6 +14,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.network.chat.ClickEvent;
@@ -45,7 +46,7 @@ public final class ErydonShowcaseCommand {
     private static final int SECTION_GAP_ROWS = 1;
     private static final long CONFIRMATION_WINDOW_MILLIS = 300_000L;
     private static final SuggestionProvider<CommandSourceStack> NO_SUGGESTIONS =
-            (context, builder) -> builder.buildFuture();
+            SuggestionProviders.serverOnly((server, context, builder) -> builder.buildFuture());
 
     private static final Map<String, Integer> VARIANT_ORDER = createVariantOrder();
     private static final Map<String, Integer> GLAZING_ORDER = createGlazingOrder();

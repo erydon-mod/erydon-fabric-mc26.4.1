@@ -114,7 +114,7 @@ final class WideArchQuads {
         output.add(new GeometryQuad(data, source.getTintIndex(), face, source.getSprite(), source.isShade()));
     }
 
-    private static void projectCellUvs(int[] data, GeometryQuad source, Direction face) {
+    static void projectCellUvs(int[] data, GeometryQuad source, Direction face) {
         if (source.getSprite() == null || face == null) return;
         float[] uv = new float[8];
         for (int vertex = 0; vertex < 4; vertex++) {
@@ -143,7 +143,11 @@ final class WideArchQuads {
     }
 
     private static int normal(int packed, double scaleX, double scaleY) {
-        double x = (byte) packed / scaleX, y = (byte) (packed >> 8) / scaleY, z = (byte) (packed >> 16);
+        return normal(packed, scaleX, scaleY, 1);
+    }
+
+    static int normal(int packed, double scaleX, double scaleY, double scaleZ) {
+        double x = (byte) packed / scaleX, y = (byte) (packed >> 8) / scaleY, z = (byte) (packed >> 16) / scaleZ;
         double length = Math.sqrt(x*x + y*y + z*z);
         if (length == 0) return 0;
         return ((int) Math.round(x/length*127) & 255) | (((int) Math.round(y/length*127) & 255) << 8)

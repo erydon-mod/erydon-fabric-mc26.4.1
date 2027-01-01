@@ -1,17 +1,15 @@
 package com.oliver.erydon.block;
 
-import com.oliver.erydon.item.PickedBlockProperties;
+import net.minecraft.server.level.ServerPlayer;
+import com.oliver.erydon.options.OptionPolicy;
 import com.oliver.erydon.state.ClusterManualLockState;
 import com.oliver.erydon.util.ClusterRecalcSafety;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -197,33 +195,16 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
     public InteractionResult useItemOn(net.minecraft.world.item.ItemStack usedStack, BlockState state, Level world, BlockPos pos,
                              Player player, InteractionHand hand, BlockHitResult hit) {
 
-        ItemStack held = player.getItemInHand(hand);
-
-        if (held.is(Items.DEBUG_STICK)) {
-            // Let vanilla handle visible property selection and cycling.
+        // Matching items use normal placement, including collision checks and consumption.
+        if (!OptionPolicy.primary(state, player, hand) || hit.getDirection().getAxis().isVertical())
             return InteractionResult.TRY_WITH_EMPTY_HAND;
-        }
-
-        boolean placementClick = player.isShiftKeyDown() || hit.getDirection().getAxis() == Direction.Axis.Y;
-
-        if (placementClick && held.getItem() instanceof BlockItem bi && bi.getBlock() == this) {
-            if (!world.isClientSide()) {
-                if (tryPlaceAdjacentOnPlane(world, player, hand, pos, state, hit)) {
-                    return InteractionResult.CONSUME;
-                }
-            }
-            return InteractionResult.SUCCESS;
-        }
-
-        if (placementClick) {
-            return InteractionResult.TRY_WITH_EMPTY_HAND;
-        }
 
         // Normal side-click interaction: toggle OPEN across the connected component.
         if (world.isClientSide()) return InteractionResult.SUCCESS;
 
         boolean newOpen = !state.getValue(OPEN);
-        world.setBlock(pos, state.setValue(OPEN, newOpen), Block.UPDATE_ALL);
+        if (!(player instanceof ServerPlayer server)
+                || !OptionPolicy.apply(server, pos, state, state.setValue(OPEN, newOpen))) return InteractionResult.FAIL;
 
         world.playSound(null, pos, newOpen ? SoundEvents.WOODEN_DOOR_OPEN : SoundEvents.WOODEN_DOOR_CLOSE,
                 SoundSource.BLOCKS, 1.0F, world.getRandom().nextFloat() * 0.1F + 0.9F);
@@ -657,42 +638,6 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         return new ClusterPartition(rects, facing);
     }
 // --- Placement helper (extend cluster by placing an adjacent block on the plane) ---
-    private boolean tryPlaceAdjacentOnPlane(Level world, Player player, InteractionHand hand,
-                                            BlockPos pos, BlockState state, BlockHitResult hit) {
-
-        Direction facing = state.getValue(FACING);
-
-        // Only allow extending on-plane sides (not into/out of the wall).
-        Direction side = hit.getDirection();
-        Direction right = facing.getCounterClockWise();
-        Direction left = right.getOpposite();
-
-        boolean onPlane = (side == Direction.UP || side == Direction.DOWN || side == left || side == right);
-        if (!onPlane) return false;
-
-        BlockPos target = pos.relative(side);
-        if (!world.getBlockState(target).isAir()) return false;
-
-        // Create a placement context that places at target but inherits our facing.
-        BlockPlaceContext ctx = new BlockPlaceContext(player, hand, player.getItemInHand(hand),
-                new BlockHitResult(hit.getLocation(), side, target, false));
-
-        BlockState placeState = this.getStateForPlacement(ctx);
-        if (placeState == null) return false;
-
-        // Ensure it matches the cluster facing.
-        placeState = placeState.setValue(FACING, facing).setValue(GLASS, state.getValue(GLASS));
-
-        if (!world.setBlock(target, placeState, Block.UPDATE_ALL)) return false;
-
-        reflowConnectedAutoComponent(world, target);
-        if (world instanceof ServerLevel server) {
-            PickedBlockProperties.restoreSettings(server, target, player.getItemInHand(hand));
-        }
-
-        return true;
-    }
-
     private void handleManualLockChanged(Level world, BlockPos pos, Direction facing, boolean locked) {
         if (!locked) {
             reflowConnectedAutoComponent(world, pos);
@@ -775,4 +720,15 @@ public class WindowArchBlock extends Block implements ClusterRebuildableBlock {
         @Override public String getSerializedName() { return id; }
     }
 
+
+    public boolean applyOptions(ServerPlayer player, BlockPos pos, BlockState before, BlockState desired) {
+        var world = player.level();
+        var cells = collectPlaneComponentAnyMode(world, pos, before.getValue(FACING));
+        if (!OptionPolicy.editable(player, cells)) return false;
+        if (before.getValue(OPEN) != desired.getValue(OPEN)) applyOpenToCluster(world, pos, desired.getValue(OPEN));
+        if (before.getValue(GLASS) != desired.getValue(GLASS)) applyGlassToCluster(world, pos, desired.getValue(GLASS));
+        if (before.getValue(SILL_ENABLED) != desired.getValue(SILL_ENABLED))
+            applySillEnabledToCluster(world, pos, desired.getValue(SILL_ENABLED));
+        return true;
+    }
 }

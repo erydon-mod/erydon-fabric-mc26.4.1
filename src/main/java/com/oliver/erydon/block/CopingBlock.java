@@ -285,7 +285,7 @@ public final class CopingBlock extends HorizontalDirectionalBlock implements Sim
                 result[surface.ordinal()][facing.get2DDataValue()]=alignedShape(surface.fit.pose(facing),design);
                 continue;
             }
-            VoxelShape shape = Shapes.empty();
+            var slices = new java.util.ArrayList<VoxelShape>();
             double gradient = surface.gradient(), length = Math.sqrt(1 + gradient * gradient);
             double normalX = gradient / length, normalY = 1 / length;
             // 1/32-cell sampling follows the support slopes' existing collision resolution.
@@ -302,9 +302,9 @@ public final class CopingBlock extends HorizontalDirectionalBlock implements Sim
                     case NORTH -> Shapes.create(z1, y1, 1-x2, z2, y2, 1-x1);
                     default -> Shapes.create(x1, y1, z1, x2, y2, z2);
                 };
-                shape = Shapes.joinUnoptimized(shape, box, BooleanOp.OR);
+                slices.add(box);
             }
-            result[surface.ordinal()][facing.get2DDataValue()] = shape.optimize();
+            result[surface.ordinal()][facing.get2DDataValue()] = ShapeUnion.of(slices);
         }
         return result;
     }
@@ -315,7 +315,7 @@ public final class CopingBlock extends HorizontalDirectionalBlock implements Sim
         double zRadius=Math.abs(sine)*run+Math.abs(cosine)*cross;
         double step=1/32.0;
         int first=(int)Math.floor((pose.centreZ()-zRadius)/step),last=(int)Math.ceil((pose.centreZ()+zRadius)/step);
-        VoxelShape shape=Shapes.empty();
+        var slices = new java.util.ArrayList<VoxelShape>();
         for(int row=first;row<last;row++) {
             double z=(row+.5)*step-pose.centreZ();
             double a=(-run-sine*z)/cosine,b=(run-sine*z)/cosine;
@@ -323,9 +323,9 @@ public final class CopingBlock extends HorizontalDirectionalBlock implements Sim
             double low=Math.max(Math.min(a,b),Math.min(c,d)),high=Math.min(Math.max(a,b),Math.max(c,d));
             if(low>=high) continue;
             double margin=step/2*Math.max(Math.abs(sine/cosine),Math.abs(cosine/sine));
-            shape=Shapes.joinUnoptimized(shape,Shapes.create(pose.centreX()+low-margin,0,row*step,
-                    pose.centreX()+high+margin,design.thickness(),(row+1)*step), BooleanOp.OR);
+            slices.add(Shapes.box(pose.centreX()+low-margin,0,row*step,
+                    pose.centreX()+high+margin,design.thickness(),(row+1)*step));
         }
-        return shape.optimize();
+        return ShapeUnion.of(slices);
     }
 }

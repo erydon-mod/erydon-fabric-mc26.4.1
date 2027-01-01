@@ -52,6 +52,9 @@ final class TiledCtmCoverageTest {
         List<PackResources> packs = new ArrayList<>();
         boolean stitchAtlas = Boolean.parseBoolean(System.getenv("ERYDON_TILED_STITCH_ATLAS"));
         if (stitchAtlas) {
+            net.minecraft.SharedConstants.tryDetectVersion();
+            net.minecraft.server.Bootstrap.bootStrap();
+            net.minecraft.client.ClientBootstrap.bootstrap();
             Path minecraft = Path.of(SpriteSourceList.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             packs.add(AtlasFixtures.open(minecraft, info("vanilla")));
         }
@@ -148,7 +151,7 @@ final class TiledCtmCoverageTest {
                 var sources = JsonParser.parseReader(reader).getAsJsonObject().getAsJsonArray("sources");
                 for (var entry : sources) {
                     var source = entry.getAsJsonObject();
-                    if (source.get("type").getAsString().equals("directory")) {
+                    if (Identifier.parse(source.get("type").getAsString()).equals(Identifier.parse("directory"))) {
                         directories.add(source.get("source").getAsString());
                     }
                 }

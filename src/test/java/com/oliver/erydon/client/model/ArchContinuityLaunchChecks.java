@@ -1,6 +1,7 @@
 package com.oliver.erydon.client.model;
 
 import com.oliver.erydon.block.ArchRomanesqueBlock;
+import com.oliver.erydon.block.ArchLayerBlock;
 import com.oliver.erydon.block.EktabronBlock;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.loader.api.FabricLoader;

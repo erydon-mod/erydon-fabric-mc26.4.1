@@ -28,6 +28,7 @@ TOOLS_ROOT = Path(__file__).resolve().parent
 if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
+import authoring_surfaces as surfaces
 import model_raw_uv_safety as raw_uv
 
 
@@ -469,10 +470,14 @@ def _ctm_updates(
             if raw.startswith(b"\xef\xbb\xbf"):
                 raise ValueError(f"CTM properties file has a UTF-8 BOM: {path}")
             text = raw.decode("utf-8")
-            for source in mapping:
-                if _contains_identifier(text, source):
-                    source_matches.add(source)
-            new_text, inserted = _add_ctm_matches(text, mapping)
+            matches = {
+                source: target for source, target in mapping.items()
+                if source in text and _contains_identifier(text, source)
+            }
+            if not matches:
+                continue
+            source_matches.update(matches)
+            new_text, inserted = _add_ctm_matches(text, matches)
             if inserted:
                 updates[path] = new_text.encode("utf-8")
 
@@ -506,6 +511,8 @@ def generate(repo_root: Path, *, check: bool) -> list[Path]:
     _merge_updates(expected, _language_updates(repo_root, georgian_ids))
     _merge_updates(expected, _ctm_updates(repo_root, georgian_ids))
 
+    # Preflight the entire batch before even a catalogue file can change.
+    surfaces.require_binding_only(expected, resources / "assets/erydon/authoring_models")
     changed = []
     for path, content in sorted(expected.items(), key=lambda item: str(item[0])):
         current = path.read_bytes() if path.exists() else None

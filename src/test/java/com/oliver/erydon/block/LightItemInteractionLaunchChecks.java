@@ -7,7 +7,6 @@ import com.oliver.erydon.item.ErydonBlockItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -232,18 +231,19 @@ final class LightItemInteractionLaunchChecks {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static final class ProbePlayer extends Player {
+    private static final class ProbePlayer extends net.minecraft.server.level.ServerPlayer {
         Level world;
         ItemStack mainHand;
         ItemStack offHand;
         boolean sneaking;
 
-        private ProbePlayer() { super(null, new GameProfile(new java.util.UUID(0, 1), "light_probe")); }
+        private ProbePlayer() { super(null, null, null, null); }
         @Override public net.minecraft.world.level.GameType gameMode() {
             return isCreative() ? net.minecraft.world.level.GameType.CREATIVE : net.minecraft.world.level.GameType.SURVIVAL;
         }
-        @Override public Level level() { return world; }
+        @Override public net.minecraft.server.level.ServerLevel level() { return (net.minecraft.server.level.ServerLevel) world; }
         @Override public ItemStack getItemInHand(InteractionHand hand) { return hand == InteractionHand.MAIN_HAND ? mainHand : offHand; }
+        @Override public net.minecraft.world.entity.player.Abilities getAbilities() { return new net.minecraft.world.entity.player.Abilities(); }
         @Override public boolean isCreative() { return false; }
         @Override public boolean isSpectator() { return false; }
         @Override public boolean isShiftKeyDown() { return sneaking; }

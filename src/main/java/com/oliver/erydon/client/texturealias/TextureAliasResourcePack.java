@@ -32,12 +32,15 @@ public class TextureAliasResourcePack implements PackResources {
     private final PackResources delegate;
     private final String namespace;
     private final Map<String, String> aliases;
+    private final AliasPrefixIndex aliasIndex;
 
     protected TextureAliasResourcePack(PackResources delegate, String namespace, TextureAliasManifest manifest)
             throws IOException {
         this.delegate = delegate;
         this.namespace = namespace;
         this.aliases = manifest.aliases();
+        this.aliasIndex = Boolean.parseBoolean(System.getProperty("erydon.perf.alias_index", "true"))
+                ? new AliasPrefixIndex(this.aliases) : null;
 
         Map<String, String> expectedHashesByTarget = new LinkedHashMap<>();
         for (Map.Entry<String, String> alias : aliases.entrySet()) {
@@ -205,7 +208,8 @@ public class TextureAliasResourcePack implements PackResources {
             consumer.accept(id, supplier);
         });
 
-        for (Map.Entry<String, String> alias : aliases.entrySet()) {
+        for (Map.Entry<String, String> alias : (aliasIndex == null
+                ? aliases.entrySet() : aliasIndex.entries(prefix))) {
             if (!matchesPrefix(alias.getKey(), prefix)) continue;
             Identifier aliasId = Identifier.fromNamespaceAndPath(namespace, alias.getKey());
             if (physicalIds.contains(aliasId)

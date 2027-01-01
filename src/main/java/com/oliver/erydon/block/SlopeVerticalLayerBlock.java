@@ -77,7 +77,7 @@ public final class SlopeVerticalLayerBlock extends Block implements StackableLay
     }
 
     private @Nullable IntegerProperty placementHalf(BlockState state, BlockPlaceContext context) {
-        if (!context.getItemInHand().is(asItem()) || isFull(state)) return null;
+        if (StackableLayer.placeSeparately(context) || !context.getItemInHand().is(asItem()) || isFull(state)) return null;
 
         var hit = context.getClickLocation();
         BlockPos pos = context.getClickedPos();
@@ -96,7 +96,7 @@ public final class SlopeVerticalLayerBlock extends Block implements StackableLay
                 boolean towardsFirst = diagonal.distanceFromSplit(x + face.getStepX(), z + face.getStepZ()) < plane;
                 IntegerProperty lower = towardsFirst ? FIRST_LAYERS : SECOND_LAYERS;
                 if (state.getValue(lower) < state.getValue(opposite(lower)) && y > height(state, lower) + EPSILON) half = lower;
-            } else if (context.getPlayer() == null || !context.getPlayer().isShiftKeyDown()) {
+            } else {
                 return null;
             }
         } else if (context.replacingClickedOnBlock() && face == Direction.UP && Math.abs(plane) <= WEDGE_STEP + EPSILON) {

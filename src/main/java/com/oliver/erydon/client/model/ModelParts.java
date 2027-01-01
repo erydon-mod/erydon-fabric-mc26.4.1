@@ -23,6 +23,19 @@ final class ModelParts {
     interface Modifier {
         ErydonModel bake(Identifier id, ErydonModel original, ModelBaker baker);
     }
+    // A carved part can be supplied entirely by the mesh library. Asking the
+    // vanilla resolver for a JSON model in that case reports a missing model.
+    private record VirtualParts(CarvedStoneModels models) implements Modifier {
+        @Override public ErydonModel bake(Identifier id, ErydonModel original, ModelBaker baker) {
+            var part = models.resolve(id);
+            return part == null ? original : part.bake(baker);
+        }
+    }
+
+    static void addCarvedParts(ModelLoadingPlugin.Context context, CarvedStoneModels models) {
+        modify(context, new VirtualParts(models));
+    }
+
     private static final Map<ModelLoadingPlugin.Context, List<Modifier>> MODIFIERS = new WeakHashMap<>();
     static synchronized List<Modifier> modifiers(ModelLoadingPlugin.Context context) {
         return MODIFIERS.computeIfAbsent(context, unused -> new java.util.ArrayList<>());
@@ -36,10 +49,24 @@ final class ModelParts {
         for (Identifier id : new java.util.LinkedHashSet<>(models.get())) {
             var key = KEYS.computeIfAbsent(id, k -> ExtraModelKey.create(k::toString));
             context.addModel(key, new UnbakedExtraModel<>() {
-                @Override public void resolveDependencies(ResolvableModel.Resolver resolver) { resolver.markDependency(id); }
+                private ErydonRawModelLoadingPlugin.RawUnbakedModel virtual;
+
+                @Override public void resolveDependencies(ResolvableModel.Resolver resolver) {
+                    for (var modifier : pipeline) {
+                        if (modifier instanceof VirtualParts parts) {
+                            virtual = parts.models.resolve(id);
+                            if (virtual != null) return;
+                        }
+                    }
+                    resolver.markDependency(id);
+                }
                 @Override public ErydonModel bake(ModelBaker baker) {
-                    ErydonModel result = ErydonModel.of(new SingleVariant(new Variant(id).bake(baker)));
-                    for (Modifier modifier : pipeline) result = modifier.bake(id, result, baker);
+                    ErydonModel result = virtual == null
+                            ? ErydonModel.of(new SingleVariant(new Variant(id).bake(baker)))
+                            : virtual.bake(baker);
+                    for (Modifier modifier : pipeline) {
+                        if (!(modifier instanceof VirtualParts)) result = modifier.bake(id, result, baker);
+                    }
                     return result;
                 }
             });

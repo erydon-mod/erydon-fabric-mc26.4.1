@@ -24,7 +24,8 @@ class CorniceCtmCoverageTest {
                 .getAsJsonObject().getAsJsonArray("values");
         Set<Identifier> cornices = new LinkedHashSet<>();
         for (var value : values) cornices.add(Identifier.parse(value.getAsString()));
-        assertEquals(216, cornices.size());
+        assertEquals(27 * 2 * 5, cornices.size());
+        assertEquals(54, cornices.stream().filter(id -> id.getPath().endsWith("_cornice_romanesque")).count());
         List<SynapheiaManifest.Rule> rules = new ArrayList<>();
         try (var paths = Files.walk(root.resolve("assets/minecraft").resolve(SynapheiaRuleResources.ROOT))) {
             for (Path path : paths.filter(file -> file.toString().endsWith(".properties")).toList()) {
@@ -52,7 +53,8 @@ class CorniceCtmCoverageTest {
                 rules.add(rule);
             }
         }
-        assertEquals(54, rules.size());
+        // One original rule and one carved-stone supplement per plain or aged finish.
+        assertEquals(27 * 2 * 2, rules.size());
         var snapshot = SynapheiaService.publish(new SynapheiaManifest.Prepared(List.copyOf(rules), "native", 0, rules.size(), 0, 0));
         for (Identifier id : cornices) {
             assertNotNull(snapshot.planFor(id), "Missing native cornice plan for " + id);
@@ -68,8 +70,17 @@ class CorniceCtmCoverageTest {
             assertFalse(SynapheiaModelLoadingPlugin.ownsCtmModel(new BlockModelId(id, "inventory")));
             for (String suffix : CorniceBakedModel.modelSuffixes(id.getPath())) {
                 Identifier child = CorniceBakedModel.modelId(id.getPath(), suffix);
-                assertTrue(Files.isRegularFile(root.resolve("assets/" + child.getNamespace() + "/models/" + child.getPath() + ".json")),
-                        "Missing cornice baked child model " + child);
+                if (id.getPath().endsWith("_cornice_romanesque")) {
+                    var binding = CarvedStoneModels.binding(child);
+                    assertNotNull(binding, child::toString);
+                    assertEquals("cornice_romanesque/" + suffix, binding.key());
+                    var source = CarvedStoneModels.source(binding.key());
+                    assertTrue(Files.isRegularFile(root.resolve("assets/" + source.getNamespace() + "/" + source.getPath())),
+                            "Missing shared cornice component " + source);
+                } else {
+                    assertTrue(Files.isRegularFile(root.resolve("assets/" + child.getNamespace() + "/models/" + child.getPath() + ".json")),
+                            "Missing cornice baked child model " + child);
+                }
             }
         }
     }

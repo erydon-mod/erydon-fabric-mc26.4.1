@@ -597,13 +597,13 @@ final class SynapheiaDiagonalTrim {
                                   List<PlacedSurface> neighbours, List<Edge> joinedEdges) { }
 
     static void emit(QuadEmitter emitter, List<List<Vertex>> fragments,
-                     List<SpiralStairCtmGeometry.Vertex> source, Direction face,
+                     List<SpiralStairCtmGeometry.Vertex> source, Direction face, boolean legacyInlay,
                      Direction cullFace, Direction nominalFace, int tag,
                      RenderMaterial material, TextureAtlasSprite sprite,int substrateRecord) {
         var lighting = source.get(0);
         // The source composite can already be 1/1024 above the stone. Keep this narrow
         // transparent ribbon just above it without replacing its world-phased interior.
-        float move = 2.0F / 1024.0F;
+        float offset = legacyInlay ? 2.0F / 1024.0F : 0.0F;
         for (var primitive : fragments) {
             material.apply(emitter);
             emitter.cullFace(cullFace);
@@ -612,8 +612,8 @@ final class SynapheiaDiagonalTrim {
             emitter.tag(tag);
             for (int index = 0; index < 4; index++) {
                 var vertex = primitive.get(index);
-                emitter.pos(index, vertex.x + face.getStepX() * move,
-                        vertex.y + face.getStepY() * move, vertex.z + face.getStepZ() * move);
+                emitter.pos(index, vertex.x + face.getStepX() * offset,
+                        vertex.y + face.getStepY() * offset, vertex.z + face.getStepZ() * offset);
                 emitter.uv(index, vertex.u, vertex.v);
                 emitter.color(index, -1);
                 emitter.lightmap(index, lighting.lightmap());

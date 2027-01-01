@@ -26344,6 +26344,15 @@ public final class ModBlocks {
         return new WallLightBlock(BlockBehaviour.Properties.ofFullCopy(AGANITE_BLOCK).setId(blockKey(name)).noOcclusion().lightLevel(LightBlock::luminance));
     }
 
+    private static void registerGothicWalls() {
+        for (String stone : GEORGIAN_WALL_MATERIALS) {
+            for (String finish : java.util.List.of("", "_aged", "_ashlar")) {
+                registerBlock(stone + finish + "_wall_gothic",
+                        new DiagonalWallBlock(BlockBehaviour.Properties.ofFullCopy(AGANITE_BLOCK).noOcclusion().setId(blockKey(stone + finish + "_wall_gothic")), true));
+            }
+        }
+    }
+
     private static void registerGeorgianWalls() {
         for (String material : GEORGIAN_WALL_MATERIALS) {
             registerBlock(material + "_wall_georgian", createGeorgianWall(material + "_wall_georgian"));
@@ -26428,6 +26437,8 @@ public final class ModBlocks {
                 BlockBehaviour.Properties.ofFullCopy(sourceBlock(sourceBlockName)).setId(blockKey(name)).noOcclusion(),
                 maxClusterWidth, name.endsWith("_alcove_gothic") ? AlcoveBlock.GeometryProfile.GOTHIC
                         : name.endsWith("_alcove_georgian") ? AlcoveBlock.GeometryProfile.GEORGIAN
+                        : name.endsWith("_alcove_romanesque") ? AlcoveBlock.GeometryProfile.ROMANESQUE
+                        : name.endsWith("_alcove_byzantine") ? AlcoveBlock.GeometryProfile.BYZANTINE
                         : AlcoveBlock.GeometryProfile.MODERN));
     }
 
@@ -26442,6 +26453,33 @@ public final class ModBlocks {
 
     private static void registerGothicWindow(String name, Block stone) {
         registerBlock(name, new WindowGothicBlock(BlockBehaviour.Properties.ofFullCopy(stone).setId(blockKey(name)).noOcclusion().dynamicShape()));
+    }
+
+    private static void registerCasementWindows() {
+        for (String material : ErydonMaterialSources.materialPrefixes()) {
+            for (String finish : new String[]{"", "_aged", "_ashlar"}) {
+                Block stone = sourceBlock(material + (finish.equals("_ashlar") ? "_ashlar_block" : "_block"));
+                for (CasementWindowBlock.Style style : CasementWindowBlock.Style.values()) {
+                    registerBlock(material + finish + style.suffix, new CasementWindowBlock(
+                            BlockBehaviour.Properties.ofFullCopy(stone).noOcclusion().dynamicShape().setId(blockKey(material + finish + style.suffix)), style));
+                }
+            }
+        }
+    }
+
+    private static void registerCarvedStone() {
+        registerAlcoves("romanesque");
+        registerAlcoves("byzantine");
+        for (String material : CORNICE_GOTHIC_MATERIALS) {
+            for (String finish : new String[]{"", "_aged"}) {
+                String prefix = material + finish;
+                Block stone = sourceBlock(material + "_block" + finish);
+                registerBlock(prefix + "_cornice_romanesque",
+                        new CorniceBlock(BlockBehaviour.Properties.ofFullCopy(stone).noOcclusion().setId(blockKey(prefix + "_cornice_romanesque"))));
+                registerBlock(prefix + "_surround_romanesque",
+                        new HandedSurroundBlock(BlockBehaviour.Properties.ofFullCopy(stone).noOcclusion().setId(blockKey(prefix + "_surround_romanesque"))));
+            }
+        }
     }
 
     private static void registerGothicCornices() {
@@ -26555,6 +26593,19 @@ public final class ModBlocks {
         }
     }
 
+    private static void registerArchLayers() {
+        var arches = BuiltInRegistries.BLOCK.keySet().stream()
+                .filter(id -> Erydon.MOD_ID.equals(id.getNamespace())
+                        && BuiltInRegistries.BLOCK.getValue(id) instanceof ArchRomanesqueBlock)
+                .sorted(java.util.Comparator.comparing(Identifier::toString))
+                .toList();
+        for (Identifier id : arches) {
+            var source = (ArchRomanesqueBlock) BuiltInRegistries.BLOCK.getValue(id);
+            registerBlock(id.getPath().replace("_arch_", "_arch_layer_"),
+                    new ArchLayerBlock(BlockBehaviour.Properties.ofFullCopy(source).setId(blockKey(id.getPath().replace("_arch_", "_arch_layer_"))), source));
+        }
+    }
+
     private static void registerVerticalSlopeLayers() {
         var sources = BuiltInRegistries.BLOCK.keySet().stream()
                 .filter(id -> Erydon.MOD_ID.equals(id.getNamespace())
@@ -26633,13 +26684,17 @@ public final class ModBlocks {
         registerModernArches();
         registerGothicArches();
         registerGeorgianArches();
+        registerArchLayers();
         registerAlcoves("georgian");
         registerAlcoves("gothic");
         registerAlcoves("modern");
+        registerCarvedStone();
         registerGothicCornices();
         registerGothicColumns();
         registerGothicWindows();
+        registerCasementWindows();
         registerGeorgianWalls();
+        registerGothicWalls();
         registerDoubleCircularColumns();
         registerEktabrons();
 

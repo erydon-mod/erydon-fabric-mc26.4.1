@@ -104,6 +104,7 @@ final class RawArchModelLoadingLaunchChecks {
             externalOverrideProof(resources, shared, sprite);
             int components = 0, emptyCells = 0, emitted = 0, authored = 0, wrapped = 0;
             try (ContinuityFixture continuity = new ContinuityFixture(sprite)) {
+                GothicReliefLaunchChecks.run(baseline, shared, sprite, continuity.present);
                 for (String style : List.of("romanesque", "georgian"))
                     for (String material : List.of("aganite", "aganite_aged", "aganite_ashlar", "aterzon")) {
                         String block = material + "_arch_" + style;
@@ -300,21 +301,25 @@ final class RawArchModelLoadingLaunchChecks {
                 });
         new ErydonRawModelLoadingPlugin().initialize(prepared, context);
         var pipeline = ModelParts.modifiers(context);
-        require(pipeline.size() == 1, "Expected one production raw geometry modifier");
-        return pipeline.getFirst();
+        require(pipeline.size() == 2, "Expected raw and carved geometry modifiers");
+        return (id, original, baker) -> {
+            var result = original;
+            for (var modifier : pipeline) result = modifier.bake(id, result, baker);
+            return result;
+        };
     }
 
     private static ErydonModel resolve(ModelParts.Modifier resolver, Identifier id, TextureAtlasSprite sprite) {
         return resolver.bake(id, null, new TestModelBaker(null, ignored -> sprite));
     }
 
-    private static ErydonModel bake(ModelParts.Modifier resolver, Identifier id, TextureAtlasSprite sprite) {
+    static ErydonModel bake(ModelParts.Modifier resolver, Identifier id, TextureAtlasSprite sprite) {
         ErydonModel model = resolve(resolver, id, sprite);
         require(model != null, "Raw family silently fell through to its empty vanilla anchor: " + id);
         return model;
     }
 
-    private static List<float[]> emit(ErydonModel model, TextureAtlasSprite sprite) throws Exception {
+    static List<float[]> emit(ErydonModel model, TextureAtlasSprite sprite) throws Exception {
         MutableMesh builder = IndigoRenderer.INSTANCE.mutableMesh();
         QuadEmitter delegate = builder.emitter();
         var transforms = new ArrayDeque<RenderContext.QuadTransform>();
@@ -379,7 +384,7 @@ final class RawArchModelLoadingLaunchChecks {
         }
     }
 
-    private static void same(List<float[]> before, List<float[]> after, String label) {
+    static void same(List<float[]> before, List<float[]> after, String label) {
         require(before.size() == after.size(), label + " lost or duplicated emitted faces");
         for (int q = 0; q < before.size(); q++) for (int i = 0; i < before.get(q).length; i++) {
             float a = before.get(q)[i], b = after.get(q)[i];

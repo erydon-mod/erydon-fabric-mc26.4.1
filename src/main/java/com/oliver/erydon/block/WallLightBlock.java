@@ -1,5 +1,7 @@
 package com.oliver.erydon.block;
 
+import net.minecraft.server.level.ServerPlayer;
+import com.oliver.erydon.options.OptionPolicy;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.InteractionResult;
@@ -27,7 +29,8 @@ public final class WallLightBlock extends LightBlock {
         }
         if (!held.is(lightItem)) return super.useItemOn(usedStack, state, world, pos, player, hand, hit);
         if (player.isSecondaryUseActive()) return InteractionResult.TRY_WITH_EMPTY_HAND;
-        if (!world.isClientSide()) world.setBlock(pos, state.cycle(STYLE), UPDATE_ALL);
-        return InteractionResult.SUCCESS;
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
+        return player instanceof ServerPlayer server && OptionPolicy.apply(server, pos, state, state.cycle(STYLE))
+                ? InteractionResult.CONSUME : InteractionResult.FAIL;
     }
 }

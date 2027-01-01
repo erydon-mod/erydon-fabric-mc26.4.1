@@ -157,7 +157,7 @@ final class ArchBoundaryVisibilityLaunchChecks {
         }
     }
 
-    private static List<Object> emit(ArchRepeatCtmRenderer renderer, BlockState state, BlockState neighbour,
+    static net.fabricmc.fabric.api.client.renderer.v1.mesh.Mesh emitMesh(ArchRepeatCtmRenderer renderer, BlockState state, BlockState neighbour,
                                      boolean externalTransform, boolean knownUvOnly) {
         MutableMesh mesh = IndigoRenderer.INSTANCE.mutableMesh();
         RenderContext context = (RenderContext) Proxy.newProxyInstance(ArchBoundaryVisibilityLaunchChecks.class.getClassLoader(),
@@ -170,8 +170,13 @@ final class ArchBoundaryVisibilityLaunchChecks {
         BlockAndTintGetter view = view(neighbour, externalTransform && !knownUvOnly);
         if (knownUvOnly) renderer.emitBlockQuads(view, state, new BlockPos(-16, 73, 15), () -> RandomSource.create(0), context, true);
         else renderer.emitBlockQuads(view, state, new BlockPos(-16, 73, 15), () -> RandomSource.create(0), context);
+        return TestModelBaker.drain(mesh);
+    }
+
+    private static List<Object> emit(ArchRepeatCtmRenderer renderer, BlockState state, BlockState neighbour,
+                                     boolean externalTransform, boolean knownUvOnly) {
         List<Object> output = new ArrayList<>();
-        TestModelBaker.drain(mesh).forEach(quad -> {
+        emitMesh(renderer, state, neighbour, externalTransform, knownUvOnly).forEach(quad -> {
             List<Object> words = new ArrayList<>();
             words.add(quad.cullFace()); words.add(quad.nominalFace()); words.add(quad.lightFace());
             words.add(quad.chunkLayer()); words.add(quad.shadeMode()); words.add(quad.emissive()); words.add(quad.ambientOcclusion()); words.add(quad.tintIndex()); words.add(quad.tag());

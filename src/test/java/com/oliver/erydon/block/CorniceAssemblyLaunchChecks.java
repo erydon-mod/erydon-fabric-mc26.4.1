@@ -848,11 +848,12 @@ public final class CorniceAssemblyLaunchChecks {
             if (!writeAllowed) return false;
             BlockPos fixed = pos.immutable(); BlockState old = states.getOrDefault(pos, Blocks.AIR.defaultBlockState());
             writes.add(fixed); states.put(fixed, state);
-            if (lifecycle && (old.getBlock() instanceof CorniceBlock || old.getBlock() instanceof CorniceAssemblyBlock)
+            if (lifecycle && (old.getBlock() instanceof CorniceBlock || old.getBlock() instanceof CorniceAssemblyBlock
+                    || old.getBlock() instanceof ArchLayerBlock)
                     && old.getBlock() != state.getBlock())
                 old.affectNeighborsAfterRemoval(this, fixed, false);
             if (old.getBlock() != state.getBlock()) entities.remove(fixed);
-            if (state.getBlock() instanceof CorniceAssemblyBlock block) {
+            if (state.getBlock() instanceof net.minecraft.world.level.block.EntityBlock block) {
                 BlockEntity entity = entities.get(fixed);
                 if (entity == null) { entity = block.newBlockEntity(fixed, state); entities.put(fixed, entity); entity.setLevel(this); }
                 entity.setBlockState(state);

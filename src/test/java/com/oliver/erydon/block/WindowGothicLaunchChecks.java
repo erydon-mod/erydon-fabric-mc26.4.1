@@ -148,7 +148,7 @@ public final class WindowGothicLaunchChecks {
                 "Cluster recalc missed an arm");
     }
 
-    private static boolean contains(VoxelShape shape, Direction face, double x, double y, double z) {
+    static boolean contains(VoxelShape shape, Direction face, double x, double y, double z) {
         for (int i = 0; i < ((face.get2DDataValue() + 2) & 3); i++) {
             double next = 16 - z;
             z = x;

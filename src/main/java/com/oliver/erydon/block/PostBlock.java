@@ -64,6 +64,11 @@ public class PostBlock extends Block implements StackableLayer {
     }
 
     @Override
+    public boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+        return StoneFaceCulling.hidden(state, neighbor, side);
+    }
+
+    @Override
     public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return SHAPES[state.getValue(AXIS).ordinal()][state.getValue(LAYERS) - 1];
     }
@@ -80,9 +85,7 @@ public class PostBlock extends Block implements StackableLayer {
 
     @Override
     public boolean canBeReplaced(BlockState state, BlockPlaceContext ctx) {
-        if (ctx.getPlayer() != null && ctx.getPlayer().isShiftKeyDown()) {
-            return StackableLayer.canThickenClickedLayer(state, ctx);
-        }
+        if (StackableLayer.placeSeparately(ctx)) return false;
         if (ctx.getItemInHand().is(this.asItem()) && state.getValue(LAYERS) < 8) {
             return true;
         }

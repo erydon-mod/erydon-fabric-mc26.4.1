@@ -1,5 +1,6 @@
 package com.oliver.erydon.client.model;
 
+import com.oliver.erydon.block.StoneFaceCullingTest;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
@@ -19,6 +20,7 @@ public final class SlopeNeighbourOcclusionLaunchProbe implements PreLaunchEntryp
                     type.getMethod("setBlockTypeIds", java.util.Map.class).invoke(properties, java.util.Map.of());
                 }
             }
+            StoneFaceCullingTest.verifyPlacedStates();
             SlopeNeighbourOcclusionTest.runNeighbourChecks();
             System.out.println("ERYDON_SLOPE_OCCLUSION_OK");
             System.exit(0);
