@@ -61,9 +61,10 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         try {
             SharedConstants.tryDetectVersion();
             Bootstrap.bootStrap();
-            block = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon_ektabron_probe", "first"),
+            // The production debug stick only handles blocks in the erydon namespace.
+            block = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon", "probe_ektabron_first"),
                     new EktabronBlock(FixtureProperties.copy(Blocks.STONE).noOcclusion()));
-            otherMaterial = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon_ektabron_probe", "second"),
+            otherMaterial = Registry.register(BuiltInRegistries.BLOCK, Identifier.fromNamespaceAndPath("erydon", "probe_ektabron_second"),
                     new EktabronBlock(FixtureProperties.copy(Blocks.STONE).noOcclusion()));
             layoutsAndTransforms();
             compactTransitions();
@@ -423,8 +424,9 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
     }
 
     private void debugAndPaidLayers() throws Exception {
-        EktabronBlockItem item = Registry.register(BuiltInRegistries.ITEM, Identifier.fromNamespaceAndPath("erydon_ektabron_probe", "first"),
-                new EktabronBlockItem(block, FixtureProperties.item(Identifier.fromNamespaceAndPath("erydon_ektabron_probe", "first"))));
+        Identifier id = BuiltInRegistries.BLOCK.getKey(block);
+        EktabronBlockItem item = Registry.register(BuiltInRegistries.ITEM, id,
+                new EktabronBlockItem(block, FixtureProperties.item(id)));
         FixtureProperties.bindComponents();
         var world = CorniceAssemblyLaunchChecks.world();
         TestPlayer player = DoubleColumnRepairLaunchProbe.allocate(TestPlayer.class);
@@ -448,8 +450,9 @@ public final class EktabronLaunchProbe implements PreLaunchEntrypoint {
         ItemStack stick = new ItemStack(Items.DEBUG_STICK);
         // The virtual diameter selection lives in custom data.
         BlockStateTagHelper.selectProperty(stick, block, EktabronBlock.PART);
-        use.invoke(Items.DEBUG_STICK, player, world.getBlockState(centre), world, centre, false, stick);
-        require(BlockStateTagHelper.customData(stick).getString("erydon:ektabron_control").orElseThrow().equals("diameter")
+        require(Boolean.TRUE.equals(use.invoke(Items.DEBUG_STICK, player, world.getBlockState(centre), world, centre, false, stick)),
+                "Debug stick rejected Ektabron diameter selection");
+        require(BlockStateTagHelper.customData(stick).getString("erydon:ektabron_control").orElse("").equals("diameter")
                         && player.messages.size() == 1
                         && player.messages.getFirst().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents selected
                         && selected.getKey().equals("message.erydon.ektabron.diameter")
