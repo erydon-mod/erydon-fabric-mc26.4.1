@@ -333,11 +333,20 @@ public final class LayerPlacementLaunchChecks {
                 player.held = new ItemStack(Blocks.DIRT, 3);
                 player.offHand = new ItemStack(source.getBlock(), 3);
                 var hit = new BlockHitResult(point, side, owner, false);
-                require(interact(world, player, InteractionHand.OFF_HAND, hit).consumesAction()
-                                && world.getBlockState(owner) == source.setValue(BlockStateProperties.LAYERS, 4)
-                                && world.writes.equals(java.util.Set.of(owner))
-                                && player.held.getCount() == 3 && player.offHand.getCount() == 2,
-                        "Offhand sneak edge or recessed hit missed the layer: " + source + " " + hit);
+                boolean thickens = source.getBlock() instanceof LayerMultifaceBlock;
+                require(interact(world, player, InteractionHand.OFF_HAND, hit).consumesAction() == thickens
+                                && world.getBlockState(owner) == (thickens ? source.setValue(BlockStateProperties.LAYERS, 4) : source)
+                                && world.writes.equals(thickens ? java.util.Set.of(owner) : java.util.Set.of())
+                                && player.held.getCount() == 3 && player.offHand.getCount() == (thickens ? 2 : 3),
+                        "Offhand sneak click changed a blocked layer: " + source + " " + hit);
+                if (!thickens) {
+                    world.states.remove(owner.relative(side));
+                    require(interact(world, player, InteractionHand.OFF_HAND, hit).consumesAction()
+                                    && world.getBlockState(owner) == source
+                                    && world.getBlockState(owner.relative(side)).is(source.getBlock())
+                                    && player.offHand.getCount() == 2,
+                            "Offhand sneak click failed to place separately: " + source + " " + hit);
+                }
                 checks++;
             }
             reset(world);
