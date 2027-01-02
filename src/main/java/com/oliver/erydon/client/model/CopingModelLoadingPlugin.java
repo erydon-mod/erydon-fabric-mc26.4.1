@@ -13,6 +13,8 @@ import java.io.IOException;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executor;
 
 public final class CopingModelLoadingPlugin implements PreparableModelLoadingPlugin<Map<CopingDesign,Map<CopingBlock.Surface,CopingGeometry>>> {
@@ -42,8 +44,14 @@ public final class CopingModelLoadingPlugin implements PreparableModelLoadingPlu
             return Map.copyOf(designs);
         },executor);
     }
+
+    // Parallel bake callbacks share wrappers only for this resource reload.
+    static ConcurrentMap<String, CopingBakedModel> newWrapperCache() {
+        return new ConcurrentHashMap<>();
+    }
+
     @Override public void initialize(Map<CopingDesign,Map<CopingBlock.Surface,CopingGeometry>> models, ModelLoadingPlugin.Context context) {
-        Map<String,CopingBakedModel> wrappers=new java.util.HashMap<>();
+        var wrappers = newWrapperCache();
         context.modifyBlockModelAfterBake().register((nativeModel, modification) -> {
             if (!BlockModelId.owned(modification.state())) return nativeModel;
             ErydonModel model = ErydonModel.of(nativeModel);
